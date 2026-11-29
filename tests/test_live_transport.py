@@ -138,7 +138,7 @@ def test_api_tennis_invalid_json(fake_get):
 @pytest.mark.parametrize(
     ("payload", "shape", "category"),
     [
-        ({"success": 1}, "NULL", "UNCLASSIFIED"),
+        ({"success": 1}, "MISSING", "UNCLASSIFIED"),
         ({"success": 1, "result": None}, "NULL", "UNCLASSIFIED"),
         ({"success": 1, "result": "NO_DATA SECRET_KEY"}, "STRING", "UNCLASSIFIED"),
         ({"success": 1, "result": {"error": "Too many requests SECRET_KEY"}}, "OBJECT", "QUOTA_OR_RATE"),
@@ -157,6 +157,7 @@ def test_api_tennis_success_envelope_missing_list_is_safe_and_fail_closed(
     assert f"diagnostic={category}" in str(err.value)
     assert "SECRET_KEY" not in str(err.value)
     assert "NO_DATA" not in str(err.value)
+    assert "endpoint=get_fixtures http=200 provider_success=1" in str(err.value)
 
 
 def test_pinnapi_endpoint_and_header(fake_get):
@@ -286,3 +287,11 @@ def test_pinnapi_category_failure_never_replaces_transport_error(fake_get):
     assert exc_info.value.kind == "HTTP_403"
     assert exc_info.value.category == "UNCLASSIFIED"
     assert "SECRETKEY" not in str(exc_info.value)
+
+
+def test_api_tennis_explicit_empty_list_is_success_not_missing(fake_get):
+    fake_get.response = FakeResponse(json_data={"success": 1, "result": []})
+    received, fixtures = fetch_api_tennis_fixtures("SECRET_KEY", SLATE, clock=lambda: CLOCK)
+    assert received == CLOCK
+    assert fixtures == []
+    assert len(fake_get.calls) == 1
