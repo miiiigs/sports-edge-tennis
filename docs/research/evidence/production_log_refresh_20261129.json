@@ -1,0 +1,50 @@
+{
+  "classification": "PRODUCTION_LOG_OBSERVATION_NOT_INDEPENDENT",
+  "window_start_utc": "2026-11-25T00:00:00Z",
+  "window_end_utc": "2026-11-28T23:30:00Z",
+  "previous_reference": "PR394 close-of-day comment 7240403320",
+  "observed_hourly_starts": 96,
+  "observed_hourly_completions": 96,
+  "partial_batches": 71,
+  "zero_reported_failed_slates_batches": 25,
+  "successful_slate_attempts": 214,
+  "unavailable_slate_attempts": 74,
+  "additional_window": {
+    "starts": 9,
+    "completions": 9,
+    "partial": 4,
+    "successful_slates": 23,
+    "failed_slates": 4,
+    "affected_date": "2026-11-30",
+    "failure_shape": "NULL",
+    "failure_diagnostic": "UNCLASSIFIED",
+    "last_failure_utc": "2026-11-28T18:05:42.534246491Z",
+    "subsequent_zero_failure_batches": 5
+  },
+  "observer_heartbeats": 96,
+  "observer_attempts": 191,
+  "records_logged": 155,
+  "persistent_storage_verified": 0,
+  "manager_nov28_manila": {
+    "picks": 2,
+    "won": 1,
+    "lost": 0,
+    "void": 1,
+    "pending": 0,
+    "scored": 1
+  },
+  "manager_nov22_28_manila": {
+    "picks": 57,
+    "won": 30,
+    "lost": 19,
+    "void": 8,
+    "scored": 49,
+    "accuracy": 0.6122448979591837
+  },
+  "limitations": [
+    "Cumulative from committed 85-slot evidence plus two slots documented in PR comment and nine additional log slots.",
+    "No independent fixture inventory; later zero-reported-failure batches do not prove recovery of every fixture.",
+    "No persistent capture verification, no independent receipts, no corrected candidate production."
+  ],
+  "can_promote": false
+}
