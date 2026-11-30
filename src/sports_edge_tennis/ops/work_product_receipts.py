@@ -46,7 +46,10 @@ from sports_edge_tennis.ops.monitoring import (
     write_receipt,
 )
 
-VERSION = "TENNIS_WORK_PRODUCT_RECEIPT_PUBLISHER_20261127_V1"
+VERSION = "TENNIS_WORK_PRODUCT_RECEIPT_PUBLISHER_20261130_V2"
+FULL_SLATE_POLICY = "FULL_SLATE"
+A1_RESEARCH_POLICY = "AGENT1_ONLY_RESEARCH"
+A1_CODE = "AGENT_1_SURFACE_ELO"
 
 STATUS_VERIFIED = "VERIFIED"
 STATUS_PARTIAL = "PARTIAL"
@@ -74,6 +77,7 @@ class ReceiptScope:
     archive_manifest_path: str | None = None
     candidate_ledger_path: str | None = None
     acknowledge_empty_discovery: bool = False
+    forecast_policy: str = FULL_SLATE_POLICY
 
     def __post_init__(self) -> None:
         for name in ("slot", "window_start", "window_end"):
@@ -93,6 +97,12 @@ class ReceiptScope:
             raise ValueError("unsupported tour scope")
         if self.prediction_run_id is not None and self.prediction_run_id <= 0:
             raise ValueError("prediction_run_id must be positive")
+        if self.forecast_policy not in (FULL_SLATE_POLICY, A1_RESEARCH_POLICY):
+            raise ValueError("unsupported forecast policy")
+        if self.forecast_policy == A1_RESEARCH_POLICY and (
+            not self.experiment_id or not self.experiment_id.strip() or self.prediction_run_id is None
+        ):
+            raise ValueError("A1 research monitoring requires an explicit experiment and run")
 
 
 @dataclass(frozen=True)
@@ -432,6 +442,15 @@ class WorkProductReceiptPublisher:
                 extra={"run_id": run_id},
             )
         experiment = run_experiment
+        freeze = None
+        if scope.forecast_policy == A1_RESEARCH_POLICY:
+            freeze = self._a1_monitoring_freeze(experiment)
+            if freeze is None:
+                return StageCheck(
+                    STAGE_FORECAST_GENERATION, STATUS_UNVERIFIED, None, None,
+                    "FROZEN_A1_RESEARCH_POLICY", "A1_RESEARCH_FREEZE_UNVERIFIED",
+                    extra={"run_id": run_id},
+                )
         target_rows = self._conn.execute(
             "SELECT match_id FROM prediction_run_targets "
             "WHERE prediction_run_id = %(run_id)s",
@@ -451,6 +470,24 @@ class WorkProductReceiptPublisher:
                 (match_id, run_as_of),
             ).fetchone()
             if start_row is None:
+                continue
+            if freeze is not None:
+                rows = self._conn.execute(
+                    """SELECT p.agent_code::text, p.model_version, c.config_version,
+                              to_jsonb(c)::text
+                       FROM predictions p JOIN agent_config_versions c USING (agent_config_version_id)
+                       WHERE p.prediction_run_id=%(run_id)s AND p.match_id=%(match_id)s
+                         AND p.prediction_locked_at <= %(start)s::timestamptz - interval '30 minutes'
+                         AND p.experiment_id IS NOT DISTINCT FROM %(experiment)s::text
+                       ORDER BY p.agent_code""",
+                    {"run_id":run_id,"match_id":match_id,"start":start_row[0],"experiment":experiment},
+                ).fetchall()
+                if len(rows) == 1:
+                    code, model, config, configuration = rows[0]
+                    if (code == A1_CODE and model == freeze["model_versions"][A1_CODE]
+                            and config == freeze["configuration_versions"][A1_CODE]
+                            and hashlib.sha256(configuration.encode()).hexdigest() == freeze["configuration_sha256"][A1_CODE]):
+                        persisted += 1
                 continue
             agents = self._conn.execute(
                 """
@@ -508,6 +545,39 @@ class WorkProductReceiptPublisher:
             "PREDICTION_RUN_ROWS",
             extra={"run_id": run_id},
         )
+
+    def _a1_monitoring_freeze(self, experiment: str | None) -> dict | None:
+        """Monitoring only. Does not create a candidate or weaken the full-slate runner."""
+        if not experiment or not _table_exists(self._conn, "forward_experiment_freezes"):
+            return None
+        row = self._conn.execute(
+            "SELECT freeze_bytes, freeze_sha256 FROM forward_experiment_freezes WHERE experiment_version=%s",
+            (experiment,),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            data = bytes(row[0])
+            if hashlib.sha256(data).hexdigest() != row[1]:
+                return None
+            frozen = json.loads(data)
+            if not isinstance(frozen, dict):
+                return None
+            if frozen.get("candidate") not in ("ORIGINAL_AGENT1", "CORRECTED_AGENT1"):
+                return None
+            if frozen.get("selection_policy") != "agent1_only_research_v1":
+                return None
+            if frozen.get("eligibility_policy") != "atp_challenger_main_draw_30m_v1":
+                return None
+            for field in ("model_versions", "configuration_versions", "configuration_sha256"):
+                values = frozen.get(field)
+                if not isinstance(values, dict) or set(values) != {A1_CODE}:
+                    return None
+                if not isinstance(values[A1_CODE], str) or not values[A1_CODE].strip():
+                    return None
+            return frozen
+        except (TypeError, ValueError):
+            return None
 
     def _bookmaker_acquisition(self, scope: ReceiptScope) -> StageCheck:
         run_id = self._resolve_run(scope)
@@ -926,6 +996,7 @@ class WorkProductReceiptPublisher:
             "window_end": scope.window_end.isoformat(),
             "prediction_run_id": scope.prediction_run_id,
             "experiment_id": scope.experiment_id,
+            "forecast_policy": scope.forecast_policy,
             "tour_scopes": list(scope.tour_scopes),
             "include_qualifying": scope.include_qualifying,
             "cutoff": scope.cutoff.isoformat() if scope.cutoff else None,
