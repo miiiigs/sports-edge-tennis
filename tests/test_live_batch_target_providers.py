@@ -269,6 +269,9 @@ def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path):
     )
     assert ingest_calls[0]["candidate_match_ids"] == (10,)
     assert ingest_calls[0]["received_at"] == odds_received
+    assert len(cached_identities) == 1
+    assert cached_identities[0].resolved_at == odds_received
+    assert cached_identities[0].last_verified_at == odds_received
 
 
 def test_target_mode_zero_consensus_makes_no_oddspapi_calls(monkeypatch, tmp_path):

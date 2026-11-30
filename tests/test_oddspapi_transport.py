@@ -402,3 +402,21 @@ def test_merge_drops_board_rows_outside_discovered_fixture_scope():
         [{"fixtureId": "f2", "bookmakerOdds": {}}],
     )
     assert rows == []
+
+
+def test_independent_fixture_discovery_does_not_filter_unpriced_matches(monkeypatch):
+    seen = {}
+    def fake_get(url, params, timeout):
+        seen.update(params)
+        return _Response(200, [{"fixtureId":"f1","hasOdds":False},
+                               {"fixtureId":"f2","hasOdds":True}])
+    monkeypatch.setattr(oddspapi.requests, "get", fake_get)
+    _, rows = oddspapi.fetch_oddspapi_tennis_fixtures(
+        "test-key", from_at=datetime(2026,9,21,tzinfo=UTC),
+        to_at=datetime(2026,9,24,tzinfo=UTC), require_odds=False,
+    )
+    assert len(rows) == 2
+    assert "hasOdds" not in seen
+    assert "bookmakers" not in seen
+    assert seen["sportId"] == 12
+    assert seen["statusId"] == 0

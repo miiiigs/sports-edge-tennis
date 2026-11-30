@@ -45,6 +45,7 @@ def fetch_oddspapi_tennis_fixtures(
     from_at: datetime,
     to_at: datetime,
     bookmakers: Sequence[str] = (ODDSPAPI_SHARP_BOOKMAKER,),
+    require_odds: bool = True,
     timeout: float = DEFAULT_TIMEOUT,
     base_url: str = ODDSPAPI_BASE_URL,
     clock: callable | None = None,
@@ -66,10 +67,13 @@ def fetch_oddspapi_tennis_fixtures(
         "from": _iso_z(from_at),
         "to": _iso_z(to_at),
         "statusId": 0,
-        "hasOdds": "true",
-        "bookmakers": ",".join(_clean_bookmakers(bookmakers)),
         "language": "en",
     }
+    # Independent discovery must see the fixture population before prices exist.
+    # Omitting both filters is different from hasOdds=false (unpriced only).
+    if require_odds:
+        params["hasOdds"] = "true"
+        params["bookmakers"] = ",".join(_clean_bookmakers(bookmakers))
     payload = _get_json(
         f"{base_url.rstrip('/')}/fixtures",
         params=params,
