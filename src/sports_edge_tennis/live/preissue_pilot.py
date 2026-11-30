@@ -349,10 +349,10 @@ class RehearsalTransport:
         response = self.responses[request.dedupe_key]
         if isinstance(response, Exception):
             raise response
-        received_at = clock()
+        observed_at = clock()
         if callable(self.advance_clock):
             self.advance_clock()
-        observed_at = clock()
+        received_at = clock()
         if isinstance(response, Mapping) and "payload" in response:
             payload = response["payload"]
             provider_request_id = response.get("provider_request_id")
@@ -379,7 +379,7 @@ class RecordingSink:
     def persist(self, observation: PilotObservation) -> datetime:
         if self.failure is not None:
             raise self.failure
-        persisted_at = observation.observed_at
+        persisted_at = observation.received_at
         self.records.append(PilotObservation(
             **{**observation.__dict__, "persisted_at": persisted_at}
         ))
@@ -706,7 +706,7 @@ def _execute_one(
                 clock=clock,
             )
         except TimeoutError as exc:
-            last_error = str(exc) or "PROVIDER_TIMEOUT"
+            last_error = "PROVIDER_TIMEOUT"
             store.record(reservation, success=False, now=_utc(clock(), "clock"),
                          error_kind="TIMEOUT")
             if attempt + 1 >= policy.max_attempts:
@@ -715,14 +715,13 @@ def _execute_one(
                 return result
             continue
         except Exception as exc:  # transport failure must stay terminal
-            last_error = f"{type(exc).__name__}:{exc}"
+            # Unknown failures may be authentication, entitlement or rate-limit
+            # errors. Never retry them automatically or expose exception text.
             store.record(reservation, success=False, now=_utc(clock(), "clock"),
                          error_kind="TRANSPORT_ERROR")
-            if attempt + 1 >= policy.max_attempts:
-                result.status = PilotStatus.PROVIDER_ERROR.value
-                result.reason = last_error[:200]
-                return result
-            continue
+            result.status = PilotStatus.PROVIDER_ERROR.value
+            result.reason = "TRANSPORT_ERROR"
+            return result
 
         completed_at = _utc(clock(), "clock")
         store.record(reservation, success=True, now=completed_at)
@@ -790,7 +789,7 @@ def _execute_one(
             persisted_at = sink.persist(provisional)
         except AcknowledgementLost as exc:
             result.status = PilotStatus.ACKNOWLEDGEMENT_LOST.value
-            result.reason = f"ACK_LOST:{exc}"[:200]
+            result.reason = "ACKNOWLEDGEMENT_LOST"
             result.observation = observation
             return result
         except Exception as exc:
@@ -804,9 +803,12 @@ def _execute_one(
             **{**observation.__dict__, "persisted_at": persisted}
         )
         if result.status == PilotStatus.CAPTURED.value:
-            if not (before_call <= observation.received_at <= observation.observed_at
+            if not (observation.observed_at <= observation.received_at
+                    and before_call <= observation.received_at <= completed_at
                     <= persisted <= acknowledged):
                 reason = "INVALID_DURABLE_CLOCK_ORDER"
+            elif observation.received_at - observation.observed_at > policy.qualification_freshness:
+                reason = "STALE_PROVIDER_OBSERVATION"
             elif acknowledged >= request.deadline or persisted >= request.deadline:
                 reason = "PERSISTENCE_ACKNOWLEDGED_AFTER_DEADLINE"
             elif acknowledged - started >= policy.max_wait:

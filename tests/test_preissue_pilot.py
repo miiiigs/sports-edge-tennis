@@ -261,3 +261,31 @@ def test_retry_stops_at_global_wait_budget():
                  policy=PilotPolicy(max_attempts=2))
     assert report["provider_calls"] == report["reservations"] == 1
     assert report["status_counts"] == {"WAIT_BUDGET_EXHAUSTED": 1}
+
+
+def test_provider_observation_can_precede_request_but_not_response():
+    from sports_edge_tennis.live.preissue_pilot import TransportResult
+    one = request("provider-clock")
+    class ProviderClockTransport:
+        def __init__(self, observed):
+            self.observed = observed
+        def fetch(self, request, *, timeout_seconds, clock):
+            return TransportResult(received_at=clock(), observed_at=self.observed,
+                                   payload={"two_sided": True}, payload_hash="test")
+    for observed, expected in (
+        (NOW-timedelta(minutes=5), 1),
+        (NOW+timedelta(seconds=1), 0),
+        (NOW-timedelta(hours=7), 0),
+    ):
+        report = run([one], transport=ProviderClockTransport(observed))
+        assert report["qualified"] == expected
+
+def test_unknown_transport_failure_is_not_retried_or_disclosed():
+    one = request("forbidden")
+    transport = RehearsalTransport(responses={
+        one.dedupe_key: RuntimeError("HTTP 403 sensitive-api-key"),
+    })
+    report = run([one], transport=transport, policy=PilotPolicy(max_attempts=3))
+    assert report["provider_calls"] == report["reservations"] == 1
+    assert report["status_counts"] == {"PROVIDER_ERROR": 1}
+    assert "sensitive-api-key" not in str(report)
