@@ -62,3 +62,57 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path):
         assert "outside-scope" not in str(records)
         with pytest.raises(FileExistsError):
             capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:NOW)
+
+
+def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path):
+    """Actual PostgreSQL discovery denominator and identity query; synthetic HTTP."""
+    import psycopg
+    from sports_edge_tennis.live.oddspapi_reconciliation import reconcile_oddspapi_event
+    now=datetime.now(UTC)
+    start=now+timedelta(hours=3)
+    def insert(sql,args=()):
+        return db.execute(sql,args).fetchone()[0]
+    tour=insert("INSERT INTO tournaments(canonical_name,tour_scope,competition_tier) VALUES ('Synthetic Open','ATP_MAIN','ATP_250') RETURNING tournament_id")
+    edition=insert("INSERT INTO tournament_editions(tournament_id,season_year,edition_name,surface,start_date,end_date) VALUES (%s,%s,'Synthetic','HARD',%s,%s) RETURNING tournament_edition_id",(tour,start.year,now.date(),start.date()))
+    canonical=[]
+    for names in (("Pilot One","Pilot Two"),("Other Three","Other Four")):
+        p1,p2=[insert("INSERT INTO players(canonical_name) VALUES (%s) RETURNING player_id",(name,)) for name in names]
+        match=insert("INSERT INTO matches(tournament_edition_id) VALUES (%s) RETURNING match_id",(edition,))
+        version=insert("""INSERT INTO match_versions(match_id,player_1_id,player_2_id,match_start_at,
+            tour_scope,competition_tier,surface,round_code,best_of_sets,qualifying_flag,match_status,
+            source_observed_at,as_of) VALUES (%s,%s,%s,%s,'ATP_MAIN','ATP_250','HARD','R32',3,FALSE,
+            'SCHEDULED',%s,%s) RETURNING match_version_id""",(match,p1,p2,start,now,now))
+        db.execute("INSERT INTO match_source_ids(match_id,match_version_id,source_system,source_match_id) VALUES (%s,%s,'API_TENNIS',%s)",(match,version,f"synthetic-api-{match}"))
+        canonical.append(match)
+    cutoff=datetime.now(UTC)
+    data={"version":VERSION,"scope":"PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER",
+        "authorization_reference":"synthetic","retention_reference":"synthetic","allowance_reference":"synthetic",
+        "allowance_observed_at":cutoff.isoformat(),"expires_at":(cutoff+timedelta(minutes=10)).isoformat(),
+        "verified_remaining":1000,"tournament_ids":[303],"window_days":3,"max_attempts":4}
+    p=tmp_path/"actual-schema-approval.json";p.write_text(json.dumps(data))
+    a=load_approval(p,now=cutoff)
+    d=tmp_path/"actual-schema";d.mkdir(mode=0o700)
+    event={"fixtureId":"candidate-only","sportId":12,"tournamentId":303,
+        "participant1Id":"101","participant2Id":"202","participant1Name":"Pilot One",
+        "participant2Name":"Pilot Two","startTime":start.isoformat()}
+    def reply(key,**kwargs):
+        ledger=kwargs["ledger"];row=ledger.reserve(endpoint="synthetic",now=cutoff)
+        ledger.record(row,success=True,http_status=200)
+        return cutoff,[event]
+    tracked=("matches","match_versions","match_source_ids","player_source_ids",
+        "tournament_source_ids","raw_odds_observations","odds_snapshots","predictions","decisions")
+    def counts():
+        return {name:db.execute("SELECT count(*) FROM "+name).fetchone()[0] for name in tracked}
+    before=counts()
+    with psycopg.connect(db.info.dsn,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        result=capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:cutoff,
+            discover=reply,board=reply,pace=lambda _:None)
+    assert result["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED"
+    assert sorted(result["canonical_internal"])==canonical
+    assert sorted(result["canonical_unissued"])==canonical
+    assert result["canonical_proposal_status"]==[
+        {"match_id":canonical[0],"proposed_provider_ids":["candidate-only"],"status":"SINGLE_UNAPPROVED_PROPOSAL"},
+        {"match_id":canonical[1],"proposed_provider_ids":[],"status":"NO_PROPOSAL_IN_APPROVED_SCOPE"}]
+    assert result["unresolved_canonical_ids"]==canonical
+    assert result["no_proposal_in_approved_scope_ids"]==[canonical[1]]
+    assert counts()==before
