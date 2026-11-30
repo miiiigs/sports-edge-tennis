@@ -1,10 +1,18 @@
 -- Reverse 0025_identity_provenance_v2.
 --
--- The version tables are reconstructable from the current reference rows, but the
--- runtime provenance rows are not. This down migration is intentionally destructive
--- and must only run in a reviewed rollback where the evidence archive is preserved.
-
+-- Preserve identity provenance and version history. After activation, prefer
+-- disabling the new runtime over removing the additive schema. An empty
+-- clean-room database may still be downgraded for compatibility tests.
 BEGIN;
+
+DO $identity_guard$
+BEGIN
+    IF EXISTS (SELECT 1 FROM identity_resolution_provenance)
+       OR EXISTS (SELECT 1 FROM player_name_versions)
+       OR EXISTS (SELECT 1 FROM player_alias_versions) THEN
+        RAISE EXCEPTION 'refusing to drop collected identity provenance or version history';
+    END IF;
+END $identity_guard$;
 
 DROP TABLE IF EXISTS identity_resolution_provenance;
 

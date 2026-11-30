@@ -83,7 +83,9 @@ def backup_archive(source, destination, *, expected_manifest=None):
             manifest = verify_backup(destination)
             if expected_manifest is not None and manifest != expected_manifest:
                 raise ValueError("backup manifest mismatch")
-            with destination.open("rb") as file:
+            # Windows FlushFileBuffers/_commit requires a writable handle.
+            # Open without truncation; verification has already completed.
+            with destination.open("r+b") as file:
                 os.fsync(file.fileno())
             return manifest
         except BaseException:
