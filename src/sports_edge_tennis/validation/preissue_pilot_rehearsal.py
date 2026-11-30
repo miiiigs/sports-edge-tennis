@@ -104,7 +104,7 @@ def _market(payload: dict, *, observed: datetime, raw: int = 100) -> dict:
                   snapshot=f"snap-{raw}")
     right = _quote("PLAYER_2", price=2.1, observed=observed, raw=raw,
                    snapshot=f"snap-{raw}")
-    return qualify_pair(left, right, prediction_locked_at=DEADLINE, now=observed)
+    return qualify_pair(left, right, prediction_locked_at=observed, now=observed)
 
 
 def _qualification(*, observation: PilotObservation, request: PilotRequest) -> dict:

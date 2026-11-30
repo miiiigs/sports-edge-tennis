@@ -108,8 +108,8 @@ def collect_approved_preissue(
         raise ValueError("unique frozen cohort of at most ten fixtures required")
     result = {"frozen":len(fixtures),"provider_calls":0,"qualified":0,
               "status":"BLOCKED","fixtures":{f.match_id:{"books":{}} for f in fixtures}}
-    if not (authorization_reference and str(authorization_reference).strip()
-            and retention_reference and str(retention_reference).strip()
+    if not (isinstance(authorization_reference,str) and authorization_reference.strip()
+            and isinstance(retention_reference,str) and retention_reference.strip()
             and entitlement_verified is True and type(verified_remaining) is int
             and verified_remaining > ledger_config.reserve and conn.autocommit):
         result["reason"]="AUTHORIZATION_RETENTION_ALLOWANCE_OR_DURABILITY_UNVERIFIED"
@@ -156,6 +156,9 @@ def collect_approved_preissue(
                 # Respect the documented existing transport pacing.
                 import time
                 time.sleep(1)
+            if clock()-cutoff>=timedelta(seconds=90):
+                result["reason"]="BOUNDED_COLLECTION_WINDOW_EXHAUSTED"
+                return result
             try:
                 received,rows=fetch(api_key,tournament_ids=chunk,bookmaker=book,
                     timeout=10,max_attempts=1,ledger=ledger,clock=clock)
@@ -164,6 +167,12 @@ def collect_approved_preissue(
                 result["reason"]="PROVIDER_OR_LEDGER_FAILURE_STOPPED"
                 return result
             result["provider_calls"]=attempt_cap.used-starting_attempts
+            if received.utcoffset() is None or received < now or received > clock():
+                result["reason"]="INVALID_RESPONSE_CLOCK"
+                return result
+            if clock()-cutoff>=timedelta(seconds=90):
+                result["reason"]="LATE_RESPONSE_NOT_PERSISTED"
+                return result
             response_id=new_oddspapi_response_id(received_at=received)
             for f in members:
                 item=result["fixtures"][f.match_id]
@@ -205,5 +214,8 @@ def collect_approved_preissue(
                     "normalized":persisted.normalized_inserted+persisted.normalized_existing,
                     "received_at":received.isoformat(),
                 }
+    for f in ready:
+        item=result["fixtures"][f.match_id]
+        item["status"]="COLLECTION_ATTEMPTED" if item["books"] else "NO_REQUEST_COMPLETED"
     result["status"]="COLLECTION_ATTEMPTED_NOT_ORIGINAL_TIME_PROOF"
     return result
