@@ -1,3 +1,4 @@
+import os
 import sqlite3
 
 import pytest
@@ -38,3 +39,23 @@ def test_restore_manifest_mismatch_preserves_source(tmp_path):
         backup_archive(source, target, expected_manifest={**manifest, "count": 1})
     assert not target.exists()
     assert verify_backup(source) == manifest
+
+
+def test_backup_flush_uses_writable_nontruncating_handle(tmp_path, monkeypatch):
+    source, target = tmp_path / "source.sqlite", tmp_path / "target.sqlite"
+    store = OriginalReceiptStore(source)
+    _, payload = envelope()
+    store.receive(payload, digest(payload))
+    real_fsync = os.fsync
+    flushed = []
+    def requires_write_access(fd):
+        # A zero-byte write fails on a read-only descriptor even on POSIX,
+        # reproducing the Windows requirement without altering the archive.
+        assert os.write(fd, b"") == 0
+        real_fsync(fd)
+        flushed.append(True)
+    monkeypatch.setattr(os, "fsync", requires_write_access)
+    manifest = backup_archive(source, target)
+    assert flushed
+    assert manifest == verify_backup(target)
+    assert manifest["count"] == 1
