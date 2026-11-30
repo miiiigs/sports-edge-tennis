@@ -93,6 +93,16 @@ def bind_collector(manifest, *, directory, api_key, ledger_config, attempt_cap, 
     proof and the callback never marks a forecast qualified.
     """
     start_used=attempt_cap.used
+    # Claim this exact manifest before requests. A failed/aborted execution
+    # deliberately cannot reuse the same approval snapshot in this directory.
+    if not directory.is_dir() or (os.name=="posix" and directory.stat().st_mode & 0o077):
+        raise ValueError("existing private evidence directory required")
+    claim=directory/f"claimed-{manifest.manifest_sha256}.json"
+    fd=os.open(claim,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+    with os.fdopen(fd,"wb") as stream:
+        stream.write(manifest.manifest_sha256.encode())
+        stream.flush()
+        os.fsync(stream.fileno())
     # A successful preflight report is required before any provider attempt.
     persist_private_report(directory,{"status":"MANIFEST_PREFLIGHT_NOT_AUTHORIZATION_PROOF",
         "manifest_sha256":manifest.manifest_sha256,"frozen":len(manifest.fixtures),
@@ -110,6 +120,8 @@ def bind_collector(manifest, *, directory, api_key, ledger_config, attempt_cap, 
                     return attempt_cap.used
                 @property
                 def remaining(self):
+                    if clock()>=manifest.expires_at:
+                        return 0
                     return min(attempt_cap.remaining,max(0,manifest.max_attempts-(attempt_cap.used-start_used)))
                 def take(self):
                     if self.remaining<=0:

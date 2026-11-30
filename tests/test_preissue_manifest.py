@@ -40,7 +40,18 @@ def test_shared_cap_and_report_readback(tmp_path):
     callback(None,(1,),NOW)
     callback(None,(1,),NOW)
     assert cap.used==3 and cap.remaining==2
-    reports=[json.loads(p.read_text()) for p in d.glob("*.json")]
+    reports=[json.loads(p.read_text()) for p in d.glob("preissue-*.json")]
     assert len(reports)==3
     assert any(x.get("report",{}).get("status")=="BLOCKED_EXPIRED_OR_EXHAUSTED" for x in reports)
     assert "not-a-real-key" not in str(reports)
+
+
+def test_same_manifest_cannot_be_reused_in_private_directory(tmp_path):
+    d=tmp_path/"private"
+    d.mkdir(mode=0o700)
+    m=load_manifest(manifest(tmp_path),now=NOW)
+    kwargs=dict(directory=d,api_key="synthetic",ledger_config=OddspapiLedgerConfig(),
+        attempt_cap=OddspapiAttemptCap(5),clock=lambda:NOW)
+    bind_collector(m,**kwargs)
+    with pytest.raises(FileExistsError):
+        bind_collector(m,**kwargs)
