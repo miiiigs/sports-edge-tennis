@@ -28,7 +28,7 @@ from sports_edge_tennis.live.preissue_pilot import (
     RehearsalTransport,
     execute_pilot,
 )
-from sports_edge_tennis.validation.paired_qualification_audit import (
+from sports_edge_tennis.validation.paired_qualification_audit_v2 import (
     REJECTED_RETROSPECTIVE,
     QuoteLineage,
     qualify_pair,

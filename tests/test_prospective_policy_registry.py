@@ -17,7 +17,7 @@ def test_distinct_immutable_candidate_ids_and_checkpoints():
     assert POLICIES["B"].threshold == "0.668060"
     assert POLICIES["D"].threshold == "0.648708"
     assert float(POLICIES["C"].threshold) == FROZEN["C_uncalibrated_mean_floor60"]["threshold"]
-    assert CHECKPOINTS == (25, 50, 100, 200, 300, 600, 1000, 1500, 2000)
+    assert CHECKPOINTS == (25, 50, 100, 300, 600, 1000, 1500, 2000)
     with pytest.raises(FrozenInstanceError):
         POLICIES["B"].threshold = "0.5"
     with pytest.raises(TypeError):
