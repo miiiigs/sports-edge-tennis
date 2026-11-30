@@ -5,14 +5,14 @@
 -- clean-room database may still be downgraded for compatibility tests.
 BEGIN;
 
-DO $
+DO $identity_guard$
 BEGIN
     IF EXISTS (SELECT 1 FROM identity_resolution_provenance)
        OR EXISTS (SELECT 1 FROM player_name_versions)
        OR EXISTS (SELECT 1 FROM player_alias_versions) THEN
         RAISE EXCEPTION 'refusing to drop collected identity provenance or version history';
     END IF;
-END $;
+END $identity_guard$;
 
 DROP TABLE IF EXISTS identity_resolution_provenance;
 

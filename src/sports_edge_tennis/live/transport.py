@@ -149,8 +149,9 @@ def fetch_api_tennis_fixtures(
         raise TransportError(
             "PARSE",
             "api-tennis response missing result list "
-            f"shape={api_tennis_result_shape(result)} "
-            f"diagnostic={api_tennis_failure_category(data)}",
+            f"shape={api_tennis_result_shape(result) if 'result' in data else 'MISSING'} "
+            f"diagnostic={api_tennis_failure_category(data)} "
+            "endpoint=get_fixtures http=200 provider_success=1",
         )
 
     return received_at, result
