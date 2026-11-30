@@ -92,6 +92,7 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
     tournament_ids: Sequence[int],
     bookmaker: str = ODDSPAPI_SHARP_BOOKMAKER,
     timeout: float = DEFAULT_TIMEOUT,
+    max_attempts: int = 3,
     base_url: str = ODDSPAPI_BASE_URL,
     clock: callable | None = None,
     ledger: Any | None = None,
@@ -127,6 +128,7 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
         ledger=ledger,
         bookmaker=book,
         chunk_size=len(ids),
+        max_attempts=max_attempts,
     )
     received_at = clock()
     return received_at, _fixture_list(payload)
@@ -466,8 +468,10 @@ def _get_json(
     ledger: Any | None = None,
     bookmaker: str | None = None,
     chunk_size: int | None = None,
+    max_attempts: int = 3,
 ) -> Any:
-    max_attempts = 3
+    if type(max_attempts) is not int or not 1 <= max_attempts <= 3:
+        raise ValueError("max_attempts must be between 1 and 3")
     for attempt in range(1, max_attempts + 1):
         ledger_id: int | None = None
         if ledger is not None:
