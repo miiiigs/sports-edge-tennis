@@ -417,6 +417,7 @@ def run_live_mvp(
     artifacts_dir: Path = Path("artifacts/live_mvp"),
     fixture_provider_code: str = "API_TENNIS",
     provider_lineage: str | None = None,
+    preissue_collect: Callable[[psycopg.Connection, tuple[int, ...], datetime], None] | None = None,
 ) -> LiveMvpResult:
     preflight(conn)
 
@@ -437,6 +438,30 @@ def run_live_mvp(
     ingest_outcome = ingest_fixtures(conn, fixtures, fixtures_received_at)
     fixture_reconciliation = fixture_reconciliation_summary(ingest_outcome)
 
+    # Explicit opt-in boundary, not an activation flag. The caller must bind
+    # an authorized, bounded collector under the existing production lock.
+    # The collector is independent of model output and Manager consensus.
+    # It must recheck official main-draw scope, prior issues and durable
+    # identity evidence. A failure must not be reported as acquisition success.
+    preissue_note = None
+    if preissue_collect is not None:
+        collection_cutoff = clock()
+        collection_ids, _ = select_prematch_targets(
+            ingest_outcome.matches, as_of=collection_cutoff
+        )
+        if collection_ids:
+            try:
+                preissue_collect(conn, tuple(collection_ids), collection_cutoff)
+                preissue_note = "PREISSUE_CALLBACK_RETURNED_NOT_QUALIFICATION_PROOF"
+            except Exception:
+                # Do not leak provider exception bodies or mark odds qualified.
+                # Preserve the existing forecasting policy.
+                preissue_note = "PREISSUE_CALLBACK_FAILED"
+        else:
+            preissue_note = "PREISSUE_NO_TARGETABLE_FIXTURES"
+        print(preissue_note, flush=True)
+
+    # Take a NEW forecast cutoff after collection and re-evaluate deadlines.
     prediction_as_of = clock()
     eligible_target_ids, excluded_targets = select_prematch_targets(
         ingest_outcome.matches, as_of=prediction_as_of
@@ -485,6 +510,8 @@ def run_live_mvp(
     pinnapi_requests = 0
     sharp_by_match: dict[int, dict[str, Any]] = {}
     notes: list[str] = [provider_lineage] if provider_lineage else []
+    if preissue_note is not None:
+        notes.append(preissue_note)
 
     if consensus_match_ids:
         if pinnapi_key is None:

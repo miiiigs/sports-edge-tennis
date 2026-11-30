@@ -629,3 +629,59 @@ def test_pinnapi_failure_surfaces_only_allowlisted_category(category, expected_s
             clock=lambda: FIXED,
         )
     assert str(captured.value) == f"pinnapi transport failed kind=HTTP_403{expected_suffix}"
+
+
+@pytest.mark.parametrize("collector_fails", [False, True])
+def test_preissue_collection_precedes_forecast_and_consensus(collector_fails):
+    events = []
+    now = [FIXED]
+    def collect(conn, ids, cutoff):
+        assert ids == (1001, 1002)
+        assert cutoff == FIXED
+        events.append("acquisition")
+        now[0] += timedelta(seconds=20)
+        if collector_fails:
+            raise RuntimeError("sensitive provider details")
+    def forecast(conn, ids, cutoff):
+        events.append("forecast")
+        assert ids == (1001, 1002)
+        assert cutoff == FIXED + timedelta(seconds=20)
+        return _run_outcome()
+    def consensus(conn, rid):
+        events.append("consensus")
+        return []
+    result = run_live_mvp(
+        None, slate_date=SLATE, api_tennis_key="test", pinnapi_key=None,
+        preflight=lambda conn: None,
+        fetch_fixtures=lambda key, slate: (FIXED, []),
+        ingest_fixtures=lambda *args: _ingest_outcome([1001, 1002]),
+        preissue_collect=collect, run_slate=forecast, load_consensus=consensus,
+        build_match_entries=lambda *a, **k: [],
+        write_summary=lambda *a, **k: "p", clock=lambda: now[0],
+    )
+    assert events == ["acquisition", "forecast", "consensus"]
+    assert result.manager_consensus_count == 0
+    assert ("PREISSUE_CALLBACK_FAILED" if collector_fails else
+            "PREISSUE_CALLBACK_RETURNED_NOT_QUALIFICATION_PROOF") in result.notes
+    assert "sensitive provider details" not in str(result)
+
+
+def test_preissue_collection_cannot_make_expired_target_forecastable():
+    now = [FIXED]
+    def collect(conn, ids, cutoff):
+        now[0] += timedelta(minutes=2)
+    outcome = _ingest_outcome([1001])
+    outcome.matches[0].match_start_at = FIXED + timedelta(minutes=31)
+    def forbidden(*args):
+        raise AssertionError("expired target must not be forecast")
+    result = run_live_mvp(
+        None, slate_date=SLATE, api_tennis_key="test", pinnapi_key=None,
+        preflight=lambda conn: None,
+        fetch_fixtures=lambda key, slate: (FIXED, []),
+        ingest_fixtures=lambda *args: outcome, preissue_collect=collect,
+        run_slate=forbidden, load_consensus=forbidden,
+        build_match_entries=lambda *a, **k: [],
+        write_summary=lambda *a, **k: "p", clock=lambda: now[0],
+    )
+    assert result.target_count == 0
+    assert result.prediction_run_id is None
