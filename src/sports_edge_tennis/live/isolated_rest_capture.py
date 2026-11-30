@@ -245,6 +245,24 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         report["status"]="CAPTURE_STOPPED"
         report["error_type"]=type(exc).__name__
     report["provider_attempt_slots"]=cap.used
+    # Read the actual durable shared ledger. Attempt slots may have been
+    # consumed before reservation, so never equate them with HTTP calls.
+    try:
+        ledger_rows=ledger_conn.execute("""SELECT oddspapi_request_ledger_id,requested_at,
+            endpoint,bookmaker,attempt_status,http_status,error_kind
+            FROM oddspapi_request_ledger WHERE correlation_id=%s
+              AND classification='SHADOW' ORDER BY oddspapi_request_ledger_id""",
+            (correlation,)).fetchall()
+        report["ledger_receipts"]=[{"id":row[0],"requested_at":row[1].isoformat(),
+            "endpoint":row[2],"bookmaker":row[3],"status":row[4],
+            "http_status":row[5],"error_kind":row[6]} for row in ledger_rows]
+        report["ledger_reserved_count"]=len(ledger_rows)
+        report["ledger_http_200_count"]=sum(row[4]=="SUCCESS" and row[5]==200 for row in ledger_rows)
+        if report["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED" and (
+                len(ledger_rows)!=4 or report["ledger_http_200_count"]!=4):
+            report["status"]="CAPTURE_LEDGER_RECONCILIATION_FAILED"
+    except Exception:
+        report["status"]="CAPTURE_LEDGER_RETRIEVAL_FAILED"
     report["completed_at"]=clock().isoformat()
     report["local_readback_receipts"]=receipts
     persist_private_report(directory,{**report,"phase":"FINAL"})

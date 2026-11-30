@@ -48,6 +48,7 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path,migrated_p
             get_census=frozen,reconcile=lambda *a,**kw:OddspapiEventResolution("UNMATCHED",None,None,0,"synthetic"),pace=lambda x:None)
         assert report["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED"
         assert report["original_time_qualified"]==0 and report["provider_attempt_slots"]==4
+        assert report["ledger_reserved_count"]==report["ledger_http_200_count"]==4
         assert report["unresolved_canonical_ids"]==[99]
         assert report["no_proposal_in_approved_scope_ids"]==[99]
         assert report["outside_scope_discovery_rows"]==1
@@ -73,7 +74,31 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path,migrated_p
             capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:NOW)
 
 
-def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path,migrated_postgres):
+@pytest.fixture(params=[22,26],ids=["production-schema-0022","latest-schema-0026"])
+def capture_schema(db,request):
+    # The isolated CI database starts empty. Never use these down migrations on
+    # production. Restore schema before the db fixture performs its cleanup.
+    from pathlib import Path
+    root=Path(__file__).resolve().parents[1]
+    entries=json.loads((root/"db/migrations/manifest.json").read_text())["migrations"][22:]
+    removed=[]
+    try:
+        if request.param==22:
+            for entry in reversed(entries):
+                db.execute((root/entry["down"]).read_text(encoding="utf-8"))
+                removed.append(entry)
+            assert db.execute("SELECT to_regclass('public.forward_originals') IS NULL").fetchone()[0]
+            assert db.execute("SELECT to_regclass('public.prediction_feature_snapshots') IS NULL").fetchone()[0]
+        yield request.param
+    finally:
+        db.rollback()
+        while removed:
+            entry=removed[-1]
+            db.execute((root/entry["up"]).read_text(encoding="utf-8"))
+            removed.pop()
+
+
+def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path,migrated_postgres,capture_schema):
     """Actual PostgreSQL discovery denominator and identity query; synthetic HTTP."""
     import psycopg
     from sports_edge_tennis.live.oddspapi_reconciliation import reconcile_oddspapi_event

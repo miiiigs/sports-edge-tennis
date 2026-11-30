@@ -29,6 +29,12 @@ def verify_capture(final_path: Path):
     if final["original_time_qualified"]!=0 or final["independent_receipt_verified"] is not False:
         raise ValueError("unsupported qualification")
     cutoff,completed=map(_time,(final["cutoff"],final["completed_at"]))
+    ledger=final["ledger_receipts"]
+    if (len(ledger)!=4 or len({row["id"] for row in ledger})!=4
+        or final["ledger_reserved_count"]!=4 or final["ledger_http_200_count"]!=4
+        or any(row["status"]!="SUCCESS" or row["http_status"]!=200
+               or not cutoff<=_time(row["requested_at"])<=completed for row in ledger)):
+        raise ValueError("ledger evidence inconsistent")
     receipts=final["local_readback_receipts"]
     if len(receipts)!=5:
         raise ValueError("missing phase receipt")
