@@ -149,3 +149,34 @@ def test_audit_reports_single_sided_and_different_observation_as_unqualified():
     report = audit_quotes(quotes, prediction_locks={1: LOCK}, now=NOW)
     assert report["qualified_markets"] == 0
     assert report["status_counts"][REJECTED_SINGLE_SIDED] == 2
+
+
+def test_missing_shape_start_and_duplicate_lineage_fail_closed():
+    from dataclasses import replace
+    from sports_edge_tennis.validation.paired_qualification_audit import (
+        REJECTED_INCOMPLETE_LINEAGE, REJECTED_DUPLICATE_SELECTION,
+    )
+    left, right = quote("PLAYER_1"), quote("PLAYER_2", price=2.1)
+    for bad in (replace(left, payload_shape="UNKNOWN"),
+                replace(left, scheduled_start_at=None),
+                replace(left, ingested_at=left.observed_at-timedelta(seconds=1)),
+                replace(left, raw_received_at=left.observed_at)):
+        assert qualify_pair(bad, right, prediction_locked_at=LOCK, now=NOW)["status"] == REJECTED_INCOMPLETE_LINEAGE
+    report = audit_quotes([left, left, right], prediction_locks={1: LOCK}, now=NOW)
+    assert report["qualified_markets"] == 0
+    assert report["status_counts"] == {REJECTED_DUPLICATE_SELECTION: 1}
+
+
+def test_nonfinite_old_side_and_actual_receipt_cutoff():
+    from dataclasses import replace
+    from sports_edge_tennis.validation.paired_qualification_audit import REJECTED_INVALID_PRICE
+    left, right = quote("PLAYER_1"), quote("PLAYER_2", price=2.1)
+    for price in (float("nan"), float("inf"), float("-inf")):
+        assert qualify_pair(replace(left, decimal_price=price), right,
+                            prediction_locked_at=LOCK, now=NOW)["status"] == REJECTED_INVALID_PRICE
+    old = quote("PLAYER_1", observed=LOCK-timedelta(hours=7))
+    assert qualify_pair(old, right, prediction_locked_at=LOCK, now=NOW)["status"] == REJECTED_BACKFILLED
+    late = LOCK+timedelta(minutes=1)
+    bad = replace(left, raw_received_at=late, raw_created_at=late,
+                  quote_as_of=late, ingested_at=late)
+    assert qualify_pair(bad, right, prediction_locked_at=LOCK, now=NOW)["status"] == REJECTED_LATE_INGESTION

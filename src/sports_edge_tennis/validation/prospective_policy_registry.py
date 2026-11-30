@@ -16,7 +16,7 @@ from sports_edge_tennis.validation.manager_abc_first_issue_ablation import (
 )
 
 MANAGER_RULE = "C_uncalibrated_mean_floor60"
-CHECKPOINTS = (25, 50, 100, 300, 600, 1000, 1500, 2000)
+CHECKPOINTS = (25, 50, 100, 200, 300, 600, 1000, 1500, 2000)
 MIN_CALENDAR_DAYS = 30
 MIN_FIRST_ISSUED_SETTLED = 200
 

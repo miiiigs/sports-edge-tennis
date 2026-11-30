@@ -22,12 +22,13 @@ five-minute timestamp span and could accept two different observation records.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping, Sequence
 
 import psycopg
 
-QUALIFICATION_VERSION = "STRICT_PAIRED_ORIGINAL_TIME_V1"
+QUALIFICATION_VERSION = "STRICT_PAIRED_ORIGINAL_TIME_V2"
 DEFAULT_FRESHNESS = timedelta(hours=6)
 DEFAULT_BOOKSUM_RANGE = (0.95, 1.25)
 
@@ -48,6 +49,8 @@ REJECTED_RETROSPECTIVE = "REJECTED_RETROSPECTIVE_RECONSTRUCTION"
 REJECTED_INVALID_PRICE = "REJECTED_INVALID_PRICE"
 REJECTED_POST_START = "REJECTED_POST_START"
 REJECTED_BOOKSUM = "REJECTED_BOOKSUM"
+REJECTED_INCOMPLETE_LINEAGE = "REJECTED_INCOMPLETE_LINEAGE"
+REJECTED_DUPLICATE_SELECTION = "REJECTED_DUPLICATE_SELECTION"
 
 
 def _utc(value: datetime) -> datetime:
@@ -72,6 +75,10 @@ class QuoteLineage:
     mapping_created_at: datetime | None
     payload_shape: str
     scheduled_start_at: datetime | None
+    # Actual persisted raw response availability, when loaded from PostgreSQL.
+    raw_received_at: datetime | None = None
+    raw_created_at: datetime | None = None
+    quote_as_of: datetime | None = None
 
     def __post_init__(self) -> None:
         if self.selection_type not in ("PLAYER_1", "PLAYER_2"):
@@ -110,6 +117,8 @@ def qualify_pair(
         return {"status": REJECTED_MIXED_PROVIDER, "reasons": ["PROVIDER_MISMATCH"]}
     if left.source_system != right.source_system:
         return {"status": REJECTED_MIXED_SOURCE, "reasons": ["SOURCE_SYSTEM_MISMATCH"]}
+    if left.raw_observation_id <= 0 or right.raw_observation_id <= 0:
+        return {"status": REJECTED_INCOMPLETE_LINEAGE, "reasons": ["RAW_OBSERVATION_ID_MISSING"]}
     if left.raw_observation_id != right.raw_observation_id:
         return {
             "status": REJECTED_DIFFERENT_OBSERVATION,
@@ -131,11 +140,33 @@ def qualify_pair(
             "status": REJECTED_RETROSPECTIVE,
             "reasons": ["HISTORICAL_RECONSTRUCTION_NOT_ORIGINAL_TIME"],
         }
+    if left.payload_shape != "LIVE_OBSERVED" or right.payload_shape != "LIVE_OBSERVED":
+        return {"status": REJECTED_INCOMPLETE_LINEAGE, "reasons": ["UNVERIFIED_LIVE_PAYLOAD_SHAPE"]}
+    if left.scheduled_start_at is None or right.scheduled_start_at is None:
+        return {"status": REJECTED_INCOMPLETE_LINEAGE, "reasons": ["MISSING_SCHEDULED_START"]}
+    if _utc(left.scheduled_start_at) != _utc(right.scheduled_start_at):
+        return {"status": REJECTED_INCOMPLETE_LINEAGE, "reasons": ["SCHEDULED_START_MISMATCH"]}
+    if lock > current:
+        return {"status": REJECTED_LATE_OBSERVATION, "reasons": ["LOCK_IN_FUTURE"]}
     observed = max(_utc(left.observed_at), _utc(right.observed_at))
+    earliest = min(_utc(left.observed_at), _utc(right.observed_at))
     ingested = max(_utc(left.ingested_at), _utc(right.ingested_at))
+    for side in (left, right):
+        if _utc(side.ingested_at) < _utc(side.observed_at):
+            return {"status": REJECTED_INCOMPLETE_LINEAGE, "reasons": ["INGESTION_BEFORE_OBSERVATION"]}
+        clocks = (side.raw_received_at, side.raw_created_at, side.quote_as_of)
+        if any(value is not None for value in clocks):
+            if any(value is None for value in clocks):
+                return {"status": REJECTED_INCOMPLETE_LINEAGE, "reasons": ["PARTIAL_RAW_CLOCKS"]}
+            received, created, as_of = map(_utc, clocks)
+            if not (_utc(side.observed_at) <= received <= created <= _utc(side.ingested_at)
+                    and _utc(side.observed_at) <= as_of <= _utc(side.ingested_at)):
+                return {"status": REJECTED_INCOMPLETE_LINEAGE, "reasons": ["INVALID_RAW_CLOCK_ORDER"]}
+            if max(received, created, as_of) > lock:
+                return {"status": REJECTED_LATE_INGESTION, "reasons": ["RAW_AVAILABILITY_AFTER_LOCK"]}
     if observed > lock:
         return {"status": REJECTED_LATE_OBSERVATION, "reasons": ["OBSERVED_AFTER_LOCK"]}
-    if observed < lock - freshness:
+    if earliest < lock - freshness:
         return {
             "status": REJECTED_BACKFILLED,
             "reasons": ["OBSERVED_BEFORE_FRESHNESS_WINDOW"],
@@ -149,11 +180,12 @@ def qualify_pair(
             reasons.append("IDENTITY_MAPPING_MISSING")
         elif _utc(side.mapping_created_at) > _utc(side.observed_at):
             reasons.append("IDENTITY_RECORDED_AFTER_ACQUISITION")
-    if left.decimal_price <= 1 or right.decimal_price <= 1:
+    if (not isfinite(left.decimal_price) or not isfinite(right.decimal_price)
+            or left.decimal_price <= 1 or right.decimal_price <= 1):
         reasons.append("INVALID_PRICE")
     elif not booksum_range[0] <= (1 / left.decimal_price + 1 / right.decimal_price) <= booksum_range[1]:
         reasons.append("BOOKSUM_IMPLAUSIBLE")
-    if left.scheduled_start_at is not None and observed >= _utc(left.scheduled_start_at):
+    if max(observed, ingested, lock) >= _utc(left.scheduled_start_at):
         reasons.append("OBSERVED_AT_OR_AFTER_START")
 
     if "MARKET_NOT_OPEN" in reasons:
@@ -193,13 +225,17 @@ def audit_quotes(
     """
     groups: dict[tuple[Any, ...], dict[str, QuoteLineage]] = {}
     single_sided: list[dict[str, Any]] = []
+    duplicate_groups: set[tuple[Any, ...]] = set()
     for quote in quotes:
         key = (
             quote.match_id, quote.bookmaker_code, quote.provider_code,
             quote.source_system, quote.raw_observation_id,
             quote.source_snapshot_id,
         )
-        groups.setdefault(key, {})[quote.selection_type] = quote
+        group = groups.setdefault(key, {})
+        if quote.selection_type in group:
+            duplicate_groups.add(key)
+        group[quote.selection_type] = quote
 
     statuses: dict[str, int] = {}
     qualified_matches: set[int] = set()
@@ -207,7 +243,10 @@ def audit_quotes(
     for key, sides in sorted(groups.items(), key=lambda item: str(item[0])):
         match_id = int(key[0])
         lock = prediction_locks.get(match_id)
-        if lock is None:
+        if key in duplicate_groups:
+            status = REJECTED_DUPLICATE_SELECTION
+            result = {"status": status, "reasons": ["DUPLICATE_SELECTION_WITHIN_LINEAGE"]}
+        elif lock is None:
             status = REJECTED_LATE_OBSERVATION
             result = {"status": status, "reasons": ["NO_PREDICTION_LOCK"]}
         elif set(sides) != {"PLAYER_1", "PLAYER_2"}:
@@ -273,7 +312,10 @@ SELECT
         WHEN r.payload_json ? 'bookmakerOdds' THEN 'LIVE_OBSERVED'
         ELSE 'UNKNOWN'
     END AS payload_shape,
-    mv.match_start_at
+    mv.match_start_at,
+    r.received_at,
+    r.created_at,
+    o.as_of
 FROM odds_snapshots o
 JOIN raw_odds_observations r
   ON r.raw_odds_observation_id = o.raw_odds_observation_id
@@ -290,6 +332,7 @@ LEFT JOIN LATERAL (
     WHERE mv.match_id = o.match_id
       AND mv.as_of <= o.source_observed_at
       AND mv.source_observed_at <= o.source_observed_at
+      AND mv.ingested_at <= r.received_at
     ORDER BY mv.as_of DESC, mv.match_version_id DESC
     LIMIT 1
 ) mv ON TRUE
@@ -311,7 +354,7 @@ def load_quote_lineage(
     since: datetime | None = None,
 ) -> list[QuoteLineage]:
     rows = conn.execute(_LINEAGE_SQL, {
-        "match_ids": list(match_ids) if match_ids else None,
+        "match_ids": list(match_ids) if match_ids is not None else None,
         "provider": provider_code,
         "since": since,
     }).fetchall()
@@ -331,6 +374,7 @@ def load_quote_lineage(
             mapping_created_at=row[11],
             payload_shape=str(row[12]),
             scheduled_start_at=row[13],
+            raw_received_at=row[14], raw_created_at=row[15], quote_as_of=row[16],
         )
         for row in rows
     ]
@@ -344,15 +388,17 @@ def prediction_locks(
     rows = conn.execute(
         """
         SELECT DISTINCT ON (p.match_id) p.match_id, p.prediction_locked_at
-        FROM predictions p
-        WHERE p.agent_code = 'AGENT_1_SURFACE_ELO'
+        FROM predictions p JOIN prediction_runs pr USING (prediction_run_id)
+        WHERE pr.run_status = 'COMPLETED' AND pr.experiment_id IS NULL
+          AND p.experiment_id IS NULL
+          AND p.agent_code = 'AGENT_1_SURFACE_ELO'
           AND p.prediction_status = 'PREDICTED'
           AND p.selection_side IN (1, 2)
           AND (%s::bigint[] IS NULL OR p.match_id = ANY(%s))
-        ORDER BY p.match_id, p.as_of, p.prediction_id
+        ORDER BY p.match_id, p.prediction_locked_at, p.prediction_id
         """,
-        (list(match_ids) if match_ids else None,
-         list(match_ids) if match_ids else None),
+        (list(match_ids) if match_ids is not None else None,
+         list(match_ids) if match_ids is not None else None),
     ).fetchall()
     return {int(row[0]): row[1] for row in rows}
 
