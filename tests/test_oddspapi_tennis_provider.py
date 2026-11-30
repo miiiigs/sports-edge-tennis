@@ -231,3 +231,16 @@ def test_changed_outcomes_never_normalize_as_tennis_winner():
         event_payload=event, received_at=datetime(2026,9,21,12,1,tzinfo=UTC),
         response_id="changed-outcomes", allowed_bookmakers=("pinnacle+30",))
     assert not obs.markets
+
+
+def test_inactive_bookmaker_cannot_emit_open_market_or_direct_price():
+    event = _event()
+    event["bookmakerOdds"]["pinnacle+30"]["bookmakerIsActive"] = False
+    observation = build_oddspapi_tennis_observation(
+        event_payload=event, received_at=datetime(2026,9,21,12,1,tzinfo=UTC),
+        response_id="inactive-book", allowed_bookmakers=("pinnacle+30",))
+    assert len(observation.markets)==1
+    assert observation.markets[0].market_status=="SUSPENDED"
+    assert observation.payload["bookmakerOdds"]["pinnacle+30"]["bookmakerIsActive"] is False
+    assert extract_oddspapi_match_winner_prices(event,bookmaker="pinnacle+30") is None
+    assert extract_oddspapi_match_winner_prices(event,bookmaker="bet365") is not None

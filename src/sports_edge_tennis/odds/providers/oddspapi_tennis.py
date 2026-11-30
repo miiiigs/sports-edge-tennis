@@ -10,7 +10,7 @@ from sports_edge_tennis.odds.contracts import ProviderBookmakerMarket, ProviderO
 
 
 ODDSPAPI_PROVIDER_CODE = "ODDSPAPI"
-ODDSPAPI_ADAPTER_VERSION = "ODDSPAPI_TENNIS_MATCH_WINNER_V2"
+ODDSPAPI_ADAPTER_VERSION = "ODDSPAPI_TENNIS_MATCH_WINNER_V3"
 # Validated against 11,087 stored tennis payloads (sportId=12): every payload
 # carries market "121" with outcomes "121"/"122". The published tutorial's
 # "171"/"172" is Counter-Strike moneyline in the current catalogue and appears
@@ -62,7 +62,7 @@ def build_oddspapi_tennis_observation(
                 raw_market, p1_id=p1_id, p2_id=p2_id, outcome_ids=outcome_ids)
             if len(selections) != 2:
                 continue
-            suspended = bool(raw_book.get("suspended")) or not bool(raw_market.get("marketActive", True))
+            suspended = _unavailable(raw_book, raw_market)
             market_status = "SUSPENDED" if suspended else "OPEN"
             markets.append(
                 ProviderBookmakerMarket(
@@ -109,7 +109,7 @@ def extract_oddspapi_match_winner_prices(event_payload: Mapping[str, Any], *, bo
     if not isinstance(books, Mapping):
         return None
     raw_book = books.get(bookmaker)
-    if not isinstance(raw_book, Mapping) or bool(raw_book.get("suspended")):
+    if not isinstance(raw_book, Mapping) or raw_book.get("bookmakerIsActive") is False or bool(raw_book.get("suspended")):
         return None
     raw_markets = raw_book.get("markets")
     if not isinstance(raw_markets, Mapping):
@@ -118,7 +118,7 @@ def extract_oddspapi_match_winner_prices(event_payload: Mapping[str, Any], *, bo
     if resolved is None:
         return None
     _market_id, outcome_ids, raw_market = resolved
-    if not bool(raw_market.get("marketActive", True)):
+    if _unavailable(raw_book, raw_market):
         return None
     prices = []
     for outcome_id in outcome_ids:
@@ -130,6 +130,16 @@ def extract_oddspapi_match_winner_prices(event_payload: Mapping[str, Any], *, bo
             return None
         prices.append(price)
     return prices[0], prices[1]
+
+
+def _unavailable(raw_book: Mapping[str, Any], raw_market: Mapping[str, Any]) -> bool:
+    # Explicit collection inactivity takes precedence over retained active
+    # selections. Preserve the observed suspended state in the raw-first
+    # pathway. Absent collection flags remain legacy-compatible, not proof
+    # of verified freshness; strict research qualification requires all flags.
+    return (raw_book.get("bookmakerIsActive") is False
+            or bool(raw_book.get("suspended"))
+            or not bool(raw_market.get("marketActive", True)))
 
 
 def resolve_winner_market(
