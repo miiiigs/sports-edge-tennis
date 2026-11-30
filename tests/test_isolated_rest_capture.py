@@ -35,7 +35,7 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path):
         assert kwargs["max_attempts"]==1
     def discovery(key,**kw):
         assert kw["require_odds"] is False
-        counted(kw);return NOW,[event]
+        counted(kw);return NOW,[event,{**event,"fixtureId":"outside-scope","tournamentId":999}]
     def board(key,**kw):
         counted(kw)
         legs={str(i):{"players":{"0":{"active":True,"price":2.0,"changedAt":NOW.isoformat()}}} for i in (121,122)}
@@ -49,6 +49,9 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path):
         assert report["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED"
         assert report["original_time_qualified"]==0 and report["provider_attempt_slots"]==4
         assert report["unresolved_canonical_ids"]==[99]
+        assert report["no_proposal_in_approved_scope_ids"]==[99]
+        assert report["outside_scope_discovery_rows"]==1
+        assert len(report["local_readback_receipts"])==4
         assert set(report["books"])==set(BOOKS)
         assert db.execute("SELECT count(*) FROM oddspapi_request_ledger WHERE classification='SHADOW'").fetchone()[0]==4
         for table in ("matches","raw_odds_observations","odds_snapshots","predictions","decisions"):
@@ -56,5 +59,6 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path):
         records=[json.loads(p.read_text()) for p in d.glob("preissue-*.json")]
         assert len(records)==6
         assert "synthetic-key" not in str(records)
+        assert "outside-scope" not in str(records)
         with pytest.raises(FileExistsError):
             capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:NOW)

@@ -74,7 +74,7 @@ def load_approval(path, *, now):
         raise ValueError("one discovery plus three board attempts only")
     if type(data["verified_remaining"]) is not int or data["verified_remaining"]<504:
         raise ValueError("insufficient confirmed allowance including reserve")
-    return {**data,"expires":expires,"sha256":hashlib.sha256(raw).hexdigest()}
+    return {**data,"expires":expires,"allowance_seen":seen,"sha256":hashlib.sha256(raw).hexdigest()}
 
 
 def _claim(directory, digest):
@@ -99,6 +99,15 @@ def _scalar(value):
         from math import isfinite
         return value if isfinite(value) else None
     return None
+
+
+def _in_scope(row, approved_ids):
+    value=row.get("tournamentId")
+    if type(value) is int:
+        return value in approved_ids
+    if isinstance(value,str) and value.isascii() and value.isdigit():
+        return int(value) in approved_ids
+    return False
 
 
 def _fixture_evidence(row):
@@ -140,8 +149,8 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     if not ledger_conn.autocommit:
         raise ValueError("durable shared ledger connection required")
     cutoff=clock()
-    if cutoff>=approval["expires"]:
-        raise ValueError("expired approval")
+    if not approval["allowance_seen"]<=cutoff<approval["expires"]:
+        raise ValueError("expired or future approval")
     _claim(directory,approval["sha256"])
     end=cutoff+timedelta(days=approval["window_days"])
     frozen=get_census(source,cutoff=cutoff,start=cutoff,end=end)
@@ -157,14 +166,20 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
                 raise OddspapiBudgetExceeded("engineering approval expired")
             super().take()
     cap=ExpiringCap(approval["max_attempts"])
-    config=OddspapiLedgerConfig()
+    config=OddspapiLedgerConfig(monthly_limit=int(os.environ.get("ODDSPAPI_MONTHLY_LIMIT","5000")),
+        reserve=int(os.environ.get("ODDSPAPI_MONTHLY_RESERVE","500")))
+    if config.monthly_limit<=0 or config.reserve<0 or config.reserve>=config.monthly_limit or approval["verified_remaining"]-config.reserve<approval["max_attempts"]:
+        raise ValueError("confirmed allowance insufficient under shared budget policy")
     correlation="isolated-shadow:"+approval["sha256"][:24]
     def binding(purpose):
         return OddspapiLedgerBinding(conn=ledger_conn,config=config,request_purpose=purpose,
                 classification="SHADOW",correlation_id=correlation,attempt_cap=cap)
+    receipts=[]
     def save(phase, **fields):
-        persist_private_report(directory,{"version":VERSION,"approval_sha256":approval["sha256"],
+        path=persist_private_report(directory,{"version":VERSION,"approval_sha256":approval["sha256"],
             "phase":phase,**fields})
+        receipts.append({"phase":phase,"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
+                         "verified_local_readback_at":clock().isoformat()})
     try:
         received,rows=discover(api_key,from_at=cutoff,to_at=end,require_odds=False,
               timeout=10,max_attempts=1,ledger=binding("DISCOVERY"),clock=clock)
@@ -172,6 +187,8 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             raise ValueError("invalid discovery receipt")
         proposals=[]
         for row in rows:
+            if not _in_scope(row,approval["tournament_ids"]):
+                continue
             item=_fixture_evidence(row)
             try:
                 envelope=parse_oddspapi_tennis_fixture(row)
@@ -185,13 +202,26 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
                 item.update(resolution="INVALID_PROVIDER_FIXTURE")
             proposals.append(item)
         # Freeze scoped provider IDs and mapping proposals before collecting prices.
-        scoped=[p for p in proposals if p["tournamentId"] in approval["tournament_ids"]]
+        scoped=proposals
         provider_ids=[p["fixtureId"] for p in scoped if p["fixtureId"] is not None]
         report["discovery_rows"]=len(rows)
         report["scoped_provider_rows"]=len(scoped)
-        report["unresolved_canonical_ids"]=sorted(set(ids)-{p.get("proposed_match_id") for p in proposals})
+        by_match={i:[] for i in ids}
+        for proposal in proposals:
+            if proposal.get("proposed_match_id") in by_match:
+                by_match[proposal["proposed_match_id"]].append(proposal["fixtureId"])
+        report["outside_scope_discovery_rows"]=len(rows)-len(scoped)
+        report["canonical_proposal_status"]=[
+            {"match_id":i,"proposed_provider_ids":values,
+             "status":("NO_PROPOSAL_IN_APPROVED_SCOPE" if not values else
+                       "SINGLE_UNAPPROVED_PROPOSAL" if len(values)==1 else "MULTIPLE_UNAPPROVED_PROPOSALS")}
+            for i,values in sorted(by_match.items())]
+        report["no_proposal_in_approved_scope_ids"]=sorted(i for i,values in by_match.items() if not values)
+        # No proposal is an approved identity. Scope omissions are not evidence of
+        # provider absence, and duplicate proposals are never resolved implicitly.
+        report["unresolved_canonical_ids"]=sorted(ids)
         save("DISCOVERY_RECEIVED",receipt=received.isoformat(),rows=proposals,
-             scoped_fixture_ids=provider_ids,unresolved_canonical_ids=report["unresolved_canonical_ids"])
+             scoped_fixture_ids=provider_ids,canonical_proposal_status=report["canonical_proposal_status"])
         report["books"]={}
         for book in BOOKS:
             pace(1)
@@ -201,7 +231,7 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             if not sent<=receipt<=clock():
                 raise ValueError("invalid board receipt")
             captured=[_board_evidence(row,book,receipt) for row in board_rows
-                      if row.get("tournamentId") in approval["tournament_ids"]]
+                      if _in_scope(row,approval["tournament_ids"])]
             returned=[item["fixture"]["fixtureId"] for item in captured]
             save("BOARD_RECEIVED",feed=book,request_started_at=sent.isoformat(),receipt=receipt.isoformat(),
                  rows=captured,scoped_missing_fixture_ids=sorted(set(provider_ids)-set(returned),key=str))
@@ -214,6 +244,7 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         report["error_type"]=type(exc).__name__
     report["provider_attempt_slots"]=cap.used
     report["completed_at"]=clock().isoformat()
+    report["local_readback_receipts"]=receipts
     persist_private_report(directory,{**report,"phase":"FINAL"})
     return report
 
@@ -233,7 +264,9 @@ def main(argv=None):
         key=os.environ.get("ODDSPAPI_API_KEY")
         if not dsn or not key:
             raise ValueError("secure runtime unavailable")
-        lock=acquire_production_batch_lock(dsn,environment="production",owner="isolated-engineering-shadow")
+        # Match the live runner lock namespace and environment; operator must
+        # verify TENNIS_ENVIRONMENT on both services before activation.
+        lock=acquire_production_batch_lock(dsn,owner="isolated-engineering-shadow")
         if lock is None:
             print("SKIPPED_ALREADY_RUNNING")
             return 2
