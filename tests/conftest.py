@@ -82,6 +82,7 @@ def _reset_db(conn: psycopg.Connection) -> None:
             raw_odds_observations,
             provider_bookmaker_mappings,
             oddspapi_event_identity_history,
+            oddspapi_request_ledger,
             match_stat_observations,
             match_result_observations,
             match_version_sources,
