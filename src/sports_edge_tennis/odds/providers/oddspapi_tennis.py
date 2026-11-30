@@ -148,7 +148,6 @@ def resolve_winner_market(
     """
     normalized = {str(key): value for key, value in raw_markets.items()
                   if isinstance(value, Mapping)}
-    candidates: list[tuple[str, tuple[str, str], Mapping[str, Any]]] = []
     if catalogue_market_id is not None:
         market_id = str(catalogue_market_id)
         market = normalized.get(market_id)
@@ -160,29 +159,24 @@ def resolve_winner_market(
         keys = tuple(str(key) for key in outcomes)
         if catalogue_outcome_ids is not None:
             pair = tuple(str(value) for value in catalogue_outcome_ids)
-            if len(pair) != 2 or any(key not in keys for key in pair):
-                return None
-            return market_id, pair, market
-        if len(keys) != 2:
+        elif market_id == ODDSPAPI_MATCH_WINNER_MARKET_ID:
+            pair = (ODDSPAPI_PLAYER_1_OUTCOME_ID, ODDSPAPI_PLAYER_2_OUTCOME_ID)
+        else:
+            # A different market catalogue must specify the ordered outcomes.
             return None
-        return market_id, keys, market
+        if len(pair) != 2 or len(keys) != 2 or len(set(pair)) != 2 or set(keys) != set(pair):
+            return None
+        return market_id, pair, market
     preferred = normalized.get(ODDSPAPI_MATCH_WINNER_MARKET_ID)
     if preferred is not None:
         outcomes = preferred.get("outcomes")
-        if isinstance(outcomes, Mapping) and len(outcomes) == 2:
-            return (ODDSPAPI_MATCH_WINNER_MARKET_ID,
-                    tuple(str(key) for key in outcomes), preferred)
-    if not allow_structural_fallback:
-        return None
-    for market_id, market in normalized.items():
-        outcomes = market.get("outcomes")
-        if not isinstance(outcomes, Mapping) or len(outcomes) != 2:
-            continue
-        keys = tuple(str(key) for key in outcomes)
-        if all(isinstance((outcomes.get(key) or {}).get("players"), Mapping)
-               for key in keys):
-            candidates.append((market_id, keys, market))
-    return candidates[0] if len(candidates) == 1 else None
+        pair = (ODDSPAPI_PLAYER_1_OUTCOME_ID, ODDSPAPI_PLAYER_2_OUTCOME_ID)
+        if (isinstance(outcomes, Mapping) and len(outcomes) == 2
+                and {str(key) for key in outcomes} == set(pair)):
+            return ODDSPAPI_MATCH_WINNER_MARKET_ID, pair, preferred
+    # Structural shape alone cannot bind outcomes to participant orientation.
+    # Preserve diagnostic opt-in but never treat it as a trusted pair.
+    return None
 
 
 def _winner_selections(raw_market: Mapping[str, Any], *, p1_id: str, p2_id: str,
