@@ -47,6 +47,7 @@ def fetch_oddspapi_tennis_fixtures(
     bookmakers: Sequence[str] = (ODDSPAPI_SHARP_BOOKMAKER,),
     require_odds: bool = True,
     timeout: float = DEFAULT_TIMEOUT,
+    max_attempts: int = 3,
     base_url: str = ODDSPAPI_BASE_URL,
     clock: callable | None = None,
     ledger: Any | None = None,
@@ -80,6 +81,7 @@ def fetch_oddspapi_tennis_fixtures(
         timeout=timeout,
         label="oddspapi fixtures",
         ledger=ledger,
+        max_attempts=max_attempts,
     )
     received_at = clock()
     rows = _fixture_list(payload)

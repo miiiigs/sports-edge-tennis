@@ -1,0 +1,224 @@
+from datetime import UTC,datetime,timedelta
+import json
+from types import SimpleNamespace
+import pytest
+from sports_edge_tennis.live.isolated_rest_capture import VERSION,BOOKS,capture_cycle,load_approval
+
+NOW=datetime(2026,11,30,12,tzinfo=UTC)
+
+def approval(tmp_path,**changes):
+    data={"version":VERSION,"scope":"PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER",
+        "authorization_reference":"synthetic","retention_reference":"synthetic","allowance_reference":"synthetic",
+        "allowance_observed_at":NOW.isoformat(),"expires_at":(NOW+timedelta(minutes=10)).isoformat(),
+        "verified_remaining":1000,"tournament_ids":[303],"window_days":3,"max_attempts":4,**changes}
+    path=tmp_path/"approval.json";path.write_text(json.dumps(data))
+    return load_approval(path,now=NOW)
+
+def test_missing_rights_and_budget_are_rejected(tmp_path):
+    for changes in ({"retention_reference":""},{"verified_remaining":503},{"max_attempts":5}):
+        with pytest.raises(ValueError):
+            approval(tmp_path,**changes)
+
+def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path,migrated_postgres):
+    import psycopg
+    from sports_edge_tennis.live.oddspapi_reconciliation import OddspapiEventResolution
+    d=tmp_path/"private";d.mkdir(mode=0o700)
+    a=approval(tmp_path)
+    # Source is a genuinely read-only connection to the isolated CI database.
+    event={"fixtureId":"engineering-1","sportId":12,"tournamentId":303,
+        "participant1Id":"1","participant2Id":"2","participant1Name":"One","participant2Name":"Two",
+        "startTime":(NOW+timedelta(hours=3)).isoformat()}
+    def counted(kwargs):
+        ledger=kwargs["ledger"]
+        row=ledger.reserve(endpoint="oddspapi tournament odds" if "bookmaker" in kwargs else "oddspapi fixtures",bookmaker=kwargs.get("bookmaker"),now=NOW)
+        ledger.record(row,success=True,http_status=200)
+        assert kwargs["max_attempts"]==1
+    def discovery(key,**kw):
+        assert kw["require_odds"] is False
+        counted(kw);return NOW,[event,{**event,"fixtureId":"outside-scope","tournamentId":999}]
+    def board(key,**kw):
+        counted(kw)
+        legs={str(i):{"players":{"0":{"active":True,"price":2.0,"changedAt":NOW.isoformat()}}} for i in (121,122)}
+        return NOW,[{**event,"bookmakerOdds":{kw["bookmaker"]:{"bookmakerIsActive":True,
+            "suspended":False,"markets":{"121":{"marketActive":True,"outcomes":legs}}}}}]
+    def frozen(*args,**kwargs):
+        return {"fixtures":[{"match_id":99}],"unissued_internal":[]}
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        report=capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:NOW,discover=discovery,board=board,
+            get_census=frozen,reconcile=lambda *a,**kw:OddspapiEventResolution("UNMATCHED",None,None,0,"synthetic"),pace=lambda x:None)
+        assert report["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED"
+        assert report["original_time_qualified"]==0 and report["provider_attempt_slots"]==4
+        assert report["ledger_reserved_count"]==report["ledger_http_200_count"]==4
+        assert report["unresolved_canonical_ids"]==[99]
+        assert report["no_proposal_in_approved_scope_ids"]==[99]
+        assert report["outside_scope_discovery_rows"]==1
+        assert len(report["local_readback_receipts"])==5
+        assert set(report["books"])==set(BOOKS)
+        assert db.execute("SELECT count(*) FROM oddspapi_request_ledger WHERE classification='SHADOW'").fetchone()[0]==4
+        for table in ("matches","raw_odds_observations","odds_snapshots","predictions","decisions"):
+            assert db.execute("SELECT count(*) FROM "+table).fetchone()[0]==0
+        records=[json.loads(p.read_text()) for p in d.glob("preissue-*.json")]
+        assert len(records)==6
+        assert "synthetic-key" not in str(records)
+        assert "outside-scope" not in str(records)
+        from sports_edge_tennis.validation.isolated_capture_verify import verify_capture
+        final_path=next(p for p in d.glob("preissue-*.json") if json.loads(p.read_text())["phase"]=="FINAL")
+        verified=verify_capture(final_path)
+        assert verified["local_integrity_verified"] and verified["verified_phase_files"]==5
+        assert not verified["independent_receipt_verified"]
+        assert verified["coverage"]["mapping_stage_counts"]=={"NO_PROPOSAL_IN_CAPTURE_SCOPE":1}
+        damaged=d/report["local_readback_receipts"][1]["file"]
+        damaged.write_bytes(damaged.read_bytes()+b" ")
+        with pytest.raises(ValueError,match="receipt hash mismatch"):
+            verify_capture(final_path)
+        with pytest.raises(FileExistsError):
+            capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:NOW)
+        other=tmp_path/"other-private";other.mkdir(mode=0o700)
+        with pytest.raises(FileExistsError,match="shared request ledger"):
+            capture_cycle(source,db,a,other,"synthetic-key",clock=lambda:NOW)
+
+
+@pytest.fixture(params=[22,26],ids=["production-schema-0022","latest-schema-0026"])
+def capture_schema(db,request):
+    # The isolated CI database starts empty. Never use these down migrations on
+    # production. Restore schema before the db fixture performs its cleanup.
+    from pathlib import Path
+    root=Path(__file__).resolve().parents[1]
+    entries=json.loads((root/"db/migrations/manifest.json").read_text())["migrations"][22:]
+    removed=[]
+    try:
+        if request.param==22:
+            for entry in reversed(entries):
+                db.execute((root/entry["down"]).read_text(encoding="utf-8"))
+                removed.append(entry)
+            assert db.execute("SELECT to_regclass('public.forward_originals') IS NULL").fetchone()[0]
+            assert db.execute("SELECT to_regclass('public.prediction_feature_snapshots') IS NULL").fetchone()[0]
+        yield request.param
+    finally:
+        db.rollback()
+        while removed:
+            entry=removed[-1]
+            db.execute((root/entry["up"]).read_text(encoding="utf-8"))
+            removed.pop()
+
+
+def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path,migrated_postgres,capture_schema):
+    """Actual PostgreSQL discovery denominator and identity query; synthetic HTTP."""
+    import psycopg
+    from sports_edge_tennis.live.oddspapi_reconciliation import reconcile_oddspapi_event
+    now=datetime.now(UTC)
+    start=now+timedelta(hours=3)
+    def insert(sql,args=()):
+        return db.execute(sql,args).fetchone()[0]
+    tour=insert("INSERT INTO tournaments(canonical_name,tour_scope,competition_tier) VALUES ('Synthetic Open','ATP_MAIN','ATP_250') RETURNING tournament_id")
+    edition=insert("INSERT INTO tournament_editions(tournament_id,season_year,edition_name,surface,start_date,end_date) VALUES (%s,%s,'Synthetic','HARD',%s,%s) RETURNING tournament_edition_id",(tour,start.year,now.date(),start.date()))
+    canonical=[]
+    for names in (("Pilot One","Pilot Two"),("Other Three","Other Four")):
+        p1,p2=[insert("INSERT INTO players(canonical_name) VALUES (%s) RETURNING player_id",(name,)) for name in names]
+        match=insert("INSERT INTO matches(tournament_edition_id) VALUES (%s) RETURNING match_id",(edition,))
+        version=insert("""INSERT INTO match_versions(match_id,player_1_id,player_2_id,match_start_at,
+            tour_scope,competition_tier,surface,round_code,best_of_sets,qualifying_flag,match_status,
+            source_observed_at,as_of) VALUES (%s,%s,%s,%s,'ATP_MAIN','ATP_250','HARD','R32',3,FALSE,
+            'SCHEDULED',%s,%s) RETURNING match_version_id""",(match,p1,p2,start,now,now))
+        db.execute("INSERT INTO match_source_ids(match_id,match_version_id,source_system,source_match_id) VALUES (%s,%s,'API_TENNIS',%s)",(match,version,f"synthetic-api-{match}"))
+        canonical.append(match)
+    cutoff=datetime.now(UTC)
+    data={"version":VERSION,"scope":"PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER",
+        "authorization_reference":"synthetic","retention_reference":"synthetic","allowance_reference":"synthetic",
+        "allowance_observed_at":cutoff.isoformat(),"expires_at":(cutoff+timedelta(minutes=10)).isoformat(),
+        "verified_remaining":1000,"tournament_ids":[303],"window_days":3,"max_attempts":4}
+    p=tmp_path/"actual-schema-approval.json";p.write_text(json.dumps(data))
+    a=load_approval(p,now=cutoff)
+    d=tmp_path/"actual-schema";d.mkdir(mode=0o700)
+    event={"fixtureId":"candidate-only","sportId":12,"tournamentId":303,
+        "participant1Id":"101","participant2Id":"202","participant1Name":"Pilot One",
+        "participant2Name":"Pilot Two","startTime":start.isoformat()}
+    def reply(key,**kwargs):
+        ledger=kwargs["ledger"];row=ledger.reserve(endpoint="oddspapi tournament odds" if "bookmaker" in kwargs else "oddspapi fixtures",bookmaker=kwargs.get("bookmaker"),now=cutoff)
+        ledger.record(row,success=True,http_status=200)
+        return cutoff,[event]
+    tracked=("matches","match_versions","match_source_ids","player_source_ids",
+        "tournament_source_ids","raw_odds_observations","odds_snapshots","predictions","decisions")
+    def counts():
+        return {name:db.execute("SELECT count(*) FROM "+name).fetchone()[0] for name in tracked}
+    before=counts()
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        result=capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:cutoff,
+            discover=reply,board=reply,pace=lambda _:None)
+    assert result["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED"
+    assert sorted(result["canonical_internal"])==canonical
+    assert sorted(result["canonical_unissued"])==canonical
+    assert result["canonical_proposal_status"]==[
+        {"match_id":canonical[0],"proposed_provider_ids":["candidate-only"],"status":"SINGLE_UNAPPROVED_PROPOSAL"},
+        {"match_id":canonical[1],"proposed_provider_ids":[],"status":"NO_PROPOSAL_IN_APPROVED_SCOPE"}]
+    assert result["unresolved_canonical_ids"]==canonical
+    assert result["no_proposal_in_approved_scope_ids"]==[canonical[1]]
+    assert counts()==before
+
+
+def test_fixture_level_diagnostic_distinguishes_missing_and_duplicate_boards():
+    from sports_edge_tennis.validation.isolated_capture_verify import diagnose_coverage
+    def row(event,match):
+        return {"fixtureId":event,"proposed_match_id":match,"resolution":"EXACT","reason":"NAME_TIME"}
+    discovery={"rows":[row("a",1),row("b",2),row("c",2)]}
+    active={"fixture":{"fixtureId":"a"},"review":{"status":"ACTIVE_PAIR_REPORTED_AT_RECEIPT"}}
+    r=diagnose_coverage([1,2,3],discovery,{"bet365":[active],"1xbet":[active,active],"pinnacle+30":[]})
+    assert r["fixtures"][0]["feeds"]=={"bet365":"ACTIVE_PAIR_REPORTED_AT_RECEIPT","1xbet":"DUPLICATE_BOARD_FIXTURE","pinnacle+30":"BOARD_FIXTURE_MISSING"}
+    assert r["fixtures"][1]["stage"]=="MULTIPLE_UNAPPROVED_PROPOSALS"
+    assert r["fixtures"][2]["stage"]=="NO_PROPOSAL_IN_CAPTURE_SCOPE"
+    assert all(not x["provider_absence_proven"] and not x["mapping_approved"] for x in r["fixtures"])
+
+
+@pytest.mark.parametrize("cycle_limit,monthly_limit,reserve",[(3,5000,500),(5,503,500)])
+def test_insufficient_complete_cycle_budget_blocks_before_claim(db,tmp_path,migrated_postgres,monkeypatch,cycle_limit,monthly_limit,reserve):
+    import psycopg
+    from sports_edge_tennis.live.oddspapi_ledger import OddspapiBudgetExceeded
+    monkeypatch.setenv("ODDSPAPI_PER_CYCLE_LIMIT",str(cycle_limit))
+    monkeypatch.setenv("ODDSPAPI_MONTHLY_LIMIT",str(monthly_limit))
+    monkeypatch.setenv("ODDSPAPI_MONTHLY_RESERVE",str(reserve))
+    a=approval(tmp_path)
+    d=tmp_path/"blocked";d.mkdir(mode=0o700)
+    def forbidden(*args,**kwargs):
+        pytest.fail("must not call provider")
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        with pytest.raises(OddspapiBudgetExceeded,match="complete engineering cycle"):
+            capture_cycle(source,db,a,d,"synthetic",clock=lambda:NOW,discover=forbidden,board=forbidden)
+    assert list(d.iterdir())==[]
+    assert db.execute("SELECT count(*) FROM oddspapi_request_ledger").fetchone()[0]==0
+
+
+def test_readiness_inspection_does_not_reserve_or_claim(db,migrated_postgres):
+    import psycopg
+    from sports_edge_tennis.live.isolated_rest_capture import inspect_readiness
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        r=inspect_readiness(source,now=datetime.now(UTC))
+    assert r["provider_calls"]==r["database_writes"]==0
+    assert r["execution_authorized"] is False
+    assert r["budget"]["provider_allowance_independently_verified"] is False
+    assert r["budget"]["ledger_used"]==0
+    assert db.execute("SELECT count(*) FROM oddspapi_request_ledger").fetchone()[0]==0
+
+
+def test_real_transport_and_ledger_stop_on_http_429(db,tmp_path,migrated_postgres,monkeypatch):
+    import psycopg
+    from sports_edge_tennis.live import oddspapi
+    now=datetime.now(UTC)
+    data={"version":VERSION,"scope":"PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER",
+        "authorization_reference":"synthetic","retention_reference":"synthetic","allowance_reference":"synthetic",
+        "allowance_observed_at":now.isoformat(),"expires_at":(now+timedelta(minutes=10)).isoformat(),
+        "verified_remaining":1000,"tournament_ids":[303],"window_days":3,"max_attempts":4}
+    path=tmp_path/"transport-approval.json";path.write_text(json.dumps(data))
+    d=tmp_path/"transport";d.mkdir(mode=0o700)
+    calls=[]
+    def reply(url,params,timeout):
+        calls.append(url)
+        assert "hasOdds" not in params and "bookmakers" not in params
+        return SimpleNamespace(status_code=429)
+    monkeypatch.setattr(oddspapi.requests,"get",reply)
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        r=capture_cycle(source,db,load_approval(path,now=now),d,"synthetic",pace=lambda _:None)
+    assert len(calls)==r["provider_attempt_slots"]==r["ledger_reserved_count"]==1
+    assert r["ledger_http_200_count"]==0
+    assert r["transport_failure_kind"]=="HTTP_429"
+    assert r["status"]=="CAPTURE_STOPPED"
+    assert r["ledger_receipts"][0]["http_status"]==429
