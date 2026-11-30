@@ -6,6 +6,7 @@ It cannot authenticate provider origin, independent archival or first possession
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
 import hashlib
 import json
 from datetime import datetime
@@ -35,6 +36,12 @@ def verify_capture(final_path: Path):
         or any(row["status"]!="SUCCESS" or row["http_status"]!=200
                or not cutoff<=_time(row["requested_at"])<=completed for row in ledger)):
         raise ValueError("ledger evidence inconsistent")
+    if (ledger[0]["endpoint"],ledger[0]["bookmaker"],ledger[0]["purpose"])!=("oddspapi fixtures",None,"DISCOVERY"):
+        raise ValueError("wrong discovery ledger entry")
+    if len(ledger[1:])!=3 or {row["bookmaker"] for row in ledger[1:]}!=BOOKS or any(
+            row["endpoint"]!="oddspapi tournament odds" or row["purpose"]!="QUALIFICATION"
+            for row in ledger[1:]):
+        raise ValueError("wrong board ledger entries")
     receipts=final["local_readback_receipts"]
     if len(receipts)!=5:
         raise ValueError("missing phase receipt")
@@ -45,6 +52,8 @@ def verify_capture(final_path: Path):
     feeds=set()
     last=cutoff
     frozen=None
+    discovery=None
+    boards={}
     for receipt in receipts:
         name=receipt["file"]
         if Path(name).name!=name or not name.startswith("preissue-") or not name.endswith(".json") or name in seen or name==final_path.name:
@@ -64,12 +73,16 @@ def verify_capture(final_path: Path):
             raise ValueError("readback clock out of order")
         if row["phase"]=="FROZEN_BEFORE_DISCOVERY":
             frozen=row["canonical_internal"]
-            if frozen!=final["canonical_internal"] or row["canonical_unissued"]!=final["canonical_unissued"]:
+            if (frozen!=final["canonical_internal"] or row["canonical_unissued"]!=final["canonical_unissued"]
+                    or row["canonical_census_rows"]!=final["canonical_census_rows"]
+                    or [r["match_id"] for r in row["canonical_census_rows"]]!=frozen):
                 raise ValueError("denominator changed")
         else:
             actual=_time(row["receipt"])
             if not last<=actual<=readback:
                 raise ValueError("receipt clock out of order")
+            if row["phase"]=="DISCOVERY_RECEIVED":
+                discovery=row
             if row["phase"]=="BOARD_RECEIVED":
                 if not last<=_time(row["request_started_at"])<=actual:
                     raise ValueError("request chronology invalid")
@@ -77,6 +90,7 @@ def verify_capture(final_path: Path):
                 if feed not in BOOKS or feed in feeds:
                     raise ValueError("unexpected or duplicate feed")
                 feeds.add(feed)
+                boards[feed]=row["rows"]
                 if any(item["feed"]!=feed or item["review"]["original_time_qualified"] is not False for item in row["rows"]):
                     raise ValueError("feed or qualification mismatch")
                 if final["books"][feed]["captured_rows"]!=len(row["rows"]):
@@ -86,9 +100,56 @@ def verify_capture(final_path: Path):
         raise ValueError("missing bookmaker phase")
     if len(set(frozen))!=len(frozen) or sorted(frozen)!=sorted(final["unresolved_canonical_ids"]):
         raise ValueError("canonical denominator not preserved")
-    return {"local_integrity_verified":True,"independent_receipt_verified":False,
+    coverage=diagnose_coverage(frozen,discovery,boards)
+    return {"coverage":coverage,"local_integrity_verified":True,"independent_receipt_verified":False,
         "original_time_qualified":0,"verified_phase_files":len(seen),
         "canonical_internal":len(frozen),"final_sha256":hashlib.sha256(final_path.read_bytes()).hexdigest()}
+
+def diagnose_coverage(canonical, discovery, boards):
+    """Report observed stages, never infer provider absence from scoped gaps."""
+    proposals=defaultdict(list)
+    provider_rows=defaultdict(list)
+    for row in discovery["rows"]:
+        event=row.get("fixtureId")
+        if event is not None:
+            provider_rows[str(event)].append(row)
+        if row.get("proposed_match_id") in canonical:
+            proposals[row["proposed_match_id"]].append(row)
+    board_index={}
+    for feed,rows in boards.items():
+        index=defaultdict(list)
+        for row in rows:
+            event=row["fixture"].get("fixtureId")
+            if event is not None:
+                index[str(event)].append(row)
+        board_index[feed]=index
+    details=[]
+    for match_id in canonical:
+        candidates=proposals[match_id]
+        item={"match_id":match_id,"mapping_approved":False,"provider_absence_proven":False,"feeds":{}}
+        if not candidates:
+            item["stage"]="NO_PROPOSAL_IN_CAPTURE_SCOPE"
+        elif len(candidates)!=1:
+            item["stage"]="MULTIPLE_UNAPPROVED_PROPOSALS"
+        else:
+            candidate=candidates[0]
+            event=candidate.get("fixtureId")
+            item["proposed_provider_id"]=event
+            if event is None or len(provider_rows[str(event)])!=1 or candidate.get("resolution")!="EXACT":
+                item["stage"]="IDENTITY_EVIDENCE_UNRESOLVED"
+            else:
+                item["stage"]="SINGLE_UNAPPROVED_PROPOSAL"
+                for feed,index in sorted(board_index.items()):
+                    rows=index[str(event)]
+                    item["feeds"][feed]=("BOARD_FIXTURE_MISSING" if not rows else
+                        "DUPLICATE_BOARD_FIXTURE" if len(rows)!=1 else
+                        rows[0]["review"]["status"])
+        details.append(item)
+    return {"canonical_count":len(canonical),"mapping_stage_counts":dict(Counter(x["stage"] for x in details)),
+        "provider_resolution_reason_counts":dict(Counter(str(r.get("reason") or r.get("resolution") or "UNKNOWN") for r in discovery["rows"])),
+        "fixtures":details,"approved_mappings":0,"original_time_qualified":0,
+        "limitations":"Scope and mapping gaps are not proof of provider absence; feed flags are provider-reported, not independent freshness proof."}
+
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

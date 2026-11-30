@@ -30,7 +30,7 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path,migrated_p
         "startTime":(NOW+timedelta(hours=3)).isoformat()}
     def counted(kwargs):
         ledger=kwargs["ledger"]
-        row=ledger.reserve(endpoint="synthetic",now=NOW)
+        row=ledger.reserve(endpoint="oddspapi tournament odds" if "bookmaker" in kwargs else "oddspapi fixtures",bookmaker=kwargs.get("bookmaker"),now=NOW)
         ledger.record(row,success=True,http_status=200)
         assert kwargs["max_attempts"]==1
     def discovery(key,**kw):
@@ -66,12 +66,16 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path,migrated_p
         verified=verify_capture(final_path)
         assert verified["local_integrity_verified"] and verified["verified_phase_files"]==5
         assert not verified["independent_receipt_verified"]
+        assert verified["coverage"]["mapping_stage_counts"]=={"NO_PROPOSAL_IN_CAPTURE_SCOPE":1}
         damaged=d/report["local_readback_receipts"][1]["file"]
         damaged.write_bytes(damaged.read_bytes()+b" ")
         with pytest.raises(ValueError,match="receipt hash mismatch"):
             verify_capture(final_path)
         with pytest.raises(FileExistsError):
             capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:NOW)
+        other=tmp_path/"other-private";other.mkdir(mode=0o700)
+        with pytest.raises(FileExistsError,match="shared request ledger"):
+            capture_cycle(source,db,a,other,"synthetic-key",clock=lambda:NOW)
 
 
 @pytest.fixture(params=[22,26],ids=["production-schema-0022","latest-schema-0026"])
@@ -130,7 +134,7 @@ def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path,migrat
         "participant1Id":"101","participant2Id":"202","participant1Name":"Pilot One",
         "participant2Name":"Pilot Two","startTime":start.isoformat()}
     def reply(key,**kwargs):
-        ledger=kwargs["ledger"];row=ledger.reserve(endpoint="synthetic",now=cutoff)
+        ledger=kwargs["ledger"];row=ledger.reserve(endpoint="oddspapi tournament odds" if "bookmaker" in kwargs else "oddspapi fixtures",bookmaker=kwargs.get("bookmaker"),now=cutoff)
         ledger.record(row,success=True,http_status=200)
         return cutoff,[event]
     tracked=("matches","match_versions","match_source_ids","player_source_ids",
@@ -150,3 +154,16 @@ def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path,migrat
     assert result["unresolved_canonical_ids"]==canonical
     assert result["no_proposal_in_approved_scope_ids"]==[canonical[1]]
     assert counts()==before
+
+
+def test_fixture_level_diagnostic_distinguishes_missing_and_duplicate_boards():
+    from sports_edge_tennis.validation.isolated_capture_verify import diagnose_coverage
+    def row(event,match):
+        return {"fixtureId":event,"proposed_match_id":match,"resolution":"EXACT","reason":"NAME_TIME"}
+    discovery={"rows":[row("a",1),row("b",2),row("c",2)]}
+    active={"fixture":{"fixtureId":"a"},"review":{"status":"ACTIVE_PAIR_REPORTED_AT_RECEIPT"}}
+    r=diagnose_coverage([1,2,3],discovery,{"bet365":[active],"1xbet":[active,active],"pinnacle+30":[]})
+    assert r["fixtures"][0]["feeds"]=={"bet365":"ACTIVE_PAIR_REPORTED_AT_RECEIPT","1xbet":"DUPLICATE_BOARD_FIXTURE","pinnacle+30":"BOARD_FIXTURE_MISSING"}
+    assert r["fixtures"][1]["stage"]=="MULTIPLE_UNAPPROVED_PROPOSALS"
+    assert r["fixtures"][2]["stage"]=="NO_PROPOSAL_IN_CAPTURE_SCOPE"
+    assert all(not x["provider_absence_proven"] and not x["mapping_approved"] for x in r["fixtures"])

@@ -151,14 +151,27 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     cutoff=clock()
     if not approval["allowance_seen"]<=cutoff<approval["expires"]:
         raise ValueError("expired or future approval")
+    # Prevent reuse even in a different private directory. The actual
+    # operational caller holds the shared advisory lock throughout the cycle.
+    correlation="isolated-shadow:"+approval["sha256"][:24]
+    if ledger_conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM oddspapi_request_ledger WHERE correlation_id=%s)",
+        (correlation,),
+    ).fetchone()[0]:
+        raise FileExistsError("approval already used in shared request ledger")
     _claim(directory,approval["sha256"])
     end=cutoff+timedelta(days=approval["window_days"])
     frozen=get_census(source,cutoff=cutoff,start=cutoff,end=end)
     ids=tuple(row["match_id"] for row in frozen["fixtures"])
     report={"version":VERSION,"approval_sha256":approval["sha256"],"cutoff":cutoff.isoformat(),
             "classification":"ENGINEERING_ONLY","canonical_internal":list(ids),
+            "canonical_census_rows":frozen["fixtures"],
             "canonical_unissued":frozen["unissued_internal"],"approved_tournaments":approval["tournament_ids"],
             "independent_receipt_verified":False,"original_time_qualified":0,"provider_attempt_slots":0}
+    # JSON serialization of the actual census includes datetime values.
+    report["canonical_census_rows"]=[
+        {key:value.isoformat() if isinstance(value,datetime) else value
+         for key,value in row.items()} for row in frozen["fixtures"]]
     frozen_path=persist_private_report(directory,{**report,"phase":"FROZEN_BEFORE_DISCOVERY"})
     class ExpiringCap(OddspapiAttemptCap):
         def take(self):
@@ -170,7 +183,6 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         reserve=int(os.environ.get("ODDSPAPI_MONTHLY_RESERVE","500")))
     if config.monthly_limit<=0 or config.reserve<0 or config.reserve>=config.monthly_limit or approval["verified_remaining"]-config.reserve<approval["max_attempts"]:
         raise ValueError("confirmed allowance insufficient under shared budget policy")
-    correlation="isolated-shadow:"+approval["sha256"][:24]
     def binding(purpose):
         return OddspapiLedgerBinding(conn=ledger_conn,config=config,request_purpose=purpose,
                 classification="SHADOW",correlation_id=correlation,attempt_cap=cap)
@@ -249,17 +261,20 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     # consumed before reservation, so never equate them with HTTP calls.
     try:
         ledger_rows=ledger_conn.execute("""SELECT oddspapi_request_ledger_id,requested_at,
-            endpoint,bookmaker,attempt_status,http_status,error_kind
+            endpoint,bookmaker,attempt_status,http_status,error_kind,request_purpose
             FROM oddspapi_request_ledger WHERE correlation_id=%s
               AND classification='SHADOW' ORDER BY oddspapi_request_ledger_id""",
             (correlation,)).fetchall()
         report["ledger_receipts"]=[{"id":row[0],"requested_at":row[1].isoformat(),
             "endpoint":row[2],"bookmaker":row[3],"status":row[4],
-            "http_status":row[5],"error_kind":row[6]} for row in ledger_rows]
+            "http_status":row[5],"error_kind":row[6],"purpose":row[7]} for row in ledger_rows]
         report["ledger_reserved_count"]=len(ledger_rows)
         report["ledger_http_200_count"]=sum(row[4]=="SUCCESS" and row[5]==200 for row in ledger_rows)
         if report["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED" and (
-                len(ledger_rows)!=4 or report["ledger_http_200_count"]!=4):
+                len(ledger_rows)!=4 or report["ledger_http_200_count"]!=4
+                or [(row[2],row[3],row[7]) for row in ledger_rows] !=
+                [("oddspapi fixtures",None,"DISCOVERY")]+
+                [("oddspapi tournament odds",book,"QUALIFICATION") for book in BOOKS]):
             report["status"]="CAPTURE_LEDGER_RECONCILIATION_FAILED"
     except Exception:
         report["status"]="CAPTURE_LEDGER_RETRIEVAL_FAILED"
