@@ -451,8 +451,13 @@ def main(
     parser.add_argument("--days", type=int, default=3)
     parser.add_argument("--dsn", default=_db_dsn())
     parser.add_argument("--artifacts-dir", default="artifacts/live_mvp")
+    parser.add_argument("--preissue-manifest", type=Path)
+    parser.add_argument("--preissue-evidence-dir", type=Path)
     args = parser.parse_args(argv)
 
+    if bool(args.preissue_manifest) != bool(args.preissue_evidence_dir):
+        _log("BLOCKED_PREISSUE_REQUIRES_MANIFEST_AND_PRIVATE_DIRECTORY")
+        return 2
     if args.days < 1 or args.days > 7:
         _log("BLOCKED_INVALID_HORIZON: --days must be between 1 and 7")
         return 2
@@ -732,6 +737,27 @@ def _run_batch(
                 ensure_pinnapi_bookmaker_mapping(conn)
                 _log("LIVE_BATCH_PINNAPI_MAPPING_READY")
 
+            # Allocate one shared cap for the entire batch, including any explicitly
+            # approved pre-forecast pilot. Default cron has no manifest or callback.
+            cycle_attempt_cap = None
+            preissue_callback = None
+            if getattr(args, "preissue_manifest", None):
+                if provider_authority.odds_mode != TARGET_ODDS_MODE or provider_authority.data_mode != LEGACY_DATA_MODE:
+                    _log("BLOCKED_PREISSUE_REQUIRES_APPROVED_API_TENNIS_ODDSPAPI_PAIR")
+                    return 2
+                from sports_edge_tennis.live.preissue_manifest import load_manifest, bind_collector
+                try:
+                    now = datetime.now(timezone.utc)
+                    manifest = load_manifest(args.preissue_manifest, now=now)
+                    cycle_attempt_cap = OddspapiAttemptCap(int(_oddspapi_budget_policy_from_env().per_cycle_limit))
+                    preissue_callback = bind_collector(
+                        manifest, directory=args.preissue_evidence_dir,
+                        api_key=oddspapi_key, ledger_config=_oddspapi_ledger_config_from_env(),
+                        attempt_cap=cycle_attempt_cap, clock=lambda: datetime.now(timezone.utc),
+                    )
+                except Exception:
+                    _log("BLOCKED_PREISSUE_MANIFEST_OR_PRIVATE_REPORT")
+                    return 2
             for offset in range(args.days):
                 slate_date = args.start_date + timedelta(days=offset)
                 slate_pinnapi_key = (
@@ -763,6 +789,8 @@ def _run_batch(
                         live_kwargs["ingest_fixtures"] = (
                             ingest_api_tennis_source_a_fixtures_with_upcoming_status
                         )
+                    if preissue_callback is not None:
+                        live_kwargs["preissue_collect"] = preissue_callback
                     result = run_live_mvp(**live_kwargs)
                 except (LivePilotApiTennisFailed, LivePilotSportradarFailed) as exc:
                     totals["failed_slates"] += 1
@@ -961,9 +989,8 @@ def _run_batch(
                         # Every billable attempt (retries included) in this cycle
                         # draws from one hard cap, so 429/5xx retries can never
                         # push a cycle past per_cycle_limit.
-                        cycle_attempt_cap = OddspapiAttemptCap(
-                            int(budget_policy.per_cycle_limit)
-                        )
+                        if cycle_attempt_cap is None:
+                            cycle_attempt_cap = OddspapiAttemptCap(int(budget_policy.per_cycle_limit))
                         discovery_ledger = OddspapiLedgerBinding(
                             conn=conn,
                             config=ledger_config,
@@ -1060,10 +1087,13 @@ def _run_batch(
                                 include_discovery=discovery_performed,
                             )
                             enforce_oddspapi_budget(plan, policy=budget_policy)
+                            if preissue_callback is not None and plan.odds_requests > cycle_attempt_cap.remaining:
+                                raise OddspapiBudgetError("shared attempt allowance insufficient after preissue collection")
                             # Extra requests allowed for 404 individual retries stay
                             # inside the same per-cycle OddsPapi cap.
                             fallback_budget = max(
-                                0, int(budget_policy.per_cycle_limit) - int(plan.total_requests)
+                                0, min(int(budget_policy.per_cycle_limit) - int(plan.total_requests),
+                                       cycle_attempt_cap.remaining - int(plan.odds_requests))
                             )
                             fallback_stats: dict[str, int] = {}
 
