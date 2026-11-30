@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import hashlib
+import json
 
 import pytest
 
@@ -258,3 +260,47 @@ def test_rejected_discovery_rows_cannot_be_hidden_by_matching_insert_counts():
     assert collected["success"] is False
     check = next(c for c in collected["checks"] if c["stage"] == "FIXTURE_DISCOVERY")
     assert check["detail"] == "DISCOVERY_REJECTED_ROWS_REQUIRE_RECONCILIATION"
+
+
+def _a1_only_fixture():
+    conn = _healthy()
+    code = "AGENT_1_SURFACE_ELO"
+    config_json = '{"agent_code":"AGENT_1_SURFACE_ELO"}'
+    frozen = {
+        "candidate":"ORIGINAL_AGENT1",
+        "selection_policy":"agent1_only_research_v1",
+        "eligibility_policy":"atp_challenger_main_draw_30m_v1",
+        "model_versions":{code:"v1"},
+        "configuration_versions":{code:"c1"},
+        "configuration_sha256":{code:hashlib.sha256(config_json.encode()).hexdigest()},
+    }
+    data = json.dumps(frozen).encode()
+    conn._responses["SELECT freeze_bytes, freeze_sha256"] = (data,hashlib.sha256(data).hexdigest())
+    conn._responses["SELECT p.agent_code::text, p.model_version"] = [(code,"v1","c1",config_json)]
+    return conn
+
+def test_agent1_only_requires_frozen_research_scope():
+    with pytest.raises(ValueError, match="explicit experiment"):
+        _scope(experiment_id=None, forecast_policy="AGENT1_ONLY_RESEARCH")
+    with pytest.raises(ValueError, match="explicit experiment"):
+        _scope(prediction_run_id=None, forecast_policy="AGENT1_ONLY_RESEARCH")
+    conn = _a1_only_fixture()
+    assert _publisher(conn)._forecast(_scope(forecast_policy="AGENT1_ONLY_RESEARCH")).durable
+    assert _publisher(conn)._forecast(_scope()).durable
+
+@pytest.mark.parametrize("failure", ["missing_freeze","bad_digest","wrong_config","no_rows","extra_agent"])
+def test_agent1_research_monitor_fails_closed(failure):
+    conn = _a1_only_fixture()
+    marker = "SELECT freeze_bytes, freeze_sha256"
+    rows = "SELECT p.agent_code::text, p.model_version"
+    if failure == "missing_freeze":
+        conn._responses[marker] = None
+    elif failure == "bad_digest":
+        conn._responses[marker] = (conn._responses[marker][0],"bad")
+    elif failure == "wrong_config":
+        conn._responses[rows] = [("AGENT_1_SURFACE_ELO","v1","wrong","{}")]
+    elif failure == "no_rows":
+        conn._responses[rows] = []
+    else:
+        conn._responses[rows].append(("AGENT_2_HIERARCHICAL_MARKOV","v1","c1","{}"))
+    assert not _publisher(conn)._forecast(_scope(forecast_policy="AGENT1_ONLY_RESEARCH")).durable
