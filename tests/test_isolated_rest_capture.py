@@ -167,3 +167,58 @@ def test_fixture_level_diagnostic_distinguishes_missing_and_duplicate_boards():
     assert r["fixtures"][1]["stage"]=="MULTIPLE_UNAPPROVED_PROPOSALS"
     assert r["fixtures"][2]["stage"]=="NO_PROPOSAL_IN_CAPTURE_SCOPE"
     assert all(not x["provider_absence_proven"] and not x["mapping_approved"] for x in r["fixtures"])
+
+
+@pytest.mark.parametrize("cycle_limit,monthly_limit,reserve",[(3,5000,500),(5,503,500)])
+def test_insufficient_complete_cycle_budget_blocks_before_claim(db,tmp_path,migrated_postgres,monkeypatch,cycle_limit,monthly_limit,reserve):
+    import psycopg
+    from sports_edge_tennis.live.oddspapi_ledger import OddspapiBudgetExceeded
+    monkeypatch.setenv("ODDSPAPI_PER_CYCLE_LIMIT",str(cycle_limit))
+    monkeypatch.setenv("ODDSPAPI_MONTHLY_LIMIT",str(monthly_limit))
+    monkeypatch.setenv("ODDSPAPI_MONTHLY_RESERVE",str(reserve))
+    a=approval(tmp_path)
+    d=tmp_path/"blocked";d.mkdir(mode=0o700)
+    def forbidden(*args,**kwargs):
+        pytest.fail("must not call provider")
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        with pytest.raises(OddspapiBudgetExceeded,match="complete engineering cycle"):
+            capture_cycle(source,db,a,d,"synthetic",clock=lambda:NOW,discover=forbidden,board=forbidden)
+    assert list(d.iterdir())==[]
+    assert db.execute("SELECT count(*) FROM oddspapi_request_ledger").fetchone()[0]==0
+
+
+def test_readiness_inspection_does_not_reserve_or_claim(db,migrated_postgres):
+    import psycopg
+    from sports_edge_tennis.live.isolated_rest_capture import inspect_readiness
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        r=inspect_readiness(source,now=datetime.now(UTC))
+    assert r["provider_calls"]==r["database_writes"]==0
+    assert r["execution_authorized"] is False
+    assert r["budget"]["provider_allowance_independently_verified"] is False
+    assert r["budget"]["ledger_used"]==0
+    assert db.execute("SELECT count(*) FROM oddspapi_request_ledger").fetchone()[0]==0
+
+
+def test_real_transport_and_ledger_stop_on_http_429(db,tmp_path,migrated_postgres,monkeypatch):
+    import psycopg
+    from sports_edge_tennis.live import oddspapi
+    now=datetime.now(UTC)
+    data={"version":VERSION,"scope":"PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER",
+        "authorization_reference":"synthetic","retention_reference":"synthetic","allowance_reference":"synthetic",
+        "allowance_observed_at":now.isoformat(),"expires_at":(now+timedelta(minutes=10)).isoformat(),
+        "verified_remaining":1000,"tournament_ids":[303],"window_days":3,"max_attempts":4}
+    path=tmp_path/"transport-approval.json";path.write_text(json.dumps(data))
+    d=tmp_path/"transport";d.mkdir(mode=0o700)
+    calls=[]
+    def reply(url,params,timeout):
+        calls.append(url)
+        assert "hasOdds" not in params and "bookmakers" not in params
+        return SimpleNamespace(status_code=429)
+    monkeypatch.setattr(oddspapi.requests,"get",reply)
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        r=capture_cycle(source,db,load_approval(path,now=now),d,"synthetic",pace=lambda _:None)
+    assert len(calls)==r["provider_attempt_slots"]==r["ledger_reserved_count"]==1
+    assert r["ledger_http_200_count"]==0
+    assert r["transport_failure_kind"]=="HTTP_429"
+    assert r["status"]=="CAPTURE_STOPPED"
+    assert r["ledger_receipts"][0]["http_status"]==429

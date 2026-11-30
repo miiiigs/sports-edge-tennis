@@ -24,10 +24,11 @@ from sports_edge_tennis.live.oddspapi import (
 )
 from sports_edge_tennis.live.oddspapi_ledger import (
     OddspapiAttemptCap, OddspapiLedgerBinding, OddspapiLedgerConfig,
-    OddspapiBudgetExceeded,
+    OddspapiBudgetExceeded, billing_month, month_to_date_count, remaining_allowance,
 )
+from sports_edge_tennis.live.transport import TransportError
 from sports_edge_tennis.live.production_lock import (
-    acquire_production_batch_lock, release_production_batch_lock,
+    acquire_production_batch_lock, release_production_batch_lock, default_environment,
 )
 from sports_edge_tennis.live.preissue_manifest import persist_private_report
 from sports_edge_tennis.live.oddspapi_reconciliation import reconcile_oddspapi_event
@@ -75,6 +76,42 @@ def load_approval(path, *, now):
     if type(data["verified_remaining"]) is not int or data["verified_remaining"]<504:
         raise ValueError("insufficient confirmed allowance including reserve")
     return {**data,"expires":expires,"allowance_seen":seen,"sha256":hashlib.sha256(raw).hexdigest()}
+
+
+def shared_budget_status(conn, *, now, attempts=4):
+    """Read-only snapshot of ledger capacity; not a provider allowance query."""
+    config=OddspapiLedgerConfig(
+        monthly_limit=int(os.environ.get("ODDSPAPI_MONTHLY_LIMIT") or "5000"),
+        reserve=int(os.environ.get("ODDSPAPI_MONTHLY_RESERVE") or "500"))
+    cycle_limit=int(os.environ.get("ODDSPAPI_PER_CYCLE_LIMIT") or "5")
+    if config.monthly_limit<=0 or config.reserve<0 or config.reserve>=config.monthly_limit or cycle_limit<0:
+        raise ValueError("invalid shared budget configuration")
+    month=billing_month(now)
+    used=month_to_date_count(conn,month=month)
+    remaining=remaining_allowance(used=used,config=config)
+    return config,{"billing_month":month,"ledger_used":used,"ledger_remaining":remaining,
+        "monthly_limit":config.monthly_limit,"reserve":config.reserve,
+        "cycle_limit":cycle_limit,"planned_attempts":attempts,
+        "ledger_capacity_sufficient":remaining>=attempts and cycle_limit>=attempts,
+        "provider_allowance_independently_verified":False}
+
+
+def inspect_readiness(conn, *, now, days=3):
+    """No approval file, provider calls, claims or writes required for inspection."""
+    if conn.execute("SHOW transaction_read_only").fetchone()[0]!="on":
+        raise ValueError("read-only connection required")
+    if type(days) is not int or not 1<=days<=7:
+        raise ValueError("invalid inspection window")
+    _,budget=shared_budget_status(conn,now=now)
+    result=census(conn,cutoff=now,start=now,end=now+timedelta(days=days))
+    return {"status":"READ_ONLY_PREFLIGHT_NOT_EXECUTION_APPROVAL",
+        "cutoff":now.isoformat(),"environment":default_environment(),
+        "budget":budget,"internal_eligible":result["internal_eligible"],
+        "counts":result["counts"],"internal_unissued_count":len(result["unissued_internal"]),
+        "provider_calls":0,"database_writes":0,"execution_authorized":False,
+        "limitations":["Ledger capacity is not provider entitlement.",
+            "Environment value must be reconciled with deployed runner.",
+            "Internal unissued count does not establish approved prospective eligibility."]}
 
 
 def _claim(directory, digest):
@@ -159,12 +196,18 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         (correlation,),
     ).fetchone()[0]:
         raise FileExistsError("approval already used in shared request ledger")
+    config,budget=shared_budget_status(ledger_conn,now=cutoff,attempts=approval["max_attempts"])
+    if not budget["ledger_capacity_sufficient"] or approval["verified_remaining"]-config.reserve<approval["max_attempts"]:
+        raise OddspapiBudgetExceeded("insufficient shared capacity for complete engineering cycle")
+    if billing_month(approval["allowance_seen"])!=billing_month(cutoff):
+        raise ValueError("allowance snapshot from different billing month")
     _claim(directory,approval["sha256"])
     end=cutoff+timedelta(days=approval["window_days"])
     frozen=get_census(source,cutoff=cutoff,start=cutoff,end=end)
     ids=tuple(row["match_id"] for row in frozen["fixtures"])
     report={"version":VERSION,"approval_sha256":approval["sha256"],"cutoff":cutoff.isoformat(),
             "classification":"ENGINEERING_ONLY","canonical_internal":list(ids),
+            "shared_budget_preflight":budget,
             "canonical_census_rows":frozen["fixtures"],
             "canonical_unissued":frozen["unissued_internal"],"approved_tournaments":approval["tournament_ids"],
             "independent_receipt_verified":False,"original_time_qualified":0,"provider_attempt_slots":0}
@@ -175,14 +218,11 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     frozen_path=persist_private_report(directory,{**report,"phase":"FROZEN_BEFORE_DISCOVERY"})
     class ExpiringCap(OddspapiAttemptCap):
         def take(self):
-            if clock()>=approval["expires"]:
-                raise OddspapiBudgetExceeded("engineering approval expired")
+            now=clock()
+            if now>=approval["expires"] or billing_month(now)!=budget["billing_month"]:
+                raise OddspapiBudgetExceeded("engineering approval expired or billing month changed")
             super().take()
     cap=ExpiringCap(approval["max_attempts"])
-    config=OddspapiLedgerConfig(monthly_limit=int(os.environ.get("ODDSPAPI_MONTHLY_LIMIT","5000")),
-        reserve=int(os.environ.get("ODDSPAPI_MONTHLY_RESERVE","500")))
-    if config.monthly_limit<=0 or config.reserve<0 or config.reserve>=config.monthly_limit or approval["verified_remaining"]-config.reserve<approval["max_attempts"]:
-        raise ValueError("confirmed allowance insufficient under shared budget policy")
     def binding(purpose):
         return OddspapiLedgerBinding(conn=ledger_conn,config=config,request_purpose=purpose,
                 classification="SHADOW",correlation_id=correlation,attempt_cap=cap)
@@ -256,6 +296,11 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         # Never persist exception messages, headers, query strings or credentials.
         report["status"]="CAPTURE_STOPPED"
         report["error_type"]=type(exc).__name__
+        if isinstance(exc,TransportError):
+            # Allow only fixed transport labels and numeric HTTP status codes.
+            kind=exc.kind
+            if kind in {"TIMEOUT","NETWORK","PARSE","PROVIDER_ERROR","HTTP_RETRY_EXHAUSTED"} or (kind.startswith("HTTP_") and len(kind)==8 and kind[5:].isascii() and kind[5:].isdigit()):
+                report["transport_failure_kind"]=kind
     report["provider_attempt_slots"]=cap.used
     # Read the actual durable shared ledger. Attempt slots may have been
     # consumed before reservation, so never equate them with HTTP calls.
@@ -286,11 +331,23 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--approval",type=Path,required=True)
-    parser.add_argument("--private-directory",type=Path,required=True)
-    parser.add_argument("--execute-authorized-engineering-capture",action="store_true")
+    parser.add_argument("--approval",type=Path)
+    parser.add_argument("--private-directory",type=Path)
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument("--execute-authorized-engineering-capture",action="store_true")
+    modes.add_argument("--inspect-readiness",action="store_true")
+    parser.add_argument("--inspection-days",type=int,default=3)
     args=parser.parse_args(argv)
     try:
+        if args.inspect_readiness:
+            dsn=os.environ.get("TENNIS_DATABASE_URL")
+            if not dsn:
+                raise ValueError("secure database runtime unavailable")
+            with psycopg.connect(dsn,autocommit=True,options="-c default_transaction_read_only=on",connect_timeout=10) as source:
+                print(json.dumps(inspect_readiness(source,now=utcnow(),days=args.inspection_days)))
+            return 0
+        if args.approval is None or args.private_directory is None:
+            raise ValueError("approval and private directory required")
         approval=load_approval(args.approval,now=utcnow())
         if not args.execute_authorized_engineering_capture:
             print("MANIFEST_VALIDATION_ONLY_NO_PROVIDER_CALLS")
