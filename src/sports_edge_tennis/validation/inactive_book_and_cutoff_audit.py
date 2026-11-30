@@ -123,11 +123,23 @@ def inspect(conn):
             selected=cutoff_pair(rows,cutoff=locks[match_id][0],start=locks[match_id][1])
             if selected:
                 pairs[match_id]=selected
+    # Direct persisted decision lineage, not a price/time coincidence.
+    links=[]
+    if affected:
+        ids=[x["id"] for x in affected]
+        for r in conn.execute("""SELECT l.odds_snapshot_id,l.decision_id,l.snapshot_role::text,
+            d.match_id,d.decision_status::text,d.as_of,d.published_at
+            FROM decision_odds_snapshots l JOIN decisions d USING(decision_id)
+            WHERE l.odds_snapshot_id=ANY(%s)
+            ORDER BY l.odds_snapshot_id,l.decision_id,l.snapshot_role""",(ids,)):
+            links.append(dict(zip(("snapshot_id","decision_id","role","match_id","status","as_of","published_at"),r,strict=True)))
     return {"measured_at":datetime.now(UTC),"counts":dict(counts),
+      "direct_decision_links":links,"linked_distinct_decisions":len({x["decision_id"] for x in links}),
+      "linked_affected_snapshot_rows":len({x["snapshot_id"] for x in links}),
       "confirmed_inactive_open_rows":len(affected),"affected_distinct_matches":len({x["match_id"] for x in affected}),
       "affected_rows":affected,"timing_eligible_pair_matches":len(pairs),"timing_eligible_pairs":pairs,
       "original_time_qualified":0,"provider_calls":0,"database_writes":0,
-      "limitations":["Exact snapshot hash required; unmatched rows not inferred.","Not a replacement for independent identity or archive qualification.","No claim about which stored decisions consumed affected rows."]}
+      "limitations":["Exact snapshot hash required; unmatched rows not inferred.","Not a replacement for independent identity or archive qualification.","Direct decision links establish recorded lineage, not a counterfactual impact on the decision. Unlinked rows do not prove non-use by historical reports."]}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--output",type=Path,required=True);a=p.parse_args()
