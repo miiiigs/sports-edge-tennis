@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from collections import defaultdict
@@ -57,9 +58,11 @@ def main(argv: list[str] | None = None) -> int:
         quotes = load_quotes(conn, sorted({r["match_id"] for r in settled}))
 
         start_by_match = {r["match_id"]: r["start_at"] for r in settled}
+        lock_by_match = {r["match_id"]: r["locked_at"] for r in settled}
         quotes_by_match = {}
         for match_id, match_quotes in quotes.items():
             start_at = start_by_match.get(match_id, AS_OF)
+            issue = lock_by_match.get(match_id)
             books = defaultdict(dict)
             for quote in match_quotes:
                 if quote["status"] != "OPEN" or quote["observed"] >= start_at:
@@ -72,19 +75,20 @@ def main(argv: list[str] | None = None) -> int:
                 q1, q2 = sides["PLAYER_1"], sides["PLAYER_2"]
                 if abs(q1["observed"] - q2["observed"]) > SPAN:
                     continue
+                if not all(math.isfinite(q["price"]) and q["price"] > 1 for q in (q1, q2)):
+                    continue
                 implied = 1 / q1["price"] + 1 / q2["price"]
                 if not 0.95 <= implied <= 1.25:
                     continue
                 observed = max(q1["observed"], q2["observed"])
                 if (
-                    max(q1["observed"], q1["as_of"], q1["ingested"])
-                    <= q1["locked_at"]
-                    and max(q2["observed"], q2["as_of"], q2["ingested"])
-                    <= q2["locked_at"]
-                    and observed >= q1["locked_at"] - FRESHNESS
+                    issue is not None and issue < start_at
+                    and all(q["locked_at"] == issue and q["observed"] <= q["ingested"] <= issue
+                            and q["observed"] <= q["as_of"] <= issue for q in (q1, q2))
+                    and min(q1["observed"], q2["observed"]) >= issue - FRESHNESS
                 ):
                     provenance = "ORIGINAL_TIME"
-                elif observed < q1["locked_at"] - FRESHNESS:
+                elif issue is not None and observed < issue - FRESHNESS:
                     provenance = "BACKFILLED"
                 else:
                     provenance = "LATE"
@@ -97,6 +101,10 @@ def main(argv: list[str] | None = None) -> int:
                     observed_at=observed,
                     ingested_at=max(q1["ingested"], q2["ingested"]),
                     provenance=provenance,
+                    available_at=max(q1["as_of"], q2["as_of"]),
+                    earliest_observed_at=min(q1["observed"], q2["observed"]),
+                    forecast_issued_at=issue,
+                    scheduled_start_at=start_at,
                 ))
             if pairs:
                 quotes_by_match[match_id] = pairs
@@ -106,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
                 BenchmarkFixture(
                     match_id=r["match_id"], winner=r["winner"],
                     model_p1=r["p1"], scheduled_start_at=r["start_at"],
+                    forecast_issued_at=r["locked_at"],
                 )
                 for r in population
             ]
