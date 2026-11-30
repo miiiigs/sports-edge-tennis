@@ -19,7 +19,7 @@ def test_missing_rights_and_budget_are_rejected(tmp_path):
         with pytest.raises(ValueError):
             approval(tmp_path,**changes)
 
-def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path):
+def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path,migrated_postgres):
     import psycopg
     from sports_edge_tennis.live.oddspapi_reconciliation import OddspapiEventResolution
     d=tmp_path/"private";d.mkdir(mode=0o700)
@@ -43,7 +43,7 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path):
             "suspended":False,"markets":{"121":{"marketActive":True,"outcomes":legs}}}}}]
     def frozen(*args,**kwargs):
         return {"fixtures":[{"match_id":99}],"unissued_internal":[]}
-    with psycopg.connect(db.info.dsn,autocommit=True,options="-c default_transaction_read_only=on") as source:
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
         report=capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:NOW,discover=discovery,board=board,
             get_census=frozen,reconcile=lambda *a,**kw:OddspapiEventResolution("UNMATCHED",None,None,0,"synthetic"),pace=lambda x:None)
         assert report["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED"
@@ -51,7 +51,7 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path):
         assert report["unresolved_canonical_ids"]==[99]
         assert report["no_proposal_in_approved_scope_ids"]==[99]
         assert report["outside_scope_discovery_rows"]==1
-        assert len(report["local_readback_receipts"])==4
+        assert len(report["local_readback_receipts"])==5
         assert set(report["books"])==set(BOOKS)
         assert db.execute("SELECT count(*) FROM oddspapi_request_ledger WHERE classification='SHADOW'").fetchone()[0]==4
         for table in ("matches","raw_odds_observations","odds_snapshots","predictions","decisions"):
@@ -60,11 +60,20 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path):
         assert len(records)==6
         assert "synthetic-key" not in str(records)
         assert "outside-scope" not in str(records)
+        from sports_edge_tennis.validation.isolated_capture_verify import verify_capture
+        final_path=next(p for p in d.glob("preissue-*.json") if json.loads(p.read_text())["phase"]=="FINAL")
+        verified=verify_capture(final_path)
+        assert verified["local_integrity_verified"] and verified["verified_phase_files"]==5
+        assert not verified["independent_receipt_verified"]
+        damaged=d/report["local_readback_receipts"][1]["file"]
+        damaged.write_bytes(damaged.read_bytes()+b" ")
+        with pytest.raises(ValueError,match="receipt hash mismatch"):
+            verify_capture(final_path)
         with pytest.raises(FileExistsError):
             capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:NOW)
 
 
-def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path):
+def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path,migrated_postgres):
     """Actual PostgreSQL discovery denominator and identity query; synthetic HTTP."""
     import psycopg
     from sports_edge_tennis.live.oddspapi_reconciliation import reconcile_oddspapi_event
@@ -104,7 +113,7 @@ def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path):
     def counts():
         return {name:db.execute("SELECT count(*) FROM "+name).fetchone()[0] for name in tracked}
     before=counts()
-    with psycopg.connect(db.info.dsn,autocommit=True,options="-c default_transaction_read_only=on") as source:
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
         result=capture_cycle(source,db,a,d,"synthetic-key",clock=lambda:cutoff,
             discover=reply,board=reply,pace=lambda _:None)
     assert result["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED"

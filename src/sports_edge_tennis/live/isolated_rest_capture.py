@@ -159,7 +159,7 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             "classification":"ENGINEERING_ONLY","canonical_internal":list(ids),
             "canonical_unissued":frozen["unissued_internal"],"approved_tournaments":approval["tournament_ids"],
             "independent_receipt_verified":False,"original_time_qualified":0,"provider_attempt_slots":0}
-    persist_private_report(directory,{**report,"phase":"FROZEN_BEFORE_DISCOVERY"})
+    frozen_path=persist_private_report(directory,{**report,"phase":"FROZEN_BEFORE_DISCOVERY"})
     class ExpiringCap(OddspapiAttemptCap):
         def take(self):
             if clock()>=approval["expires"]:
@@ -174,7 +174,9 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     def binding(purpose):
         return OddspapiLedgerBinding(conn=ledger_conn,config=config,request_purpose=purpose,
                 classification="SHADOW",correlation_id=correlation,attempt_cap=cap)
-    receipts=[]
+    receipts=[{"phase":"FROZEN_BEFORE_DISCOVERY","file":frozen_path.name,
+        "sha256":hashlib.sha256(frozen_path.read_bytes()).hexdigest(),
+        "verified_local_readback_at":clock().isoformat()}]
     def save(phase, **fields):
         path=persist_private_report(directory,{"version":VERSION,"approval_sha256":approval["sha256"],
             "phase":phase,**fields})
