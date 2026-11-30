@@ -1039,7 +1039,8 @@ def _run_batch(
                                     conn,
                                     discovery_rows=discovery_rows,
                                     cold_context=cold_context,
-                                    now=now,
+                                    # Identity cannot be known before the discovery response arrives.
+                                    now=discovery_received_at,
                                 )
                                 tournament_ids.extend(discovered_tournaments)
                             _log(
