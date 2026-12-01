@@ -1,4 +1,4 @@
-"""Read-only 15-decision replay. Run against isolated PR406 checkout, not live code.
+"""Read-only 15-decision replay. Run against the isolated operational candidate, not live code.
 No writes, provider calls, publication or deployment. Output must stay private pending rights.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ import psycopg
 from sports_edge_tennis.market.contracts import OddsSnapshotV1, SharpReferenceSpec
 from sports_edge_tennis.market.evaluator import (evaluate_market_match, _canonical_decision_truth, _load_existing_market_decisions)
 from sports_edge_tennis.market.persistence import load_manager_slate, load_market_policy_version
-from sports_edge_tennis.market.inactive_book_guard import inactive_snapshot_ids
+from sports_edge_tennis.market.inactive_book_guard import inactive_snapshot_ids, raw_suspension_snapshot_ids
 DEPLOYED_SHA='a28af39b97ed529272d466d9d02e6cef603d6dd3'
 DEPLOYED_EVALUATOR_BLOB='8f0786c0a13d6bd0577554548d96520150d2cd5f'
 
@@ -59,6 +59,13 @@ def evaluate_one(conn, did, affected, deployed_evaluate):
     lineage=[(r[9],r[13],r[14],r[15],r[16],r[17],r[18],r[0]) for r in rows if r[12]=='ODDSPAPI']
     if affected not in {r.odds_snapshot_id for r in quotes}: return {**result,'reason':'AFFECTED_PRICE_NOT_PROVEN_AVAILABLE_BY_CUTOFF'}
     blocked=inactive_snapshot_ids(lineage)
+    if lineage:
+        raw_rows=conn.execute('''SELECT payload_json,provider_event_id,received_at,raw_odds_observation_id
+          FROM raw_odds_observations WHERE provider_code='ODDSPAPI'
+          AND provider_event_id=ANY(%s) AND received_at >= %s
+          AND observation_time<=%s AND received_at<=%s AND created_at<=%s''',
+          (sorted({r[2] for r in lineage}),min(r[5] for r in lineage),cutoff,cutoff,cutoff)).fetchall()
+        blocked.update(raw_suspension_snapshot_ids(lineage,raw_rows))
     if affected not in blocked: return {**result,'reason':'EXACT_INACTIVE_FLAG_NOT_REPRODUCED'}
     policy=load_market_policy_version(conn,market_policy_version_id=policy_id)
     kwargs=dict(manager_row=manager[0],policy=policy,competition_tier=tier[0],sharp_reference=SharpReferenceSpec('SHARP','PINNACLE'),decision_as_of=cutoff)
@@ -82,7 +89,7 @@ def main():
                 try:
                     with conn.transaction(): rows.append(evaluate_one(conn,did,sid,deployed_evaluate))
                 except Exception as e: rows.append({'decision_id':did,'affected_snapshot_id':sid,'classification':'INDETERMINATE','reason':'REPLAY_ERROR_'+type(e).__name__})
-    result={'measured_at':datetime.now(UTC),'counts':dict(Counter(x['classification'] for x in rows)),'rows':rows,'provider_calls':0,'database_writes':0,'deployed_control_commit':DEPLOYED_SHA,'deployed_evaluator_blob':DEPLOYED_EVALUATOR_BLOB,'limitations':['Control evaluator source is verified against the deployed Git blob; dependencies come from candidate checkout, not a historical binary. Exact stored decision parity is required. Raw-only inactivity and missing raw lineage are not fully reconstructed.','Available clocks and stored lineage cannot prove absence of other missing historical observations.','CHANGED means status, reason, side, price/source, edge or suggested stake changed; lineage change reported separately. No causal profitability claim.']}
+    result={'measured_at':datetime.now(UTC),'counts':{status:sum(x['classification']==status for x in rows) for status in ('CHANGED','UNCHANGED','INDETERMINATE')},'rows':rows,'provider_calls':0,'database_writes':0,'deployed_control_commit':DEPLOYED_SHA,'deployed_evaluator_blob':DEPLOYED_EVALUATOR_BLOB,'limitations':['Control evaluator source is verified against the deployed Git blob; dependencies come from candidate checkout, not a historical binary. Exact stored decision parity is required. Raw-only explicit suspensions are now included for exact matched events. Missing raw lineage and unmatched events remain unproven.','Available clocks and stored lineage cannot prove absence of other missing historical observations.','CHANGED means status, reason, side, price/source, edge or suggested stake changed; lineage change reported separately. No causal profitability claim.']}
     with a.output.open('x',encoding='utf-8') as f:json.dump(result,f,indent=2,default=str,allow_nan=False)
     print(json.dumps({'measured_at':str(result['measured_at']),'counts':result['counts']},sort_keys=True))
 if __name__=='__main__':main()
