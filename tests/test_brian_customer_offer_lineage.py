@@ -31,6 +31,7 @@ def test_later_issued_daniel_not_earlier_alex():
     assert card.player=="Daniel" and card.opponent=="Alex"
     assert card.win_probability==D(".70") and card.offered_price==D("1.90")
     assert _pick_payload(card)["player"]=="Daniel"
+    assert _pick_payload(card)["original_model_player"]=="Alex"
     assert _pick_payload(card)["offered_price"]=="1.90"
 
 def test_unpublished_bet_does_not_become_current_offer():
