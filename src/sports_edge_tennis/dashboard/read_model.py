@@ -6,7 +6,7 @@ runs the Manager, or mutates any table.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -502,6 +502,7 @@ def get_issued_market_decisions(
     conn: psycopg.Connection,
     run_date: date,
     timezone_name: str = "UTC",
+    *, current_at: datetime | None = None,
 ) -> dict[int, MarketDecisionView]:
     """Read-only Today/Value overlay: historical BET plus VETO-only matches.
 
@@ -517,6 +518,11 @@ def get_issued_market_decisions(
     run_ids = [run_id for run_id, _ in runs]
     issued_bets = _issued_decisions_for_status(conn, run_ids, "BET")
     blocked_only = _issued_decisions_for_status(conn, run_ids, "VETOED")
+    if current_at is not None:
+        from sports_edge_tennis.dashboard.current_offer import current_offer_available
+        # No current offer unless the exact published selection has fresh evidence.
+        issued_bets = {mid: replace(bet, current_offer_available=current_offer_available(conn, bet, now=current_at))
+                       for mid, bet in issued_bets.items()}
     return {**blocked_only, **issued_bets}
 
 
