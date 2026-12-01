@@ -167,8 +167,11 @@
       <span class="badge badge-blocked">Blocked by safety check · no stake</span>
       {% endif %}
     </div>
+    {% if pick.original_model_player and pick.original_model_player != pick.player %}
+    <p class="stat-note">Original model selection: {{ pick.original_model_player }} · {{ pres.whole_percent(pick.original_model_probability) }} · Not this issued bet{% if pick.original_model_result_status %} · {{ pick.original_model_result_status }}{% endif %}</p>
+    {% endif %}
     {% if pick.issued_price is not none and pick.published_at %}
-    <p class="stat-note">Original issued price {{ pick.issued_price }} · {{ pick.issued_bookmaker }} · {{ tz_datetime(pick.published_at) }}{% if pick.current_offer_available is false %} · Historical only, no current offer{% endif %}</p>
+    <p class="stat-note">Original issued price {{ pick.issued_price }} ({{ pick.issued_fractional_text }}) · {{ pick.issued_bookmaker }} · {{ tz_datetime(pick.published_at) }}{% if pick.current_offer_available is false %} · Historical only, no current offer{% endif %}</p>
     {% endif %}
     <div class="metric-row" aria-label="Guide odds and result">
       <div class="metric">
