@@ -105,6 +105,16 @@ class PickCard:
     issued_price: Decimal | None = None
     issued_bookmaker: str | None = None
     current_offer_available: bool | None = None
+    original_model_player: str | None = None
+    original_model_probability: Decimal | None = None
+    original_model_result_status: str | None = None
+
+    @property
+    def issued_fractional_text(self) -> str | None:
+        if self.issued_price is None or self.issued_price <= 1:
+            return None
+        odds = Fraction(self.issued_price - Decimal('1')).limit_denominator(1000)
+        return f'{odds.numerator}/{odds.denominator}'
 
     @property
     def result_display_text(self) -> str:
@@ -483,6 +493,7 @@ def _guide_fields(
     if (
         decision is not None
         and decision.decision_status == "BET"
+        and decision.published_at is not None
         and decision.selected_side == selected_side
         and decision.market_decimal_price is not None
         and decision.market_decimal_price > 1
@@ -558,7 +569,8 @@ def build_pick_card(
     opponent = (decision.issued_opponent if issued and decision.issued_opponent else
                 match.player_2 if player == match.player_1 else match.player_1)
     available = not issued or decision.current_offer_available is not False
-    # Do not attach the original Model Pick's result to a different issued player.
+    # Preserve the first model selection separately from the later issued side.
+    original_model_result_status = result_status
     if issued and player != match.selected_player:
         result_status = None
     guide_fields = (_guide_fields(match.match_id, match.selected_side, decision, guide_quote)
@@ -585,6 +597,9 @@ def build_pick_card(
         issued_price=decision.market_decimal_price if issued else None,
         issued_bookmaker=decision.price_bookmaker_code if issued else None,
         current_offer_available=decision.current_offer_available if issued else None,
+        original_model_player=match.selected_player if issued else None,
+        original_model_probability=match.consensus_probability if issued else None,
+        original_model_result_status=original_model_result_status if issued else None,
         **guide_fields,
         result_status=result_status,
     )
