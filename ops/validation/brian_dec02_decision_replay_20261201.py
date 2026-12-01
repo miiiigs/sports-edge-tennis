@@ -41,7 +41,7 @@ def evaluate_one(conn, did, affected, deployed_evaluate):
     row=conn.execute('SELECT prediction_run_id,match_id,as_of,manager_consensus_result_id,market_policy_version_id,published_at FROM decisions WHERE decision_id=%s',(did,)).fetchone()
     if not row: return {**result,'reason':'MISSING_ORIGINAL_DECISION'}
     rid,mid,cutoff,manager_id,policy_id,published=row
-    result.update(match_id=mid,decision_as_of=cutoff,published_at=published)
+    result.update(match_id=mid,prediction_run_id=rid,decision_as_of=cutoff,published_at=published)
     if None in (rid,manager_id,policy_id): return {**result,'reason':'MISSING_ORIGINAL_LINKAGE'}
     truths=[r for r in _load_existing_market_decisions(conn,rid).values() if r.decision_id==did]
     if len(truths)!=1: return {**result,'reason':'STORED_DECISION_NOT_UNIQUE'}
@@ -50,6 +50,22 @@ def evaluate_one(conn, did, affected, deployed_evaluate):
     if ('OFFERED_SELECTION',affected) not in truth.lineage: return {**result,'reason':'FROZEN_AFFECTED_LINK_MISMATCH'}
     manager=[r for r in load_manager_slate(conn,prediction_run_id=rid) if r.manager_consensus_result_id==manager_id and r.match_id==mid]
     if len(manager)!=1: return {**result,'reason':'ORIGINAL_MANAGER_NOT_UNIQUE'}
+    # Bind the original forecast to the decision's exact run, not merely its
+    # fixture. Require the entire canonical forecast matrix to have existed
+    # at decision cutoff, and report the exact original prediction IDs.
+    run=conn.execute('''SELECT as_of,run_status::text,prediction_finalized_at
+        FROM prediction_runs WHERE prediction_run_id=%s''',(rid,)).fetchone()
+    if not run or run[1]!='COMPLETED' or run[0]>cutoff or run[2] is None or run[2]>cutoff:
+        return {**result,'reason':'ORIGINAL_RUN_NOT_PROVEN_FINALIZED_BY_CUTOFF'}
+    forecasts=conn.execute('''SELECT prediction_id,agent_code::text,as_of,
+        prediction_locked_at,created_at FROM predictions
+        WHERE prediction_run_id=%s AND match_id=%s ORDER BY agent_code''',(rid,mid)).fetchall()
+    result['original_prediction_ids']=[r[0] for r in forecasts]
+    expected_agents={'AGENT_1_SURFACE_ELO','AGENT_2_HIERARCHICAL_MARKOV','AGENT_3_INTRANSITIVITY'}
+    if len(forecasts)!=3 or {r[1] for r in forecasts}!=expected_agents:
+        return {**result,'reason':'ORIGINAL_RUN_FORECAST_MATRIX_INCOMPLETE'}
+    if any(any(v is None or v>cutoff for v in r[2:]) for r in forecasts):
+        return {**result,'reason':'ORIGINAL_RUN_FORECAST_NOT_PROVEN_AVAILABLE_BY_CUTOFF'}
     clocks=conn.execute('''SELECT m.created_at,p.created_at FROM manager_consensus_results m CROSS JOIN market_policy_versions p WHERE m.manager_consensus_result_id=%s AND p.market_policy_version_id=%s''',(manager_id,policy_id)).fetchone()
     if not clocks or any(c is None or c>cutoff for c in clocks): return {**result,'reason':'MANAGER_OR_POLICY_NOT_PROVEN_AVAILABLE_BY_CUTOFF'}
     tier=conn.execute('''SELECT competition_tier::text FROM match_versions WHERE match_id=%s AND as_of<=%s AND source_observed_at<=%s AND ingested_at<=%s AND created_at<=%s ORDER BY as_of DESC,match_version_id DESC LIMIT 1''',(mid,cutoff,cutoff,cutoff,cutoff)).fetchone()
