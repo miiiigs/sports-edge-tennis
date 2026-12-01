@@ -51,3 +51,64 @@ def inactive_snapshot_ids(rows):
             if state is False or (last_explicit is not None and last_explicit[1] is False):
                 blocked.add(odds_id)
     return blocked
+
+
+def _unavailable_book(book):
+    """Recognize explicit suspension even without normalizable prices."""
+    if not isinstance(book, dict):
+        return False
+    if book.get("bookmakerIsActive") is False or book.get("suspended") is True:
+        return True
+    markets = book.get("markets")
+    market = markets.get("121") if isinstance(markets, dict) else None
+    if not isinstance(market, dict):
+        return False
+    if market.get("marketActive") is False:
+        return True
+    outcomes = market.get("outcomes")
+    if isinstance(outcomes, dict):
+        for key in ("121", "122"):
+            outcome = outcomes.get(key)
+            players = outcome.get("players") if isinstance(outcome, dict) else None
+            quote = players.get("0") if isinstance(players, dict) else None
+            if isinstance(quote, dict) and quote.get("active") is False:
+                return True
+    return False
+
+
+def raw_suspension_snapshot_ids(lineage, raw_rows):
+    """Suppress cached quotes using cutoff-visible raw suspension evidence.
+
+    Exact provider event and exact hashed bookmaker lineage are mandatory.
+    A raw-only active response cannot reopen a prior cached quote. Only an
+    explicitly active normalized observation after suspension can reopen it.
+    """
+    feeds = {}
+    for snapshot, payload, event, key, observed, received, raw_id, odds_id in lineage:
+        slug = exact_feed(payload, snapshot, event, key, observed)
+        if slug is None:
+            continue
+        book = payload["bookmakerOdds"][slug]
+        feeds.setdefault((event, slug), []).append(
+            ((received, raw_id), odds_id, book))
+    invalid = {}
+    for payload, event, received, raw_id in raw_rows:
+        books = payload.get("bookmakerOdds") if isinstance(payload, dict) else None
+        if not isinstance(books, dict):
+            continue
+        for slug, book in books.items():
+            feed = (event, slug)
+            if feed in feeds and _unavailable_book(book):
+                stamp = (received, raw_id)
+                if feed not in invalid or stamp > invalid[feed]:
+                    invalid[feed] = stamp
+    blocked = set()
+    for feed, last_bad in invalid.items():
+        reopens = [stamp for stamp, _, book in feeds[feed]
+                   if stamp > last_bad and book.get("bookmakerIsActive") is True
+                   and not _unavailable_book(book)]
+        first_reopen = min(reopens, default=None)
+        for stamp, odds_id, _ in feeds[feed]:
+            if first_reopen is None or stamp < first_reopen:
+                blocked.add(odds_id)
+    return blocked
