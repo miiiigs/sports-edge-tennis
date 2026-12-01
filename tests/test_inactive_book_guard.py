@@ -24,3 +24,15 @@ def test_explicit_reactivation_preserves_old_inactive_exclusion():
 def test_exact_feed_separation_and_unknown_lineage():
     a=row(1,False)
     assert inactive_snapshot_ids([("bad",*a[1:]),row(2,True,"pinnacle+30")])==set()
+
+
+def test_later_unknown_flag_cannot_reopen_inactive_feed():
+    assert inactive_snapshot_ids([row(1,True),row(2,False),row(3,None)])=={1,2,3}
+
+
+def test_unknown_during_inactive_interval_stays_excluded_after_reactivation():
+    assert inactive_snapshot_ids([row(4,True),row(3,None),row(2,False),row(1,True)])=={2,3}
+
+
+def test_unknown_after_explicit_reactivation_does_not_inherit_old_inactive_state():
+    assert inactive_snapshot_ids([row(1,False),row(2,True),row(3,None)])=={1}
