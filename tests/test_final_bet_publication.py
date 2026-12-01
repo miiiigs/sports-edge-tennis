@@ -456,3 +456,44 @@ def test_later_publication_halt_does_not_rewrite_already_published_bet(
         "SELECT published_at FROM decisions WHERE prediction_run_id = %s",
         (run_id,),
     ).fetchone()[0] == _utc(10, 46)
+
+
+@pytest.mark.parametrize("new_price", ["2.15", "2.25"])
+def test_changed_price_above_minimum_requires_new_decision(db, new_price):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    moved_at = _utc(10, 45) + timedelta(seconds=30)
+    db.execute(
+        """INSERT INTO odds_snapshots (
+            match_id, source_system, bookmaker_code, market_type, selection_type,
+            decimal_price, market_status, source_snapshot_id, source_record_hash,
+            source_observed_at, as_of, ingested_at)
+        VALUES (%s, 'SOFT', 'BOOK_A', 'MATCH_WINNER', 'PLAYER_1', %s,
+                'OPEN', 'offer-moved', 'publication-price-changed', %s, %s, %s)""",
+        (match_id, Decimal(new_price), moved_at, moved_at, moved_at),
+    )
+    with pytest.raises(PublicationError, match="price changed before publication"):
+        _run_market(db, run_id)
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",
+                      (run_id,)).fetchone()[0] == 0
+
+
+def test_raw_only_suspension_detected_at_final_boundary(db, monkeypatch):
+    from dataclasses import replace
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+
+    def guarded_at_publication(conn, *, match_id, decision_as_of):
+        rows = load_match_winner_odds(conn, match_id=match_id, decision_as_of=decision_as_of)
+        assert decision_as_of == _utc(10, 46)
+        return [replace(r, market_status="SUSPENDED") if r.bookmaker_code == "BOOK_A"
+                else r for r in rows]
+
+    # Simulate the raw-lineage guard's output after generation, before the
+    # final irreversible publication stamp. Raw parsing is separately tested.
+    monkeypatch.setattr("sports_edge_tennis.market.persistence.load_match_winner_odds",
+                        guarded_at_publication)
+    with pytest.raises(PublicationError, match="market unavailable at publication"):
+        _run_market(db, run_id)
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",
+                      (run_id,)).fetchone()[0] == 0
