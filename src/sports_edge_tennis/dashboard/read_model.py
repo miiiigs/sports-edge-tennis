@@ -442,11 +442,14 @@ def _issued_decisions_for_status(
             d.edge_pct,
             d.min_acceptable_odds,
             d.suggested_stake_fraction,
-            d.published_at
+            d.published_at,
+            d.decision_id, d.prediction_run_id, d.consensus_probability,
+            d.price_source_system
         FROM decisions d
         WHERE d.prediction_run_id = ANY(%s)
           AND d.decision_status = %s
           AND d.manager_consensus_result_id IS NOT NULL
+          AND (d.decision_status <> 'BET' OR d.published_at IS NOT NULL)
         ORDER BY d.match_id, COALESCE(d.published_at, d.as_of) ASC, d.decision_id ASC
         """,
         (run_ids, decision_status),
@@ -464,6 +467,8 @@ def _issued_decisions_for_status(
             min_acceptable_odds=row[8],
             suggested_stake_fraction=row[9],
             published_at=row[10],
+            decision_id=row[11], prediction_run_id=row[12],
+            consensus_probability=row[13], price_source_system=row[14],
         )
         for row in rows
     }
