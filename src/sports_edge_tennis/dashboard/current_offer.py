@@ -68,7 +68,8 @@ def current_offer_available(conn, decision, *, now):
     # Newest receipt for the event, not highest or last active historic quote.
     raw=conn.execute(
         """
-        SELECT payload_json, received_at, raw_odds_observation_id
+        SELECT payload_json, received_at, raw_odds_observation_id,
+               provider_observation_key, observation_time
         FROM raw_odds_observations
         WHERE provider_code='ODDSPAPI' AND provider_event_id=%s
           AND received_at<=%s AND observation_time<=%s AND created_at<=%s
@@ -76,8 +77,8 @@ def current_offer_available(conn, decision, *, now):
         """,(event,now,now,now)).fetchone()
     if raw is None:
         return False
-    newest,receipt,raw_id=raw
-    if not is_fresh(receipt,now,ttl):
+    newest,receipt,raw_id,new_key,new_observed=raw
+    if not isinstance(newest,dict) or not is_fresh(receipt,now,ttl):
         return False
     if any(str(newest.get(k))!=str(payload.get(k)) or newest.get(k) is None
            for k in ("participant1Id","participant2Id")):
@@ -85,6 +86,10 @@ def current_offer_available(conn, decision, *, now):
     books=newest.get("bookmakerOdds")
     book=books.get(slug) if isinstance(books,dict) else None
     if not isinstance(book,dict) or book.get("bookmakerIsActive") is not True:
+        return False
+    markets=book.get('markets')
+    market=markets.get('121') if isinstance(markets,dict) else None
+    if not isinstance(market,dict) or market.get('marketActive') is not True:
         return False
     prices=extract_oddspapi_match_winner_prices(newest,bookmaker=slug)
     if prices is None:
@@ -101,6 +106,8 @@ def current_offer_available(conn, decision, *, now):
     latest=max(quotes,key=lambda q:(q.source_observed_at,q.as_of,q.odds_snapshot_id))
     if (latest.market_status!="OPEN" or latest.decimal_price!=decision.market_decimal_price
             or latest.decimal_price not in prices or not is_fresh(latest.source_observed_at,now,ttl)):
+        return False
+    if exact_feed(newest,latest.source_snapshot_id,event,new_key,new_observed)!=slug:
         return False
     link=conn.execute(
         """SELECT 1 FROM odds_snapshots
