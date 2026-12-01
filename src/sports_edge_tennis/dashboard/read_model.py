@@ -444,8 +444,17 @@ def _issued_decisions_for_status(
             d.suggested_stake_fraction,
             d.published_at,
             d.decision_id, d.prediction_run_id, d.consensus_probability,
-            d.price_source_system
+            d.price_source_system,
+            CASE d.selection_side WHEN 1 THEN p1.canonical_name WHEN 2 THEN p2.canonical_name END,
+            CASE d.selection_side WHEN 1 THEN p2.canonical_name WHEN 2 THEN p1.canonical_name END
         FROM decisions d
+        LEFT JOIN LATERAL (
+            SELECT player_1_id, player_2_id FROM match_versions
+            WHERE match_id=d.match_id AND as_of<=d.as_of AND source_observed_at<=d.as_of
+            ORDER BY as_of DESC, source_observed_at DESC, match_version_id DESC LIMIT 1
+        ) issued_mv ON TRUE
+        LEFT JOIN players p1 ON p1.player_id=issued_mv.player_1_id
+        LEFT JOIN players p2 ON p2.player_id=issued_mv.player_2_id
         WHERE d.prediction_run_id = ANY(%s)
           AND d.decision_status = %s
           AND d.manager_consensus_result_id IS NOT NULL
@@ -469,6 +478,7 @@ def _issued_decisions_for_status(
             published_at=row[10],
             decision_id=row[11], prediction_run_id=row[12],
             consensus_probability=row[13], price_source_system=row[14],
+            issued_player=row[15], issued_opponent=row[16],
         )
         for row in rows
     }
