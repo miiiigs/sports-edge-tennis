@@ -10,7 +10,7 @@
   <p class="page-subtitle">
     {{ selected_date.strftime('%A, %d %B %Y') }} · {{ today_picks.total }} original aligned selection{{ '' if today_picks.total == 1 else 's' }} ({{ today_picks.manager_qualified_selection_count }} Manager · {{ today_picks.wide_spread_model_pick_count }} A1/A2 tracking)
   </p>
-  <p class="page-note">Model Picks are predictions, not betting instructions. Guide odds show verified bookmaker prices when available; a quoted price does not establish betting value.</p>
+  <p class="page-note">Model Picks are predictions, not betting instructions. Guide odds are timestamped observed prices, not a guarantee of current availability; a quoted price does not establish betting value.</p>
   {% if operational_health and operational_health.status == 'HEALTHY' %}
   <p class="page-note">
     <span class="health-inline"><span class="health-dot" aria-hidden="true"></span>System healthy</span>
@@ -167,6 +167,9 @@
       <span class="badge badge-blocked">Blocked by safety check · no stake</span>
       {% endif %}
     </div>
+    {% if pick.issued_price is not none and pick.published_at %}
+    <p class="stat-note">Original issued price {{ pick.issued_price }} · {{ pick.issued_bookmaker }} · {{ tz_datetime(pick.published_at) }}{% if pick.current_offer_available is false %} · Historical only, no current offer{% endif %}</p>
+    {% endif %}
     <div class="metric-row" aria-label="Guide odds and result">
       <div class="metric">
         <span class="metric-label">Guide odds · fractional</span>
