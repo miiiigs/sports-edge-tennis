@@ -41,8 +41,13 @@ def inactive_snapshot_ids(rows):
     for observations in by_feed.values():
         last_explicit = max((r for r in observations if type(r[1]) is bool),
                             key=lambda r: r[0], default=None)
-        for stamp, flag, odds_id in observations:
-            if flag is False or (last_explicit is not None and last_explicit[1] is False
-                                and stamp <= last_explicit[0]):
+        # Missing flags cannot reopen a feed once explicit inactivity is seen.
+        # Preserve the current cutoff's inactive state even for later unknown
+        # observations, and retain exclusions during older inactive intervals.
+        state = None
+        for stamp, flag, odds_id in sorted(observations, key=lambda r: r[0]):
+            if type(flag) is bool:
+                state = flag
+            if state is False or (last_explicit is not None and last_explicit[1] is False):
                 blocked.add(odds_id)
     return blocked
