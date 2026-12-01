@@ -207,3 +207,16 @@ def test_extract_match_winner_prices_requires_complete_open_market() -> None:
         )
         is None
     )
+
+
+def test_explicit_inactive_bookmaker_is_not_open_or_directly_actionable():
+    event = _event()
+    event["bookmakerOdds"]["bet365"]["bookmakerIsActive"] = False
+    result = build_oddspapi_tennis_observation(
+        event_payload=event, received_at=datetime(2026,9,21,12,1,tzinfo=UTC),
+        response_id="synthetic-inactive")
+    books = {market.provider_bookmaker_key: market for market in result.markets}
+    assert books["bet365"].market_status == "SUSPENDED"
+    assert books["pinnacle+30"].market_status == "OPEN"
+    assert extract_oddspapi_match_winner_prices(event, bookmaker="bet365") is None
+    assert extract_oddspapi_match_winner_prices(event, bookmaker="pinnacle+30") is not None

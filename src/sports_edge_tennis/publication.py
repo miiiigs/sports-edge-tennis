@@ -20,11 +20,10 @@ def publish_new_bet_decision(
     """Stamp a newly persisted final BET as client-published exactly once.
 
     Publication is intentionally narrower than decision persistence. Market has
-    already validated the offered price and source freshness at ``decision.as_of``.
-    This boundary therefore checks only snapshots that were not yet visible at
-    generation but became visible before publication. If the selected offered
-    market closes or its price drifts below the stored ``min_acceptable_odds`` in
-    that interval, publication fails closed.
+    already validated price and freshness at ``decision.as_of``. This boundary
+    checks new normalized observations and cutoff-visible raw suspension evidence.
+    If availability or the exact advertised price changes, publication fails
+    closed and requires a fresh decision rather than rewriting a stored one.
 
     This preserves point-in-time historical replay semantics: a replay executed
     later in wall-clock time is not rejected merely because its already-validated
@@ -47,7 +46,8 @@ def publish_new_bet_decision(
             selection_type::text,
             min_acceptable_odds,
             price_source_system,
-            price_bookmaker_code
+            price_bookmaker_code,
+            market_decimal_price
         FROM decisions
         WHERE decision_id = %s
         """,
@@ -65,6 +65,7 @@ def publish_new_bet_decision(
         min_acceptable_odds,
         price_source_system,
         price_bookmaker_code,
+        decision_price,
     ) = state
 
     if status != "BET":
@@ -89,6 +90,7 @@ def publish_new_bet_decision(
         or min_acceptable_odds is None
         or price_source_system is None
         or price_bookmaker_code is None
+        or decision_price is None
     ):
         raise PublicationError("BET decision is missing publication price lineage")
 
@@ -129,6 +131,25 @@ def publish_new_bet_decision(
             raise PublicationError("offered market closed before publication")
         if decimal_price < min_acceptable_odds:
             raise PublicationError("offered price is below min_acceptable_odds at publication")
+        if decimal_price != decision_price:
+            raise PublicationError("offered price changed before publication; fresh decision required")
+
+    # A provider can explicitly suspend a market without emitting a normalized
+    # quote. Reuse the cutoff-bounded raw-lineage guard at publication, rather
+    # than trusting the newer-normalized-row query alone. Do not rewrite history.
+    from sports_edge_tennis.market.persistence import load_match_winner_odds
+
+    current = [q for q in load_match_winner_odds(
+        conn, match_id=match_id, decision_as_of=published_at,
+    ) if q.selection_type == selection_type and q.source_system == price_source_system
+        and q.bookmaker_code == price_bookmaker_code]
+    if not current:
+        raise PublicationError("offered price evidence missing at publication")
+    latest = max(current, key=lambda q: (q.source_observed_at, q.as_of, q.odds_snapshot_id))
+    if latest.market_status != "OPEN":
+        raise PublicationError("offered market unavailable at publication")
+    if latest.decimal_price != decision_price:
+        raise PublicationError("offered price changed before publication; fresh decision required")
 
     row = conn.execute(
         """
