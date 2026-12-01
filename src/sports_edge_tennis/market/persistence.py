@@ -224,7 +224,9 @@ def load_match_winner_odds(
     # Newly ingested inactive observations are suspended by the adapter, but
     # immutable legacy OPEN rows also need a read-time guard. Do not rewrite.
     from dataclasses import replace
-    from sports_edge_tennis.market.inactive_book_guard import inactive_snapshot_ids
+    from sports_edge_tennis.market.inactive_book_guard import (
+        inactive_snapshot_ids, raw_suspension_snapshot_ids,
+    )
 
     lineage = conn.execute(
         """
@@ -241,6 +243,23 @@ def load_match_winner_odds(
          decision_as_of, decision_as_of),
     ).fetchall()
     blocked = inactive_snapshot_ids(lineage)
+    if lineage:
+        # Exact provider events already tied to this match by cutoff-visible
+        # normalized evidence. A suspension may have no odds_snapshot row.
+        raw_rows = conn.execute(
+            """
+            SELECT payload_json, provider_event_id, received_at, raw_odds_observation_id
+            FROM raw_odds_observations
+            WHERE provider_code='ODDSPAPI'
+              AND provider_event_id = ANY(%s)
+              AND received_at >= %s
+              AND observation_time <= %s
+              AND received_at <= %s AND created_at <= %s
+            """,
+            (sorted({row[2] for row in lineage}), min(row[5] for row in lineage),
+             decision_as_of, decision_as_of, decision_as_of),
+        ).fetchall()
+        blocked.update(raw_suspension_snapshot_ids(lineage, raw_rows))
     return [replace(quote, market_status="SUSPENDED") if quote.odds_snapshot_id in blocked else quote
             for quote in (OddsSnapshotV1(*row) for row in rows)]
 
