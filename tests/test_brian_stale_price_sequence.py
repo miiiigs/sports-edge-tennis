@@ -56,3 +56,12 @@ def test_future_observation_and_future_availability_excluded():
 def test_out_of_order_and_latest_invalid_cannot_restore_older_price():
     rows = [quote(3,2,"1.00"),quote(1,0,"2.10"),quote(2,1,"1.90")]
     assert select(rows) is None
+
+
+def test_type_b_cannot_fall_back_to_superseded_or_suspended_price():
+    from sports_edge_tennis.market.type_b import _best_offered
+    a, b, c = quote(1,0,"2.10"), quote(2,1,"1.90"), quote(3,2,"1.90","SUSPENDED")
+    for rows, expected in [([a], D("2.10")), ([a,b], D("1.90")), ([a,b,c], None)]:
+        picked = _best_offered(rows, selection_side=1, decision_as_of=T+timedelta(minutes=3),
+                               policy=POLICY, sharp_reference=SHARP)
+        assert (picked.decimal_price if picked else None) == expected
