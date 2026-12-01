@@ -121,6 +121,7 @@ def _bet(match_id=11, side=1):
         price_bookmaker_code="UNIBET",
         edge_pct=Decimal("0.05"),
         min_acceptable_odds=Decimal("1.59"),
+        published_at=NOW,
     )
 
 
