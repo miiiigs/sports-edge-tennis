@@ -377,3 +377,12 @@ def test_lifecycle_stored_bet_is_not_a_current_offer(monkeypatch):
     assert row["current_offer_verified"] is False
     assert row["lifecycle_state"] == "PICK_ACTIVE_PRICE_PENDING"
     assert row["first_pick"] == "E. Arutiunian"
+
+
+@pytest.mark.parametrize("path", ["/today", "/value", "/api/dashboard/today",
+                                  "/api/dashboard/value"])
+def test_offer_routes_are_not_cacheable(monkeypatch, path):
+    monkeypatch.setattr(dashboard_app, "DEMO_MODE", True)
+    response = TestClient(app).get(path)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
