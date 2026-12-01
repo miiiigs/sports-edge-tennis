@@ -131,7 +131,13 @@ async def dashboard_timezone_middleware(request: Request, call_next):
             path="/",
         )
         return response
-    return await call_next(request)
+    response = await call_next(request)
+    # A price verification applies to this response only. Prevent intermediaries
+    # and browser caches from serving an older actionable quote on refresh.
+    if request.url.path in {"/", "/today", "/value", "/api/dashboard/today",
+                            "/api/dashboard/value", "/api/dashboard/pick-lifecycle"}:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 DEMO_MODE = os.environ.get("SPORTS_EDGE_DASHBOARD_DEMO", "0") == "1"
 
