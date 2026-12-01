@@ -27,6 +27,8 @@ class MarketDecisionView:
     consensus_probability: Decimal | None = None
     price_source_system: str | None = None
     current_offer_available: bool | None = None
+    issued_player: str | None = None
+    issued_opponent: str | None = None
 
 
 def get_market_decisions_for_run(
