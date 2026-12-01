@@ -28,6 +28,7 @@ def load_deployed_evaluator(path):
     return module.evaluate_market_match
 
 FROZEN={11923:86477,17581:123986,17589:124017,17610:124078,17636:124158,17667:124222,17693:124278,44717:139588,46770:141402,46879:141570,46942:141740,50825:146157,51306:146623,51336:146627,51386:146635}
+EXPECTED={11923:(131038,'BET'),17581:(132128,'NO_BET'),17610:(132128,'NO_BET'),17636:(132128,'NO_BET'),17667:(132128,'NO_BET'),17693:(132128,'NO_BET'),17589:(132140,'BET'),44717:(134052,'BET'),46770:(134172,'NO_BET'),46879:(134172,'NO_BET'),46942:(134172,'NO_BET'),50825:(134416,'BET'),51306:(134438,'BET'),51336:(134438,'BET'),51386:(134438,'BET')}
 SQL='''SELECT o.odds_snapshot_id,o.match_id,o.source_system,o.bookmaker_code,o.market_type::text,o.selection_type::text,
  o.decimal_price,o.market_status::text,o.booksum,o.source_snapshot_id,o.source_observed_at,o.as_of,
  r.provider_code,r.payload_json,r.provider_event_id,r.provider_observation_key,r.observation_time,r.received_at,r.raw_odds_observation_id
@@ -37,16 +38,20 @@ SQL='''SELECT o.odds_snapshot_id,o.match_id,o.source_system,o.bookmaker_code,o.m
  ORDER BY o.odds_snapshot_id'''
 ECONOMIC_FIELDS=('decision_status','reason_code','selection_side','market_decimal_price','price_source_system','price_bookmaker_code','sharp_reference_price','edge_pct','min_acceptable_odds','suggested_stake_fraction')
 def evaluate_one(conn, did, affected, deployed_evaluate):
-    result={'decision_id':did,'affected_snapshot_id':affected,'classification':'INDETERMINATE'}
+    result={'decision_id':did,'affected_snapshot_id':affected,'classification':'INDETERMINATE','expected_match_id':EXPECTED[did][0],'expected_original_status':EXPECTED[did][1]}
     row=conn.execute('SELECT prediction_run_id,match_id,as_of,manager_consensus_result_id,market_policy_version_id,published_at FROM decisions WHERE decision_id=%s',(did,)).fetchone()
     if not row: return {**result,'reason':'MISSING_ORIGINAL_DECISION'}
     rid,mid,cutoff,manager_id,policy_id,published=row
-    result.update(match_id=mid,prediction_run_id=rid,decision_as_of=cutoff,published_at=published)
+    result.update(match_id=mid,prediction_run_id=rid,decision_as_of=cutoff,published_at=published,market_policy_version_id=policy_id)
+    if mid!=EXPECTED[did][0]: return {**result,'reason':'FROZEN_FIXTURE_MISMATCH'}
     if None in (rid,manager_id,policy_id): return {**result,'reason':'MISSING_ORIGINAL_LINKAGE'}
     truths=[r for r in _load_existing_market_decisions(conn,rid).values() if r.decision_id==did]
     if len(truths)!=1: return {**result,'reason':'STORED_DECISION_NOT_UNIQUE'}
     truth=truths[0]
     result.update(original=asdict(truth), original_status=truth.decision_status, original_bookmaker=truth.price_bookmaker_code, original_price=truth.market_decimal_price, counterfactual=None)
+    if truth.decision_status!=EXPECTED[did][1]: return {**result,'reason':'FROZEN_ORIGINAL_STATUS_MISMATCH'}
+    policy=load_market_policy_version(conn,market_policy_version_id=policy_id)
+    result.update(original_policy=asdict(policy),original_selected_side=truth.selection_side)
     if ('OFFERED_SELECTION',affected) not in truth.lineage: return {**result,'reason':'FROZEN_AFFECTED_LINK_MISMATCH'}
     manager=[r for r in load_manager_slate(conn,prediction_run_id=rid) if r.manager_consensus_result_id==manager_id and r.match_id==mid]
     if len(manager)!=1: return {**result,'reason':'ORIGINAL_MANAGER_NOT_UNIQUE'}
@@ -68,8 +73,9 @@ def evaluate_one(conn, did, affected, deployed_evaluate):
         return {**result,'reason':'ORIGINAL_RUN_FORECAST_NOT_PROVEN_AVAILABLE_BY_CUTOFF'}
     clocks=conn.execute('''SELECT m.created_at,p.created_at FROM manager_consensus_results m CROSS JOIN market_policy_versions p WHERE m.manager_consensus_result_id=%s AND p.market_policy_version_id=%s''',(manager_id,policy_id)).fetchone()
     if not clocks or any(c is None or c>cutoff for c in clocks): return {**result,'reason':'MANAGER_OR_POLICY_NOT_PROVEN_AVAILABLE_BY_CUTOFF'}
-    tier=conn.execute('''SELECT competition_tier::text FROM match_versions WHERE match_id=%s AND as_of<=%s AND source_observed_at<=%s AND ingested_at<=%s AND created_at<=%s ORDER BY as_of DESC,match_version_id DESC LIMIT 1''',(mid,cutoff,cutoff,cutoff,cutoff)).fetchone()
+    tier=conn.execute('''SELECT mv.competition_tier::text, p1.canonical_name,p2.canonical_name FROM match_versions mv JOIN players p1 ON p1.player_id=mv.player_1_id JOIN players p2 ON p2.player_id=mv.player_2_id WHERE mv.match_id=%s AND mv.as_of<=%s AND mv.source_observed_at<=%s AND mv.ingested_at<=%s AND mv.created_at<=%s ORDER BY mv.as_of DESC,mv.match_version_id DESC LIMIT 1''',(mid,cutoff,cutoff,cutoff,cutoff)).fetchone()
     if not tier: return {**result,'reason':'ORIGINAL_TIER_NOT_PROVEN_AVAILABLE'}
+    result['original_selected_player']=tier[truth.selection_side] if truth.selection_side in (1,2) else None
     rows=conn.execute(SQL,(mid,*([cutoff]*6))).fetchall()
     quotes=[OddsSnapshotV1(*r[:12]) for r in rows]
     lineage=[(r[9],r[13],r[14],r[15],r[16],r[17],r[18],r[0]) for r in rows if r[12]=='ODDSPAPI']
@@ -91,7 +97,7 @@ def evaluate_one(conn, did, affected, deployed_evaluate):
         return {**result,'reason':'ORIGINAL_DECISION_REPLAY_MISMATCH','baseline_mismatched_fields':[k for k,v in asdict(truth).items() if asdict(baseline)[k]!=v]}
     alternative=_canonical_decision_truth(evaluate_market_match(odds_snapshots=[replace(q,market_status='SUSPENDED') if q.odds_snapshot_id in blocked else q for q in quotes],**kwargs),decision_id=did)
     changed=[k for k in ECONOMIC_FIELDS if getattr(truth,k)!=getattr(alternative,k)]
-    return {**result,'classification':'CHANGED' if changed else 'UNCHANGED','reason':'EXACT_BASELINE_REPRODUCED', 'economic_fields_changed':changed,'lineage_changed':truth.lineage!=alternative.lineage,'original':asdict(truth),'counterfactual':asdict(alternative),'replayed_status':alternative.decision_status,'replayed_bookmaker':alternative.price_bookmaker_code,'replayed_price':alternative.market_decimal_price}
+    return {**result,'classification':'CHANGED' if changed else 'UNCHANGED','reason':'EXACT_BASELINE_REPRODUCED', 'economic_fields_changed':changed,'lineage_changed':truth.lineage!=alternative.lineage,'original':asdict(truth),'counterfactual':asdict(alternative),'replayed_status':alternative.decision_status,'replayed_selected_side':alternative.selection_side,'replayed_selected_player':tier[alternative.selection_side] if alternative.selection_side in (1,2) else None,'replayed_bookmaker':alternative.price_bookmaker_code,'replayed_price':alternative.market_decimal_price}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__); p.add_argument('--output',type=Path,required=True);p.add_argument('--deployed-evaluator',type=Path,required=True,help='Exact evaluator.py from pinned deployed commit');a=p.parse_args()
@@ -104,7 +110,7 @@ def main():
             for did,sid in FROZEN.items():
                 try:
                     with conn.transaction(): rows.append(evaluate_one(conn,did,sid,deployed_evaluate))
-                except Exception as e: rows.append({'decision_id':did,'affected_snapshot_id':sid,'classification':'INDETERMINATE','reason':'REPLAY_ERROR_'+type(e).__name__})
+                except Exception as e: rows.append({'decision_id':did,'affected_snapshot_id':sid,'expected_match_id':EXPECTED[did][0],'expected_original_status':EXPECTED[did][1],'classification':'INDETERMINATE','reason':'REPLAY_ERROR_'+type(e).__name__})
     result={'measured_at':datetime.now(UTC),'counts':{status:sum(x['classification']==status for x in rows) for status in ('CHANGED','UNCHANGED','INDETERMINATE')},'rows':rows,'provider_calls':0,'database_writes':0,'deployed_control_commit':DEPLOYED_SHA,'deployed_evaluator_blob':DEPLOYED_EVALUATOR_BLOB,'limitations':['Control evaluator source is verified against the deployed Git blob; dependencies come from candidate checkout, not a historical binary. Exact stored decision parity is required. Raw-only explicit suspensions are now included for exact matched events. Missing raw lineage and unmatched events remain unproven.','Available clocks and stored lineage cannot prove absence of other missing historical observations.','CHANGED means status, reason, side, price/source, edge or suggested stake changed; lineage change reported separately. No causal profitability claim.']}
     with a.output.open('x',encoding='utf-8') as f:json.dump(result,f,indent=2,default=str,allow_nan=False)
     print(json.dumps({'measured_at':str(result['measured_at']),'counts':result['counts']},sort_keys=True))
