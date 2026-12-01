@@ -11,6 +11,7 @@ from decimal import Decimal
 from sports_edge_tennis.market.inactive_book_guard import exact_feed
 from sports_edge_tennis.market.persistence import load_match_winner_odds
 from sports_edge_tennis.market.policy import is_fresh
+from sports_edge_tennis.publication_control import load_publication_control_state
 from sports_edge_tennis.odds.providers.oddspapi_tennis import extract_oddspapi_match_winner_prices
 
 
@@ -21,6 +22,8 @@ def current_offer_available(conn, decision, *, now):
             or decision.market_decimal_price is None
             or not decision.issued_player or not decision.issued_opponent
             or not decision.price_source_system or not decision.price_bookmaker_code):
+        return False
+    if not load_publication_control_state(conn).enabled:
         return False
     # Only the exact published decision and linked offered observation can
     # establish provider event identity. Reject ambiguous or absent lineage.
