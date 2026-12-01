@@ -52,3 +52,57 @@ def test_mismatched_side_without_exact_lineage_fails_closed():
     card=build_today_picks([match()],{10:replace(bet(),decision_id=None,issued_player=None)}).picks[0]
     assert card.player=="Alex" and not card.is_actionable_bet
     assert card.offered_price is None
+
+
+def test_current_offer_guard_checks_same_feed_receipt_price_and_suspension(monkeypatch):
+    from datetime import timedelta
+    from types import SimpleNamespace
+    from copy import deepcopy
+    from sports_edge_tennis.dashboard import current_offer as guard
+    from sports_edge_tennis.odds.normalizer import source_snapshot_id
+    from sports_edge_tennis.odds.providers.oddspapi_tennis import build_oddspapi_tennis_observation
+    from test_oddspapi_tennis_provider import _event
+
+    original=_event()
+    original["bookmakerOdds"]["bet365"]["bookmakerIsActive"]=True
+    original["bookmakerOdds"]["bet365"]["markets"]["121"]["outcomes"]["122"]["players"]["0"]["price"]="1.90"
+    observed=NOW-timedelta(minutes=2)
+    obs=build_oddspapi_tennis_observation(event_payload=original,received_at=observed,
+        response_id="original:BOOK:bet365",allowed_bookmakers=("bet365",))
+    snap=source_snapshot_id(observation=obs,market=obs.markets[0])
+    newest=deepcopy(original)
+    received=NOW-timedelta(minutes=1)
+    newer=build_oddspapi_tennis_observation(event_payload=newest,received_at=received,
+        response_id="newer:BOOK:bet365",allowed_bookmakers=("bet365",))
+    current_snap=source_snapshot_id(observation=newer,market=newer.markets[0])
+    # Mock only the database rows. The exact hashed feed, raw extraction and
+    # fresh availability logic execute normally.
+    class Connection:
+        def __init__(self, payload):
+            self.payload=payload
+        def execute(self, sql, params):
+            if "FROM decisions d" in sql:
+                return SimpleNamespace(fetchall=lambda:[(snap,obs.payload,obs.provider_event_id,
+                    obs.provider_observation_key,obs.observation_time,15,1,2,1,2,
+                    NOW+timedelta(hours=1),"SCHEDULED")])
+            if "FROM raw_odds_observations" in sql:
+                return SimpleNamespace(fetchone=lambda:(self.payload,received,99,
+                    newer.provider_observation_key,newer.observation_time))
+            return SimpleNamespace(fetchone=lambda:(1,))
+
+    monkeypatch.setattr(guard,"load_publication_control_state",lambda conn:SimpleNamespace(enabled=True))
+    quote=SimpleNamespace(source_system="OFFERED",bookmaker_code="BET365",selection_type="PLAYER_2",
+        source_observed_at=received,as_of=received,odds_snapshot_id=55,
+        market_status="OPEN",decimal_price=D("1.90"),source_snapshot_id=current_snap)
+    monkeypatch.setattr(guard,"load_match_winner_odds",lambda *a,**k:[quote])
+    d=replace(bet(),published_at=observed)
+    assert guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    # Old issued 1.90 must not be presented at 1.90 after a new lower price.
+    quote.decimal_price=D("1.85")
+    assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    quote.decimal_price=D("1.90")
+    suspended=deepcopy(newer.payload)
+    suspended["bookmakerOdds"]["bet365"]["suspended"]=True
+    assert not guard.current_offer_available(Connection(suspended),d,now=NOW)
+    monkeypatch.setattr(guard,"load_publication_control_state",lambda conn:SimpleNamespace(enabled=False))
+    assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
