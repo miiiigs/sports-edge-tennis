@@ -463,6 +463,10 @@ def _pick_payload(pick) -> dict:
         "issued_price": str(pick.issued_price) if pick.issued_price is not None else None,
         "issued_bookmaker": pick.issued_bookmaker,
         "issued_at": pick.published_at.isoformat() if pick.published_at else None,
+        "original_model_player": pick.original_model_player,
+        "original_model_probability": pres.percent(pick.original_model_probability) if pick.original_model_probability is not None else None,
+        "original_model_result_status": pick.original_model_result_status,
+        "guide_is_current_offer": False,
         "guide_odds": (
             pick.guide_odds_display_text
             if pick.guide_odds_price is not None
@@ -863,6 +867,9 @@ def api_value(request: Request, date: str | None = Query(default=None)):
             },
             "value_bets": [
                 _pick_payload(p) for p in today_picks.picks if p.is_actionable_bet
+            ],
+            "issued_history": [
+                _pick_payload(p) for p in today_picks.picks if p.issued_price is not None
             ],
             "blocked": [
                 _pick_payload(p) for p in today_picks.picks if p.kind == BLOCKED
