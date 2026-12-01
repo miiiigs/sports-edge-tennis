@@ -378,7 +378,13 @@ def _load_upcoming():
     if conn is None:
         return []
     try:
-        return get_upcoming_matches(conn, now=_now_utc(), days=3, limit=24)
+        # Until upcoming has the same exact issued-offer proof as Today/Value,
+        # treat it as fixture/model context only, never a current offer.
+        from dataclasses import replace
+        return [replace(row, decision_status=None, market_reason_code=None,
+                        market_decimal_price=None, price_bookmaker_code=None,
+                        edge_pct=None, min_acceptable_odds=None)
+                for row in get_upcoming_matches(conn, now=_now_utc(), days=3, limit=24)]
     finally:
         conn.close()
 
