@@ -1,0 +1,88 @@
+"""Read-only 15-decision replay. Run against isolated PR406 checkout, not live code.
+No writes, provider calls, publication or deployment. Output must stay private pending rights.
+"""
+from __future__ import annotations
+import argparse
+from collections import Counter
+from dataclasses import asdict, replace
+from datetime import datetime, UTC
+import hashlib, importlib.util, json, os, sys
+from pathlib import Path
+import psycopg
+from sports_edge_tennis.market.contracts import OddsSnapshotV1, SharpReferenceSpec
+from sports_edge_tennis.market.evaluator import (evaluate_market_match, _canonical_decision_truth, _load_existing_market_decisions)
+from sports_edge_tennis.market.persistence import load_manager_slate, load_market_policy_version
+from sports_edge_tennis.market.inactive_book_guard import inactive_snapshot_ids
+DEPLOYED_SHA='a28af39b97ed529272d466d9d02e6cef603d6dd3'
+DEPLOYED_EVALUATOR_BLOB='8f0786c0a13d6bd0577554548d96520150d2cd5f'
+
+def load_deployed_evaluator(path):
+    raw=path.read_bytes()
+    blob=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest()
+    if blob!=DEPLOYED_EVALUATOR_BLOB: raise ValueError('deployed evaluator blob mismatch')
+    name='b365_deployed_evaluator_control'
+    spec=importlib.util.spec_from_file_location(name,path)
+    if spec is None or spec.loader is None: raise ValueError('invalid control module')
+    module=importlib.util.module_from_spec(spec);sys.modules[name]=module
+    spec.loader.exec_module(module)
+    return module.evaluate_market_match
+
+FROZEN={11923:86477,17581:123986,17589:124017,17610:124078,17636:124158,17667:124222,17693:124278,44717:139588,46770:141402,46879:141570,46942:141740,50825:146157,51306:146623,51336:146627,51386:146635}
+SQL='''SELECT o.odds_snapshot_id,o.match_id,o.source_system,o.bookmaker_code,o.market_type::text,o.selection_type::text,
+ o.decimal_price,o.market_status::text,o.booksum,o.source_snapshot_id,o.source_observed_at,o.as_of,
+ r.provider_code,r.payload_json,r.provider_event_id,r.provider_observation_key,r.observation_time,r.received_at,r.raw_odds_observation_id
+ FROM odds_snapshots o JOIN raw_odds_observations r USING(raw_odds_observation_id)
+ WHERE o.match_id=%s AND o.market_type='MATCH_WINNER' AND o.source_observed_at<=%s AND o.as_of<=%s
+ AND o.ingested_at<=%s AND o.created_at<=%s AND r.received_at<=%s AND r.created_at<=%s
+ ORDER BY o.odds_snapshot_id'''
+ECONOMIC_FIELDS=('decision_status','reason_code','selection_side','market_decimal_price','price_source_system','price_bookmaker_code','sharp_reference_price','edge_pct','min_acceptable_odds','suggested_stake_fraction')
+def evaluate_one(conn, did, affected, deployed_evaluate):
+    result={'decision_id':did,'affected_snapshot_id':affected,'classification':'INDETERMINATE'}
+    row=conn.execute('SELECT prediction_run_id,match_id,as_of,manager_consensus_result_id,market_policy_version_id,published_at FROM decisions WHERE decision_id=%s',(did,)).fetchone()
+    if not row: return {**result,'reason':'MISSING_ORIGINAL_DECISION'}
+    rid,mid,cutoff,manager_id,policy_id,published=row
+    result.update(match_id=mid,decision_as_of=cutoff,published_at=published)
+    if None in (rid,manager_id,policy_id): return {**result,'reason':'MISSING_ORIGINAL_LINKAGE'}
+    truths=[r for r in _load_existing_market_decisions(conn,rid).values() if r.decision_id==did]
+    if len(truths)!=1: return {**result,'reason':'STORED_DECISION_NOT_UNIQUE'}
+    truth=truths[0]
+    result.update(original=asdict(truth), original_status=truth.decision_status, original_bookmaker=truth.price_bookmaker_code, original_price=truth.market_decimal_price, counterfactual=None)
+    if ('OFFERED_SELECTION',affected) not in truth.lineage: return {**result,'reason':'FROZEN_AFFECTED_LINK_MISMATCH'}
+    manager=[r for r in load_manager_slate(conn,prediction_run_id=rid) if r.manager_consensus_result_id==manager_id and r.match_id==mid]
+    if len(manager)!=1: return {**result,'reason':'ORIGINAL_MANAGER_NOT_UNIQUE'}
+    clocks=conn.execute('''SELECT m.created_at,p.created_at FROM manager_consensus_results m CROSS JOIN market_policy_versions p WHERE m.manager_consensus_result_id=%s AND p.market_policy_version_id=%s''',(manager_id,policy_id)).fetchone()
+    if not clocks or any(c is None or c>cutoff for c in clocks): return {**result,'reason':'MANAGER_OR_POLICY_NOT_PROVEN_AVAILABLE_BY_CUTOFF'}
+    tier=conn.execute('''SELECT competition_tier::text FROM match_versions WHERE match_id=%s AND as_of<=%s AND source_observed_at<=%s AND ingested_at<=%s AND created_at<=%s ORDER BY as_of DESC,match_version_id DESC LIMIT 1''',(mid,cutoff,cutoff,cutoff,cutoff)).fetchone()
+    if not tier: return {**result,'reason':'ORIGINAL_TIER_NOT_PROVEN_AVAILABLE'}
+    rows=conn.execute(SQL,(mid,*([cutoff]*6))).fetchall()
+    quotes=[OddsSnapshotV1(*r[:12]) for r in rows]
+    lineage=[(r[9],r[13],r[14],r[15],r[16],r[17],r[18],r[0]) for r in rows if r[12]=='ODDSPAPI']
+    if affected not in {r.odds_snapshot_id for r in quotes}: return {**result,'reason':'AFFECTED_PRICE_NOT_PROVEN_AVAILABLE_BY_CUTOFF'}
+    blocked=inactive_snapshot_ids(lineage)
+    if affected not in blocked: return {**result,'reason':'EXACT_INACTIVE_FLAG_NOT_REPRODUCED'}
+    policy=load_market_policy_version(conn,market_policy_version_id=policy_id)
+    kwargs=dict(manager_row=manager[0],policy=policy,competition_tier=tier[0],sharp_reference=SharpReferenceSpec('SHARP','PINNACLE'),decision_as_of=cutoff)
+    baseline=_canonical_decision_truth(deployed_evaluate(odds_snapshots=quotes,**kwargs),decision_id=did)
+    result.update(original_status=truth.decision_status,available_snapshot_count=len(quotes),excluded_snapshot_ids=sorted(blocked))
+    if baseline!=truth:
+        return {**result,'reason':'ORIGINAL_DECISION_REPLAY_MISMATCH','baseline_mismatched_fields':[k for k,v in asdict(truth).items() if asdict(baseline)[k]!=v]}
+    alternative=_canonical_decision_truth(evaluate_market_match(odds_snapshots=[replace(q,market_status='SUSPENDED') if q.odds_snapshot_id in blocked else q for q in quotes],**kwargs),decision_id=did)
+    changed=[k for k in ECONOMIC_FIELDS if getattr(truth,k)!=getattr(alternative,k)]
+    return {**result,'classification':'CHANGED' if changed else 'UNCHANGED','reason':'EXACT_BASELINE_REPRODUCED', 'economic_fields_changed':changed,'lineage_changed':truth.lineage!=alternative.lineage,'original':asdict(truth),'counterfactual':asdict(alternative),'replayed_status':alternative.decision_status,'replayed_bookmaker':alternative.price_bookmaker_code,'replayed_price':alternative.market_decimal_price}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('--output',type=Path,required=True);p.add_argument('--deployed-evaluator',type=Path,required=True,help='Exact evaluator.py from pinned deployed commit');a=p.parse_args()
+    deployed_evaluate=load_deployed_evaluator(a.deployed_evaluator)
+    with psycopg.connect(os.environ['TENNIS_DATABASE_URL'],autocommit=True,options='-c default_transaction_read_only=on',connect_timeout=10) as conn:
+        with conn.transaction():
+            conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+            if conn.execute('SHOW transaction_read_only').fetchone()[0]!='on':raise RuntimeError('read-only required')
+            rows=[]
+            for did,sid in FROZEN.items():
+                try:
+                    with conn.transaction(): rows.append(evaluate_one(conn,did,sid,deployed_evaluate))
+                except Exception as e: rows.append({'decision_id':did,'affected_snapshot_id':sid,'classification':'INDETERMINATE','reason':'REPLAY_ERROR_'+type(e).__name__})
+    result={'measured_at':datetime.now(UTC),'counts':dict(Counter(x['classification'] for x in rows)),'rows':rows,'provider_calls':0,'database_writes':0,'deployed_control_commit':DEPLOYED_SHA,'deployed_evaluator_blob':DEPLOYED_EVALUATOR_BLOB,'limitations':['Control evaluator source is verified against the deployed Git blob; dependencies come from candidate checkout, not a historical binary. Exact stored decision parity is required. Raw-only inactivity and missing raw lineage are not fully reconstructed.','Available clocks and stored lineage cannot prove absence of other missing historical observations.','CHANGED means status, reason, side, price/source, edge or suggested stake changed; lineage change reported separately. No causal profitability claim.']}
+    with a.output.open('x',encoding='utf-8') as f:json.dump(result,f,indent=2,default=str,allow_nan=False)
+    print(json.dumps({'measured_at':str(result['measured_at']),'counts':result['counts']},sort_keys=True))
+if __name__=='__main__':main()
