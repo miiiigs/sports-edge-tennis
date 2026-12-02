@@ -115,7 +115,11 @@ with TestClient(app, follow_redirects=False) as client:
     assert client.get("/today", auth=("other", "test-only-not-for-production-secret-1234567")).status_code == 401
 
     good = ("brian", "test-only-not-for-production-secret-1234567")
-    assert client.get("/today", auth=good).status_code == 200
+    # Production status cannot be established without a DSN: fail closed.
+    unavailable = client.get("/today", auth=good)
+    assert unavailable.status_code == 503
+    assert "no-store" in unavailable.headers["cache-control"]
+    assert client.get("/model-pick-results", auth=good).status_code == 200
     assert client.get("/login", auth=good).status_code == 404
     assert client.get("/signup", auth=good).status_code == 404
     assert client.get("/api/unknown", auth=good).status_code == 404
@@ -129,7 +133,9 @@ def test_production_browser_basic_accepts_minimum_length_with_named_user():
         script="""
 with TestClient(app) as client:
     assert client.get("/today").status_code == 401
-    assert client.get("/today", auth=("brian", "FifteenCharPwd!")).status_code == 200
+    good = ("brian", "FifteenCharPwd!")
+    assert client.get("/today", auth=good).status_code == 503
+    assert client.get("/model-pick-results", auth=good).status_code == 200
     assert client.get("/today", auth=("", "FifteenCharPwd!")).status_code == 401
     assert client.get("/today", auth=("brian", "WrongPassword!")).status_code == 401
 """,
