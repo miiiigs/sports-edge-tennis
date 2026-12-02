@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from copy import deepcopy
 import json
+import importlib
+from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 from sports_edge_tennis.dashboard.app import _pick_payload
 from sports_edge_tennis.dashboard.picks import build_today_picks
@@ -67,12 +69,12 @@ def _seed_trace_manager(conn, run_id, match_id, as_of, *, status, side=None, pro
 
 
 
-def test_normal_runner_to_customer_trace_with_raw_only_suspension(db):
+def test_normal_runner_to_customer_trace_with_raw_only_suspension(db, monkeypatch):
     t0=(datetime.now(UTC)+timedelta(minutes=1)).replace(microsecond=0)
     # Avoid UTC midnight boundary in CI.
     if t0.hour==23 and t0.minute>50:
         t0=t0.replace(hour=0,minute=0)+timedelta(days=1)
-    times=[t0+timedelta(minutes=i) for i in range(3)]
+    times=[t0+timedelta(minutes=i) for i in range(5)]
     mid=_seed_match(db,"Dec02Trace",t0+timedelta(hours=2),match_version_seen=t0)
     configs=_seed_configs(db)
     policy=ensure_market_policy_version_v1(db)
@@ -83,7 +85,23 @@ def test_normal_runner_to_customer_trace_with_raw_only_suspension(db):
     ingest=_fv(db,"""INSERT INTO ingest_runs(source_system,source_dataset,started_at,finished_at,status)
       VALUES ('ODDSPAPI','synthetic-dec02',%s,%s,'COMPLETED') RETURNING ingest_run_id""",(t0,t0))
     trace=[]
-    for index,(when,price) in enumerate(zip(times,("2.10","1.90",None))):
+    dashboard=importlib.import_module('sports_edge_tennis.dashboard.app')
+    production=importlib.import_module('sports_edge_tennis.dashboard.production_app')
+    monkeypatch.setenv('TENNIS_DASHBOARD_BASIC_AUTH_ENABLED','1')
+    monkeypatch.setenv('TENNIS_DASHBOARD_BASIC_AUTH_USERNAME','trace')
+    monkeypatch.setenv('TENNIS_DASHBOARD_BASIC_AUTH_PASSWORD','local-trace-password')
+    monkeypatch.setattr(dashboard,'DEMO_MODE',False)
+    monkeypatch.setattr(dashboard,'_load_guide_odds',lambda *args: {})
+    monkeypatch.setattr(dashboard,'_load_issued_model_pick_results',lambda *args: {})
+    monkeypatch.setattr(dashboard,'_load_aligned_day_summary',lambda *args: None)
+    monkeypatch.setattr(dashboard,'_load_upcoming',lambda: [])
+    monkeypatch.setattr(dashboard,'_load_live_health',lambda: None)
+    monkeypatch.setattr(dashboard,'_latest_activity',lambda: None)
+    client=TestClient(production.app)
+    auth=('trace','local-trace-password')
+    day=t0.date().isoformat()
+    opened=None
+    for index,(when,price) in enumerate(zip(times,("2.10","1.90","1.48","1.47",None))):
         event=deepcopy(_event())
         event["bookmakerOdds"]["bet365"]["bookmakerIsActive"]=price is not None
         event["bookmakerOdds"]["bet365"]["suspended"]=price is None
@@ -142,19 +160,51 @@ def test_normal_runner_to_customer_trace_with_raw_only_suspension(db):
              "actionable":payload["is_actionable_bet"],"issued_history_price":payload["issued_price"],
              "secondary_selected_price":str(secondary.decimal_price) if secondary else None,
              "secondary_signal_count":len(signals)}
+        # Inject real PG state/ledger results into the actual authenticated HTTP
+        # routes. No live DB, external network or graphical browser is used.
+        monkeypatch.setattr(dashboard,'_load_state',lambda *args: state)
+        monkeypatch.setattr(dashboard,'_load_issued_market_overlay',lambda *args: ledger)
+        assert client.get('/today',params={'date':day}).status_code==401
+        today=client.get('/today',params={'date':day},auth=auth)
+        value=client.get('/value',params={'date':day},auth=auth)
+        today_api=client.get('/api/dashboard/today',params={'date':day},auth=auth)
+        value_api=client.get('/api/dashboard/value',params={'date':day},auth=auth)
+        assert all(r.status_code==200 for r in (today,value,today_api,value_api))
+        assert all('no-store' in r.headers.get('cache-control','') for r in (today,value,today_api,value_api))
+        current=today_api.json()['picks'][0]
+        values=value_api.json()['value_bets']
+        assert current['player']==payload['player']
+        assert current['offered_price']==payload['offered_price']
+        assert current['stake']==payload['stake']
+        if opened is None:
+            opened=today.text
+        assert '2.10' in opened  # saved response does not update; not a browser test
+        row.update(today_http=today.status_code,value_http=value.status_code,
+                   today_book=current['bookmaker'],today_stake=current['stake'],
+                   value_count=len(values),old_response_retains_2_10=('2.10' in opened))
         trace.append(row)
-        print("DEC02_PRICE_TRACE "+json.dumps(row),flush=True)
-        if price is not None:
-            assert decision[0]=="BET" and decision[1]==D(price) and decision[2]==when
-            assert payload["is_actionable_bet"] and D(payload["offered_price"])==D(price)
+        print('DEC02_PRICE_TRACE '+json.dumps(row),flush=True)
+        if price is not None and D(price)>=D('1.478873'):
+            assert decision[0]=='BET' and decision[1]==D(price) and decision[2]==when
+            assert payload['is_actionable_bet'] and D(payload['offered_price'])==D(price)
             assert secondary and secondary.decimal_price==D(price)
+            assert len(values)==1 and values[0]['bookmaker']=='BET365'
+            assert D(values[0]['offered_price'])==D(price)
+            assert current['stake'] and values[0]['stake']
+            assert 'Offered odds' in value.text and 'BET365' in value.text
         else:
-            assert decision[0]=="NO_BET" and decision[2] is None
-            assert not payload["is_actionable_bet"] and payload["offered_price"] is None
-            assert secondary is None
-            assert D(payload["issued_price"])==D("1.90")
+            assert decision[0]=='NO_BET' and decision[2] is None
+            assert not payload['is_actionable_bet'] and payload['offered_price'] is None
+            assert current['stake'] is None and not values
+            assert 'No value bets today' in value.text
+            assert 'Historical only, no current offer' in today.text
+            assert D(payload['issued_price'])==D('1.48')
+            if price is None:
+                assert secondary is None
+            else:
+                assert secondary and secondary.decimal_price==D('1.47')
     history=get_issued_bet_decisions(db,t0.date())
     assert history[mid].market_decimal_price==D("2.10")
     assert history[mid].published_at==times[0]
     assert db.execute("""SELECT count(*) FROM decisions WHERE match_id=%s
-        AND published_at IS NOT NULL""",(mid,)).fetchone()[0]==2
+        AND published_at IS NOT NULL""",(mid,)).fetchone()[0]==3
