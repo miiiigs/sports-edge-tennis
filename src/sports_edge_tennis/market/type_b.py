@@ -93,26 +93,10 @@ def _best_offered(
     policy: MarketPolicyV1,
     sharp_reference: SharpReferenceSpec,
 ) -> OddsSnapshotV1 | None:
-    selection_type = "PLAYER_1" if selection_side == 1 else "PLAYER_2"
-    candidates = [
-        row
-        for row in odds_snapshots
-        if row.selection_type == selection_type
-        and row.market_status == "OPEN"
-        and row.decimal_price > 1
-        and is_fresh(
-            row.source_observed_at,
-            decision_as_of,
-            policy.odds_max_staleness_minutes,
-        )
-        and not (
-            row.source_system == sharp_reference.source_system
-            and row.bookmaker_code == sharp_reference.bookmaker_code
-        )
-    ]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda row: (row.decimal_price, -row.odds_snapshot_id))
+    # Same availability contract as Type A: latest per feed before price ranking.
+    from sports_edge_tennis.market.evaluator import _resolve_offered
+
+    return _resolve_offered(odds_snapshots, selection_side, decision_as_of, policy, sharp_reference)
 
 
 def evaluate_type_b_match(
