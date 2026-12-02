@@ -112,6 +112,8 @@ def get_upcoming_matches(
             WHERE d.match_id = m.match_id
               AND d.prediction_run_id = mgr.prediction_run_id
               AND d.as_of <= %s
+              AND (d.decision_status <> 'BET' OR (d.published_at IS NOT NULL
+                   AND d.selection_side = mgr.selected_side))
             ORDER BY d.as_of DESC, d.decision_id DESC
             LIMIT 1
         ) market ON TRUE

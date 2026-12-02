@@ -362,3 +362,27 @@ def test_lifecycle_display_fields_handle_missing_probability(monkeypatch) -> Non
 
     assert row["latest_probability"] is None
     assert row["latest_probability_text"] == "—"
+
+
+def test_lifecycle_stored_bet_is_not_a_current_offer(monkeypatch):
+    payload = _lifecycle_payload(monkeypatch, _lifecycle_view(
+        latest_market_status="BET", latest_market_price=Decimal("2.10"),
+        latest_market_reason="NONE"))
+    row = payload["picks"][0]
+    assert row["latest_market_evaluation_status"] == "BET"
+    assert row["latest_market_status"] is None
+    assert row["latest_market_price"] is None
+    assert row["latest_bookmaker"] is None
+    assert row["latest_edge_pct"] is None
+    assert row["current_offer_verified"] is False
+    assert row["lifecycle_state"] == "PICK_ACTIVE_PRICE_PENDING"
+    assert row["first_pick"] == "E. Arutiunian"
+
+
+@pytest.mark.parametrize("path", ["/today", "/value", "/api/dashboard/today",
+                                  "/api/dashboard/value"])
+def test_offer_routes_are_not_cacheable(monkeypatch, path):
+    monkeypatch.setattr(dashboard_app, "DEMO_MODE", True)
+    response = TestClient(app).get(path)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"

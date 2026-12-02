@@ -204,3 +204,59 @@ def test_issued_daily_ledger_preserves_run_a_across_degraded_run_b(db: psycopg.C
     assert value_ids == {m1, m3}
     assert value_ids <= qualified_ids
     assert [p.match_id for p in picks.picks].count(m1) == 1  # never shown twice
+
+
+def test_brian_cross_run_unpublished_offer_never_masks_issued_decision(db):
+    from sports_edge_tennis.market import evaluator as ev
+    from sports_edge_tennis.market.persistence import load_manager_slate, load_match_winner_odds
+    configs = _seed_configs(db)
+    t0 = datetime(2026, 9, 25, 9, 0, tzinfo=UTC)
+    t1 = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
+    t2 = datetime(2026, 9, 25, 11, 0, tzinfo=UTC)
+    mid = _seed_match(db, "Brian", datetime(2026, 9, 25, 14, 0, tzinfo=UTC))
+    policy = ensure_market_policy_version_v1(db)
+    first = _seed_run(db,t0,[(mid,1,"0.68",1,"0.66")],configs)
+    _seed_manager(db,first,mid,t0,status="CONSENSUS",side=1,prob="0.67")
+    evaluate_and_persist_market_slate(db,prediction_run_id=first,
+        market_policy_version_id=policy.market_policy_version_id,
+        decision_as_of=t0,market_execution_now=t0,sharp_reference=SHARP)
+
+    unpublished = _seed_run(db,t1,[(mid,2,"0.72",2,"0.70")],configs)
+    _seed_manager(db,unpublished,mid,t1,status="CONSENSUS",side=2,prob="0.71")
+    for when,price,label in ((t1,"2.10","earlier"),(t2,"1.90","later")):
+        _odds(db,mid,"PLAYER_1","2.00",f"sharp-{label}","SHARP","PINNACLE",when)
+        _odds(db,mid,"PLAYER_2","2.00",f"sharp-{label}","SHARP","PINNACLE",when)
+        _odds(db,mid,"PLAYER_2",price,f"offer-{label}","SOFT","UNIBET",when)
+    decision=ev.evaluate_market_match(
+        manager_row=load_manager_slate(db,prediction_run_id=unpublished)[0],
+        policy=policy,competition_tier="ATP_250",sharp_reference=SHARP,
+        odds_snapshots=load_match_winner_odds(db,match_id=mid,decision_as_of=t1),
+        decision_as_of=t1)
+    assert decision.decision_status=="BET" and decision.market_decimal_price==Decimal("2.10")
+    with db.transaction():
+        did=ev._persist_decision(db,decision,t1)
+        ev._persist_lineage(db,did,decision.lineage)
+    assert db.execute("SELECT published_at FROM decisions WHERE decision_id=%s",(did,)).fetchone()[0] is None
+
+    issued = _seed_run(db,t2,[(mid,2,"0.72",2,"0.70")],configs)
+    _seed_manager(db,issued,mid,t2,status="CONSENSUS",side=2,prob="0.71")
+    evaluate_and_persist_market_slate(db,prediction_run_id=issued,
+        market_policy_version_id=policy.market_policy_version_id,
+        decision_as_of=t2,market_execution_now=t2,sharp_reference=SHARP)
+    state=get_issued_day_state(db,TEST_DATE)
+    assert state.matches[0].selected_player=="Brian A"
+    ledger=get_issued_market_decisions(db,TEST_DATE)
+    assert ledger[mid].prediction_run_id==issued
+    assert ledger[mid].decision_id!=did
+    assert ledger[mid].market_decimal_price==Decimal("1.90")
+    assert ledger[mid].issued_player=="Brian B"
+    card=build_today_picks(state.matches,ledger).picks[0]
+    assert card.player=="Brian B" and card.original_model_player=="Brian A"
+    assert card.issued_price==Decimal("1.90")
+    # No provider lineage for the synthetic historical row: current view must
+    # fail closed while keeping the original 1.90 in immutable history.
+    current=get_issued_market_decisions(db,TEST_DATE,current_at=t2)
+    card=build_today_picks(state.matches,current).picks[0]
+    assert not card.is_actionable_bet and card.offered_price is None
+    assert card.issued_price==Decimal("1.90")
+    assert card.published_at==t2

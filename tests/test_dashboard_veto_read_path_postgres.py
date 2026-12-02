@@ -402,7 +402,10 @@ def test_real_vetoed_decision_reaches_dashboard_without_becoming_a_bet(
     value = client.get(f"/api/dashboard/value?date={TEST_DATE.isoformat()}")
     assert value.status_code == 200
     value_body = value.json()
-    assert [pick["player"] for pick in value_body["value_bets"]] == ["Value A"]
+    assert value_body["value_bets"] == []  # Past/settled offers cannot be actionable.
+    assert [pick["player"] for pick in value_body["issued_history"]] == ["Value A"]
+    assert value_body["issued_history"][0]["issued_price"] == "2.050000" or Decimal(value_body["issued_history"][0]["issued_price"]) == Decimal("2.05")
+    assert value_body["issued_history"][0]["offered_price"] is None
     assert [pick["player"] for pick in value_body["blocked"]] == ["Veto B"]
 
     # Historical read-only Value routes still compose against the same DB.

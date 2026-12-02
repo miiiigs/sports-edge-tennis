@@ -6,7 +6,7 @@ runs the Manager, or mutates any table.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -421,6 +421,7 @@ def _issued_decisions_for_status(
     conn: psycopg.Connection,
     run_ids: list[int],
     decision_status: str,
+    *, latest: bool = False,
 ) -> dict[int, MarketDecisionView]:
     """Earliest actual decision of *one* status, preserving its own chronology.
 
@@ -429,8 +430,11 @@ def _issued_decisions_for_status(
     """
     if decision_status not in ("BET", "VETOED"):
         raise ValueError("Only the published BET and VETOED overlays are supported")
+    # The latest genuinely published decision serves current display; the
+    # earliest issued record remains the immutable historical ledger.
+    order = 'DESC' if latest else 'ASC'
     rows = conn.execute(
-        """
+        f"""
         SELECT DISTINCT ON (d.match_id)
             d.match_id,
             d.decision_status::text,
@@ -442,12 +446,24 @@ def _issued_decisions_for_status(
             d.edge_pct,
             d.min_acceptable_odds,
             d.suggested_stake_fraction,
-            d.published_at
+            d.published_at,
+            d.decision_id, d.prediction_run_id, d.consensus_probability,
+            d.price_source_system,
+            CASE d.selection_side WHEN 1 THEN p1.canonical_name WHEN 2 THEN p2.canonical_name END,
+            CASE d.selection_side WHEN 1 THEN p2.canonical_name WHEN 2 THEN p1.canonical_name END
         FROM decisions d
+        LEFT JOIN LATERAL (
+            SELECT player_1_id, player_2_id FROM match_versions
+            WHERE match_id=d.match_id AND as_of<=d.as_of AND source_observed_at<=d.as_of
+            ORDER BY as_of DESC, source_observed_at DESC, match_version_id DESC LIMIT 1
+        ) issued_mv ON TRUE
+        LEFT JOIN players p1 ON p1.player_id=issued_mv.player_1_id
+        LEFT JOIN players p2 ON p2.player_id=issued_mv.player_2_id
         WHERE d.prediction_run_id = ANY(%s)
           AND d.decision_status = %s
           AND d.manager_consensus_result_id IS NOT NULL
-        ORDER BY d.match_id, COALESCE(d.published_at, d.as_of) ASC, d.decision_id ASC
+          AND (d.decision_status <> 'BET' OR d.published_at IS NOT NULL)
+        ORDER BY d.match_id, COALESCE(d.published_at, d.as_of) {order}, d.decision_id {order}
         """,
         (run_ids, decision_status),
     ).fetchall()
@@ -464,6 +480,9 @@ def _issued_decisions_for_status(
             min_acceptable_odds=row[8],
             suggested_stake_fraction=row[9],
             published_at=row[10],
+            decision_id=row[11], prediction_run_id=row[12],
+            consensus_probability=row[13], price_source_system=row[14],
+            issued_player=row[15], issued_opponent=row[16],
         )
         for row in rows
     }
@@ -487,6 +506,7 @@ def get_issued_market_decisions(
     conn: psycopg.Connection,
     run_date: date,
     timezone_name: str = "UTC",
+    *, current_at: datetime | None = None,
 ) -> dict[int, MarketDecisionView]:
     """Read-only Today/Value overlay: historical BET plus VETO-only matches.
 
@@ -502,6 +522,15 @@ def get_issued_market_decisions(
     run_ids = [run_id for run_id, _ in runs]
     issued_bets = _issued_decisions_for_status(conn, run_ids, "BET")
     blocked_only = _issued_decisions_for_status(conn, run_ids, "VETOED")
+    if current_at is not None:
+        from sports_edge_tennis.dashboard.current_offer import current_offer_available
+        # No current offer unless the exact published selection has fresh evidence.
+        latest_issued = _issued_decisions_for_status(conn, run_ids, 'BET', latest=True)
+        # Never fall back to an earlier, more attractive price when a newer
+        # genuinely issued decision is unavailable. The first-issued reader
+        # remains separate for the historical record.
+        issued_bets = {mid: replace(bet, current_offer_available=current_offer_available(conn, bet, now=current_at))
+                       for mid, bet in latest_issued.items()}
     return {**blocked_only, **issued_bets}
 
 

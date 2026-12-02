@@ -61,12 +61,15 @@ def api_pick_lifecycle(date: str | None = Query(default=None)):
                     "model_pick_changed": row.model_pick_changed,
                     "active_agents": row.latest_active_agent_count,
                     "abstaining_agents": row.latest_abstaining_agent_count,
-                    "latest_market_status": row.latest_market_status,
+                    # This timeline is historical model evidence, not a fresh offer feed.
+                    "latest_market_status": None if row.latest_market_status == "BET" else row.latest_market_status,
+                    "latest_market_evaluation_status": row.latest_market_status,
+                    "current_offer_verified": False,
                     "latest_market_reason": row.latest_market_reason,
-                    "latest_market_price": str(row.latest_market_price) if row.latest_market_price is not None else None,
-                    "latest_bookmaker": row.latest_bookmaker,
-                    "latest_edge_pct": str(row.latest_edge_pct) if row.latest_edge_pct is not None else None,
-                    "lifecycle_state": row.latest_lifecycle_state,
+                    "latest_market_price": None,
+                    "latest_bookmaker": None,
+                    "latest_edge_pct": None,
+                    "lifecycle_state": ("PICK_ACTIVE_PRICE_PENDING" if row.latest_lifecycle_state == "VALUE_BET_NOW" else row.latest_lifecycle_state),
                 }
                 for row in rows
             ],

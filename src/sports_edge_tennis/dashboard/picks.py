@@ -102,6 +102,19 @@ class PickCard:
     guide_quote_available_at: datetime | None = None
     guide_snapshot_id: int | None = None
     result_status: str | None = None
+    issued_price: Decimal | None = None
+    issued_bookmaker: str | None = None
+    current_offer_available: bool | None = None
+    original_model_player: str | None = None
+    original_model_probability: Decimal | None = None
+    original_model_result_status: str | None = None
+
+    @property
+    def issued_fractional_text(self) -> str | None:
+        if self.issued_price is None or self.issued_price <= 1:
+            return None
+        odds = Fraction(self.issued_price - Decimal('1')).limit_denominator(1000)
+        return f'{odds.numerator}/{odds.denominator}'
 
     @property
     def result_display_text(self) -> str:
@@ -169,18 +182,22 @@ class PickCard:
     def kind_label(self) -> str:
         if self.is_wide_spread:
             return "MODEL PICK · WIDE SPREAD"
+        if self.kind == VALUE_BET and self.current_offer_available is False:
+            return "ISSUED BET · OFFER UNAVAILABLE"
         return KIND_LABELS.get(self.kind, self.kind)
 
     @property
     def kind_summary(self) -> str:
         if self.is_wide_spread:
             return WIDE_SPREAD_SUMMARY
+        if self.kind == VALUE_BET and self.current_offer_available is False:
+            return "Historical issued selection only. No verified current offer."
         return KIND_SUMMARIES.get(self.kind, "")
 
     @property
     def is_actionable_bet(self) -> bool:
         """True only for a Market-qualified bet that the Veto did not kill."""
-        return self.kind == VALUE_BET
+        return self.kind == VALUE_BET and self.current_offer_available is not False
 
     @property
     def is_weak(self) -> bool:
@@ -476,6 +493,7 @@ def _guide_fields(
     if (
         decision is not None
         and decision.decision_status == "BET"
+        and decision.published_at is not None
         and decision.selected_side == selected_side
         and decision.market_decimal_price is not None
         and decision.market_decimal_price > 1
@@ -498,7 +516,18 @@ def build_pick_card(
     ``match`` is a ``read_model.MatchView``; ``decision`` is an optional
     ``market_overlay.MarketDecisionView`` for the same match.
     """
-    wide_details = wide_spread_primary_details(match)
+    if decision is not None and decision.decision_status == "BET" and decision.published_at is None:
+        decision = None
+    issued = (decision is not None and decision.decision_status == "BET"
+              and decision.published_at is not None)
+    # Resolve the price against its own issued selection, never the first model run.
+    # If exact names are missing, a side mismatch must fail closed.
+    if issued and decision.selected_side != match.selected_side and not (
+            decision.issued_player and decision.issued_opponent and decision.prediction_run_id
+            and decision.decision_id and decision.consensus_probability is not None):
+        decision = None
+        issued = False
+    wide_details = None if issued else wide_spread_primary_details(match)
     if wide_details is not None:
         selected_side, a1_probability, a2_probability, spread = wide_details
         player = pres.side_name(selected_side, match.player_1, match.player_2)
@@ -526,17 +555,27 @@ def build_pick_card(
 
     decision_status = decision.decision_status if decision is not None else None
     classification = pres.recommendation_classification(
-        match.manager_status, decision_status
+        "CONSENSUS" if issued else match.manager_status, decision_status
     )
     kind = pick_kind(classification)
     if kind is None:
         return None
 
-    player = match.selected_player
+    player = (decision.issued_player if issued and decision.issued_player else
+              pres.side_name(decision.selected_side, match.player_1, match.player_2) if issued else match.selected_player)
     if not player:
         # A consensus without a resolvable selected side is not presentable.
         return None
-    opponent = match.player_2 if player == match.player_1 else match.player_1
+    opponent = (decision.issued_opponent if issued and decision.issued_opponent else
+                match.player_2 if player == match.player_1 else match.player_1)
+    available = not issued or decision.current_offer_available is not False
+    # Preserve the first model selection separately from the later issued side.
+    original_model_result_status = result_status
+    if issued and player != match.selected_player:
+        result_status = None
+    guide_fields = (_guide_fields(match.match_id, match.selected_side, decision, guide_quote)
+                    if not issued else _guide_fields(match.match_id, decision.selected_side, decision, None)
+                    if available else {})
 
     return PickCard(
         match_id=match.match_id,
@@ -544,18 +583,24 @@ def build_pick_card(
         classification=classification,
         player=player,
         opponent=opponent,
-        win_probability=match.consensus_probability,
+        win_probability=(decision.consensus_probability if issued and decision.consensus_probability is not None else match.consensus_probability),
         tournament=match.tournament,
         competition_tier=match.competition_tier,
         scheduled_start=match.scheduled_start,
-        offered_price=decision.market_decimal_price if decision else None,
-        bookmaker=decision.price_bookmaker_code if decision else None,
-        edge_pct=decision.edge_pct if decision else None,
-        stake_fraction=decision.suggested_stake_fraction if decision else None,
+        offered_price=decision.market_decimal_price if decision and available else None,
+        bookmaker=decision.price_bookmaker_code if decision and available else None,
+        edge_pct=decision.edge_pct if decision and available else None,
+        stake_fraction=decision.suggested_stake_fraction if decision and available else None,
         sharp_reference_price=decision.sharp_reference_price if decision else None,
         market_reason_code=decision.reason_code if decision else None,
         published_at=decision.published_at if decision else None,
-        **_guide_fields(match.match_id, match.selected_side, decision, guide_quote),
+        issued_price=decision.market_decimal_price if issued else None,
+        issued_bookmaker=decision.price_bookmaker_code if issued else None,
+        current_offer_available=decision.current_offer_available if issued else None,
+        original_model_player=match.selected_player if issued else None,
+        original_model_probability=match.consensus_probability if issued else None,
+        original_model_result_status=original_model_result_status if issued else None,
+        **guide_fields,
         result_status=result_status,
     )
 

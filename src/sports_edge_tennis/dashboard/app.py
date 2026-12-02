@@ -131,7 +131,13 @@ async def dashboard_timezone_middleware(request: Request, call_next):
             path="/",
         )
         return response
-    return await call_next(request)
+    response = await call_next(request)
+    # A price verification applies to this response only. Prevent intermediaries
+    # and browser caches from serving an older actionable quote on refresh.
+    if request.url.path in {"/", "/today", "/value", "/api/dashboard/today",
+                            "/api/dashboard/value", "/api/dashboard/pick-lifecycle"}:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 DEMO_MODE = os.environ.get("SPORTS_EDGE_DASHBOARD_DEMO", "0") == "1"
 
@@ -219,7 +225,8 @@ def _load_issued_market_overlay(
         return {}
     try:
         return get_issued_market_decisions(
-            conn, requested_date, timezone_name=(tz or DEFAULT_TIMEZONE).iana
+            conn, requested_date, timezone_name=(tz or DEFAULT_TIMEZONE).iana,
+            current_at=_now_utc(),
         )
     finally:
         conn.close()
@@ -377,7 +384,13 @@ def _load_upcoming():
     if conn is None:
         return []
     try:
-        return get_upcoming_matches(conn, now=_now_utc(), days=3, limit=24)
+        # Until upcoming has the same exact issued-offer proof as Today/Value,
+        # treat it as fixture/model context only, never a current offer.
+        from dataclasses import replace
+        return [replace(row, decision_status=None, market_reason_code=None,
+                        market_decimal_price=None, price_bookmaker_code=None,
+                        edge_pct=None, min_acceptable_odds=None)
+                for row in get_upcoming_matches(conn, now=_now_utc(), days=3, limit=24)]
     finally:
         conn.close()
 
@@ -451,7 +464,15 @@ def _pick_payload(pick) -> dict:
             pick.scheduled_start.isoformat() if pick.scheduled_start else None
         ),
         "is_actionable_bet": pick.is_actionable_bet,
-        "offered_price": str(pick.offered_price) if pick.offered_price else None,
+        "offered_price": str(pick.offered_price) if pick.is_actionable_bet and pick.offered_price else None,
+        "current_offer_available": pick.current_offer_available,
+        "issued_price": str(pick.issued_price) if pick.issued_price is not None else None,
+        "issued_bookmaker": pick.issued_bookmaker,
+        "issued_at": pick.published_at.isoformat() if pick.published_at else None,
+        "original_model_player": pick.original_model_player,
+        "original_model_probability": pres.percent(pick.original_model_probability) if pick.original_model_probability is not None else None,
+        "original_model_result_status": pick.original_model_result_status,
+        "guide_is_current_offer": False,
         "guide_odds": (
             pick.guide_odds_display_text
             if pick.guide_odds_price is not None
@@ -565,7 +586,7 @@ def value(
             "selected_date": requested_date,
             "latest_activity": _latest_activity(),
             "demo_mode": DEMO_MODE,
-            "value_picks": [p for p in today_picks.picks if p.kind == VALUE_BET],
+            "value_picks": [p for p in today_picks.picks if p.is_actionable_bet],
             "blocked_picks": [p for p in today_picks.picks if p.kind == BLOCKED],
             "model_only_picks": model_rows,
             "model_pagination": model_pagination,
@@ -673,6 +694,12 @@ def api_today(request: Request, date: str | None = Query(default=None)):
         return JSONResponse({"error": "invalid date"}, status_code=400)
     state = _load_state(requested_date, tz)
     market_by_match = _load_issued_market_overlay(requested_date, tz)
+    # The raw model-match array is not an issued-decision card. Never attach
+    # a later different-side offer to that earlier model selection.
+    match_sides = {m.match_id:m.selected_side for m in state.matches}
+    current_market_by_match = {mid:d for mid,d in market_by_match.items()
+        if d.decision_status == 'BET' and d.published_at is not None
+        and d.current_offer_available is not False and d.selected_side == match_sides.get(mid)}
     upcoming = _load_upcoming()
     operational_health = _load_live_health()
     today_picks = build_today_picks(
@@ -757,28 +784,28 @@ def api_today(request: Request, date: str | None = Query(default=None)):
                 "client_state": pres.client_state(
                     m.manager_status,
                     m.sharp_available,
-                    market_by_match.get(m.match_id).decision_status if market_by_match.get(m.match_id) else None,
+                    current_market_by_match.get(m.match_id).decision_status if current_market_by_match.get(m.match_id) else None,
                 ),
                 "client_state_label": pres.state_label(
                     pres.client_state(
                         m.manager_status,
                         m.sharp_available,
-                        market_by_match.get(m.match_id).decision_status if market_by_match.get(m.match_id) else None,
+                        current_market_by_match.get(m.match_id).decision_status if current_market_by_match.get(m.match_id) else None,
                     )
                 ),
                 "player_1_price": str(m.player_1_price) if m.player_1_price else None,
                 "player_2_price": str(m.player_2_price) if m.player_2_price else None,
-                "offered_price": str(market_by_match[m.match_id].market_decimal_price)
-                if m.match_id in market_by_match and market_by_match[m.match_id].market_decimal_price is not None
+                "offered_price": str(current_market_by_match[m.match_id].market_decimal_price)
+                if m.match_id in current_market_by_match and current_market_by_match[m.match_id].market_decimal_price is not None
                 else None,
-                "offered_bookmaker": market_by_match[m.match_id].price_bookmaker_code
-                if m.match_id in market_by_match
+                "offered_bookmaker": current_market_by_match[m.match_id].price_bookmaker_code
+                if m.match_id in current_market_by_match
                 else None,
-                "edge_pct": pres.precise_percent(market_by_match[m.match_id].edge_pct)
-                if m.match_id in market_by_match
+                "edge_pct": pres.precise_percent(current_market_by_match[m.match_id].edge_pct)
+                if m.match_id in current_market_by_match
                 else "—",
-                "market_reason": pres.market_reason_explanation(market_by_match[m.match_id].reason_code)
-                if m.match_id in market_by_match
+                "market_reason": pres.market_reason_explanation(current_market_by_match[m.match_id].reason_code)
+                if m.match_id in current_market_by_match
                 else None,
             }
             for m in state.matches
@@ -845,7 +872,10 @@ def api_value(request: Request, date: str | None = Query(default=None)):
                 "label": tz.display_label,
             },
             "value_bets": [
-                _pick_payload(p) for p in today_picks.picks if p.kind == VALUE_BET
+                _pick_payload(p) for p in today_picks.picks if p.is_actionable_bet
+            ],
+            "issued_history": [
+                _pick_payload(p) for p in today_picks.picks if p.issued_price is not None
             ],
             "blocked": [
                 _pick_payload(p) for p in today_picks.picks if p.kind == BLOCKED

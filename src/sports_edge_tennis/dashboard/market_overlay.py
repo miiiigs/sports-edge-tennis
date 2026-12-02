@@ -22,6 +22,13 @@ class MarketDecisionView:
     min_acceptable_odds: Decimal | None
     suggested_stake_fraction: Decimal | None = None
     published_at: datetime | None = None
+    decision_id: int | None = None
+    prediction_run_id: int | None = None
+    consensus_probability: Decimal | None = None
+    price_source_system: str | None = None
+    current_offer_available: bool | None = None
+    issued_player: str | None = None
+    issued_opponent: str | None = None
 
 
 def get_market_decisions_for_run(
