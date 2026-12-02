@@ -10,6 +10,7 @@ def approval(tmp_path,**changes):
     data={"version":VERSION,"scope":"PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER",
         "authorization_reference":"synthetic","retention_reference":"synthetic","allowance_reference":"synthetic",
         "allowance_observed_at":NOW.isoformat(),"expires_at":(NOW+timedelta(minutes=10)).isoformat(),
+        "verified_period_start":(NOW-timedelta(days=10)).isoformat(),"verified_period_end":(NOW+timedelta(days=20)).isoformat(),
         "verified_remaining":1000,"tournament_ids":[303],"window_days":3,"max_attempts":4,**changes}
     path=tmp_path/"approval.json";path.write_text(json.dumps(data))
     return load_approval(path,now=NOW)
@@ -126,6 +127,7 @@ def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path,migrat
     data={"version":VERSION,"scope":"PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER",
         "authorization_reference":"synthetic","retention_reference":"synthetic","allowance_reference":"synthetic",
         "allowance_observed_at":cutoff.isoformat(),"expires_at":(cutoff+timedelta(minutes=10)).isoformat(),
+        "verified_period_start":(cutoff-timedelta(days=10)).isoformat(),"verified_period_end":(cutoff+timedelta(days=20)).isoformat(),
         "verified_remaining":1000,"tournament_ids":[303],"window_days":3,"max_attempts":4}
     p=tmp_path/"actual-schema-approval.json";p.write_text(json.dumps(data))
     a=load_approval(p,now=cutoff)
@@ -206,6 +208,7 @@ def test_real_transport_and_ledger_stop_on_http_429(db,tmp_path,migrated_postgre
     data={"version":VERSION,"scope":"PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER",
         "authorization_reference":"synthetic","retention_reference":"synthetic","allowance_reference":"synthetic",
         "allowance_observed_at":now.isoformat(),"expires_at":(now+timedelta(minutes=10)).isoformat(),
+        "verified_period_start":(now-timedelta(days=10)).isoformat(),"verified_period_end":(now+timedelta(days=20)).isoformat(),
         "verified_remaining":1000,"tournament_ids":[303],"window_days":3,"max_attempts":4}
     path=tmp_path/"transport-approval.json";path.write_text(json.dumps(data))
     d=tmp_path/"transport";d.mkdir(mode=0o700)
@@ -221,4 +224,34 @@ def test_real_transport_and_ledger_stop_on_http_429(db,tmp_path,migrated_postgre
     assert r["ledger_http_200_count"]==0
     assert r["transport_failure_kind"]=="HTTP_429"
     assert r["status"]=="CAPTURE_STOPPED"
+    assert r["transport_failure_category"]=="UNKNOWN_429"
+    assert r["missing_boards"]==list(BOOKS)
     assert r["ledger_receipts"][0]["http_status"]==429
+
+def test_verified_period_cannot_cross_renewal(tmp_path):
+    with pytest.raises(ValueError, match="verified paid subscription period"):
+        approval(tmp_path, verified_period_end=(NOW+timedelta(minutes=1)).isoformat())
+
+
+@pytest.mark.parametrize("code,category", [
+    ("REQUEST_LIMIT_EXCEEDED","REQUEST_LIMIT_EXCEEDED"),
+    ("RATE_LIMIT_EXCEEDED","TEMPORARY_RATE_LIMIT"),
+    ("UNRECOGNIZED","UNKNOWN_429"),
+])
+def test_quota_codes_are_allowlisted_without_provider_text(code,category):
+    from sports_edge_tennis.live.oddspapi import _quota_429_category
+    assert _quota_429_category(SimpleNamespace(json=lambda:{"code":code,"message":"private"}))==category
+
+
+def test_exhaustion_is_never_retried_even_with_transport_retry_budget(monkeypatch):
+    from sports_edge_tennis.live import oddspapi
+    from sports_edge_tennis.live.transport import TransportError
+    calls=[]
+    def reply(*args,**kwargs):
+        calls.append(1)
+        return SimpleNamespace(status_code=429,json=lambda:{"code":"REQUEST_LIMIT_EXCEEDED"})
+    monkeypatch.setattr(oddspapi.requests,"get",reply)
+    with pytest.raises(TransportError) as caught:
+        oddspapi._get_json("https://example.invalid",params={},timeout=1,label="synthetic",max_attempts=3)
+    assert caught.value.category=="REQUEST_LIMIT_EXCEEDED"
+    assert len(calls)==1
