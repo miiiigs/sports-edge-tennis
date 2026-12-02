@@ -55,7 +55,9 @@ def build_oddspapi_tennis_observation(
             selections = _winner_selections(raw_market, p1_id=p1_id, p2_id=p2_id)
             if len(selections) != 2:
                 continue
-            suspended = bool(raw_book.get("suspended")) or not bool(raw_market.get("marketActive", True))
+            suspended = (raw_book.get("bookmakerIsActive") is False
+                         or bool(raw_book.get("suspended"))
+                         or not bool(raw_market.get("marketActive", True)))
             market_status = "SUSPENDED" if suspended else "OPEN"
             markets.append(
                 ProviderBookmakerMarket(
@@ -102,7 +104,8 @@ def extract_oddspapi_match_winner_prices(event_payload: Mapping[str, Any], *, bo
     if not isinstance(books, Mapping):
         return None
     raw_book = books.get(bookmaker)
-    if not isinstance(raw_book, Mapping) or bool(raw_book.get("suspended")):
+    if (not isinstance(raw_book, Mapping) or raw_book.get("bookmakerIsActive") is False
+            or bool(raw_book.get("suspended"))):
         return None
     raw_markets = raw_book.get("markets")
     if not isinstance(raw_markets, Mapping):

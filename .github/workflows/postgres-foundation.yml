@@ -72,5 +72,8 @@ jobs:
           assert not missing, f"dashboard package data missing from wheel: {missing}"
           PY
 
+      - name: Emit controlled timestamped customer price trace
+        run: python -m pytest -q -s tests/test_dec02_runner_dashboard_trace.py
+
       - name: Run test suite
         run: python -m pytest -q
