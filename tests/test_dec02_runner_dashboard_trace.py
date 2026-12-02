@@ -41,6 +41,8 @@ def test_normal_runner_to_customer_trace_with_raw_only_suspension(db):
         event["bookmakerOdds"]["bet365"]["suspended"]=price is None
         if price is not None:
             event["bookmakerOdds"]["bet365"]["markets"]["121"]["outcomes"]["122"]["players"]["0"]["price"]=price
+        if price is None:
+            event["bookmakerOdds"]["bet365"]["markets"] = {}
         obs=build_oddspapi_tennis_observation(event_payload=event,received_at=when,
               response_id=f"dec02-{index}:BOOK:bet365",allowed_bookmakers=("bet365",))
         raw=_fv(db,"""INSERT INTO raw_odds_observations
@@ -61,9 +63,14 @@ def test_normal_runner_to_customer_trace_with_raw_only_suspension(db):
                   VALUES (%s,'OFFERED','BET365','MATCH_WINNER',%s,%s,'OPEN',%s,%s,%s,%s,%s,%s,'LIVE_PROVIDER')""",
                   (mid,side,D(value),snap,when,when,when,raw,mapping))
         else:
+            assert not obs.markets
             assert db.execute("SELECT count(*) FROM odds_snapshots WHERE raw_odds_observation_id=%s",(raw,)).fetchone()[0]==0
         for side in ("PLAYER_1","PLAYER_2"):
-            _odds(db,mid,side,"2.00",f"sharp-{index}","SHARP","PINNACLE",when)
+            db.execute("""INSERT INTO odds_snapshots
+              (match_id,source_system,bookmaker_code,market_type,selection_type,decimal_price,
+               market_status,source_snapshot_id,source_record_hash,source_observed_at,as_of,ingested_at,odds_origin)
+              VALUES (%s,'SHARP','PINNACLE','MATCH_WINNER',%s,2.00,'OPEN',%s,%s,%s,%s,%s,'HISTORICAL')""",
+              (mid,side,f"sharp-{index}",f"sharp-{index}-{side}",when,when,when))
         run=_seed_run(db,when,[(mid,2,"0.72",2,"0.70")],configs)
         _seed_manager(db,run,mid,when,status="CONSENSUS",side=2,prob="0.71")
         evaluate_and_persist_market_slate(db,prediction_run_id=run,
