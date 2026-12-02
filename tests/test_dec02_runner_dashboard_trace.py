@@ -37,7 +37,7 @@ def _seed_trace_run(conn, as_of, targets, configs):
                         model_version, feature_version, as_of, prediction_locked_at, created_at)
                     VALUES (%s,%s,%s,%s,'PREDICTED',%s,%s,%s,%s,%s,%s,%s,%s)
                     """,
-                    (mid, run_id, cfg["id"], code, side, Decimal(prob), AGENT_PROBABILITY_REPRESENTATIONS[code], cfg["model"], cfg["feature"], as_of, as_of, as_of),
+                    (mid, run_id, cfg["id"], code, side, D(prob), AGENT_PROBABILITY_REPRESENTATIONS[code], cfg["model"], cfg["feature"], as_of, as_of, as_of),
                 )
             cfg = configs[A3]
             conn.execute(
@@ -62,7 +62,7 @@ def _seed_trace_manager(conn, run_id, match_id, as_of, *, status, side=None, pro
             abstaining_agent_count, probability_spread, reason_code, as_of, created_at)
         VALUES (%s,%s,%s,%s,%s,%s,2,1,%s,%s,%s,%s)
         """,
-        (run_id, match_id, policy_id, status, side, Decimal(prob) if prob else None, Decimal(spread), reason, as_of, as_of),
+        (run_id, match_id, policy_id, status, side, D(prob) if prob else None, D(spread), reason, as_of, as_of),
     )
 
 
