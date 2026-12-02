@@ -461,6 +461,22 @@ def _restricted_access_category(response: requests.Response) -> str:
 
 
 
+def _quota_429_category(response: requests.Response) -> str:
+    """Use only the documented code; unknown 429s are not assumed retryable."""
+    try:
+        payload = response.json()
+    except (AttributeError, ValueError, TypeError):
+        return "UNKNOWN_429"
+    if not isinstance(payload, Mapping):
+        return "UNKNOWN_429"
+    if payload.get("code") == "REQUEST_LIMIT_EXCEEDED":
+        return "REQUEST_LIMIT_EXCEEDED"
+    # A rate-limit response is not proof of remaining monthly entitlement.
+    if payload.get("code") == "RATE_LIMIT_EXCEEDED":
+        return "TEMPORARY_RATE_LIMIT"
+    return "UNKNOWN_429"
+
+
 def _get_json(
     url: str,
     *,
@@ -500,8 +516,9 @@ def _get_json(
                 return response.json()
             except ValueError as exc:
                 raise TransportError("PARSE", f"{label} response was not valid JSON") from exc
+        quota_category = _quota_429_category(response) if response.status_code == 429 else None
         if attempt < max_attempts and (
-            response.status_code == 429 or 500 <= response.status_code < 600
+            quota_category == "TEMPORARY_RATE_LIMIT" or 500 <= response.status_code < 600
         ):
             # OddsPapi enforces a short per-endpoint cooldown; honour it rather
             # than failing the batch, but stay bounded. Each retry is a billable
@@ -527,7 +544,7 @@ def _get_json(
         raise TransportError(
             f"HTTP_{response.status_code}",
             f"{label} returned a non-200 response",
-            category=_restricted_access_category(response) if response.status_code == 403 else None,
+            category=_restricted_access_category(response) if response.status_code == 403 else quota_category,
         )
     raise TransportError("HTTP_RETRY_EXHAUSTED", f"{label} retries exhausted")
 
