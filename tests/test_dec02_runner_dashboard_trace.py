@@ -16,8 +16,56 @@ from sports_edge_tennis.market.persistence import load_match_winner_odds
 from sports_edge_tennis.market.type_b import _best_offered, evaluate_type_b_match
 from sports_edge_tennis.odds.normalizer import source_snapshot_id
 from sports_edge_tennis.odds.providers.oddspapi_tennis import build_oddspapi_tennis_observation
-from test_dashboard_issued_picks_postgres import _fv, _seed_match, _seed_configs, _seed_run, _seed_manager, _odds, SHARP
+from test_dashboard_issued_picks_postgres import _fv, _seed_match, _seed_configs, A1, A2, A3, SHARP
+from sports_edge_tennis.agents.contracts import AGENT_PROBABILITY_REPRESENTATIONS
+
 from test_oddspapi_tennis_provider import _event
+
+def _seed_trace_run(conn, as_of, targets, configs):
+    """targets: list of (match_id, a1_side, a1_prob, a2_side, a2_prob); A3 abstains."""
+    run_id = _fv(conn, "INSERT INTO prediction_runs (run_status, as_of, started_at, prediction_contract_version) VALUES ('RUNNING',%s,%s,'predictive_agent_result_v1') RETURNING prediction_run_id", (as_of, as_of))
+    with conn.transaction():
+        conn.execute("SET CONSTRAINTS fk_predictions_prediction_run_finalization DEFERRED")
+        for mid, a1s, a1p, a2s, a2p in targets:
+            conn.execute("INSERT INTO prediction_run_targets (prediction_run_id, match_id) VALUES (%s,%s)", (run_id, mid))
+            for code, side, prob in ((A1, a1s, a1p), (A2, a2s, a2p)):
+                cfg = configs[code]
+                conn.execute(
+                    """
+                    INSERT INTO predictions (match_id, prediction_run_id, agent_config_version_id, agent_code,
+                        prediction_status, selection_side, win_probability, probability_representation,
+                        model_version, feature_version, as_of, prediction_locked_at, created_at)
+                    VALUES (%s,%s,%s,%s,'PREDICTED',%s,%s,%s,%s,%s,%s,%s,%s)
+                    """,
+                    (mid, run_id, cfg["id"], code, side, Decimal(prob), AGENT_PROBABILITY_REPRESENTATIONS[code], cfg["model"], cfg["feature"], as_of, as_of, as_of),
+                )
+            cfg = configs[A3]
+            conn.execute(
+                """
+                INSERT INTO predictions (match_id, prediction_run_id, agent_config_version_id, agent_code,
+                    prediction_status, selection_side, win_probability, probability_representation,
+                    model_version, feature_version, as_of, prediction_locked_at, created_at)
+                VALUES (%s,%s,%s,%s,'ABSTAINED',NULL,NULL,NULL,%s,%s,%s,%s,%s)
+                """,
+                (mid, run_id, cfg["id"], A3, cfg["model"], cfg["feature"], as_of, as_of, as_of),
+            )
+        conn.execute("UPDATE prediction_runs SET run_status='COMPLETED', prediction_finalized_at=%s, ended_at=%s WHERE prediction_run_id=%s", (as_of, as_of, run_id))
+    return run_id
+
+
+def _seed_trace_manager(conn, run_id, match_id, as_of, *, status, side=None, prob=None, reason="NONE", spread="0.02"):
+    policy_id = _fv(conn, "SELECT manager_policy_version_id FROM manager_policy_versions ORDER BY manager_policy_version_id LIMIT 1")
+    conn.execute(
+        """
+        INSERT INTO manager_consensus_results (prediction_run_id, match_id, manager_policy_version_id,
+            manager_status, selected_side, consensus_probability, active_agent_count,
+            abstaining_agent_count, probability_spread, reason_code, as_of, created_at)
+        VALUES (%s,%s,%s,%s,%s,%s,2,1,%s,%s,%s,%s)
+        """,
+        (run_id, match_id, policy_id, status, side, Decimal(prob) if prob else None, Decimal(spread), reason, as_of, as_of),
+    )
+
+
 
 def test_normal_runner_to_customer_trace_with_raw_only_suspension(db):
     t0=(datetime.now(UTC)+timedelta(minutes=1)).replace(microsecond=0)
@@ -71,8 +119,8 @@ def test_normal_runner_to_customer_trace_with_raw_only_suspension(db):
                market_status,source_snapshot_id,source_record_hash,source_observed_at,as_of,ingested_at,odds_origin)
               VALUES (%s,'SHARP','PINNACLE','MATCH_WINNER',%s,2.00,'OPEN',%s,%s,%s,%s,%s,'HISTORICAL')""",
               (mid,side,f"sharp-{index}",f"sharp-{index}-{side}",when,when,when))
-        run=_seed_run(db,when,[(mid,2,"0.72",2,"0.70")],configs)
-        _seed_manager(db,run,mid,when,status="CONSENSUS",side=2,prob="0.71")
+        run=_seed_trace_run(db,when,[(mid,2,"0.72",2,"0.70")],configs)
+        _seed_trace_manager(db,run,mid,when,status="CONSENSUS",side=2,prob="0.71")
         evaluate_and_persist_market_slate(db,prediction_run_id=run,
             market_policy_version_id=policy.market_policy_version_id,decision_as_of=when,
             market_execution_now=when,sharp_reference=SHARP)
