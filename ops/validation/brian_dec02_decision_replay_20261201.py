@@ -12,7 +12,7 @@ import psycopg
 from sports_edge_tennis.market.contracts import OddsSnapshotV1, SharpReferenceSpec
 from sports_edge_tennis.market.evaluator import (evaluate_market_match, _canonical_decision_truth, _load_existing_market_decisions)
 from sports_edge_tennis.market.persistence import load_manager_slate, load_market_policy_version
-from sports_edge_tennis.market.inactive_book_guard import inactive_snapshot_ids, raw_suspension_snapshot_ids
+from sports_edge_tennis.market.inactive_book_guard import exact_feed, inactive_snapshot_ids, raw_suspension_snapshot_ids
 DEPLOYED_SHA='a28af39b97ed529272d466d9d02e6cef603d6dd3'
 DEPLOYED_EVALUATOR_BLOB='8f0786c0a13d6bd0577554548d96520150d2cd5f'
 
@@ -36,6 +36,20 @@ SQL='''SELECT o.odds_snapshot_id,o.match_id,o.source_system,o.bookmaker_code,o.m
  WHERE o.match_id=%s AND o.market_type='MATCH_WINNER' AND o.source_observed_at<=%s AND o.as_of<=%s
  AND o.ingested_at<=%s AND o.created_at<=%s AND r.received_at<=%s AND r.created_at<=%s
  ORDER BY o.odds_snapshot_id'''
+REFERENCE_ROLES=('REFERENCE_PLAYER_1','REFERENCE_PLAYER_2')
+def linked_price_evidence(truth, quotes):
+    """Report the exact linked prices, not today's quote or fixture-level join."""
+    by_id={q.odds_snapshot_id:q for q in quotes}
+    return {role: {'snapshot_id':sid,
+                   'price':by_id[sid].decimal_price if sid in by_id else None,
+                   'bookmaker':by_id[sid].bookmaker_code if sid in by_id else None,
+                   'source_system':by_id[sid].source_system if sid in by_id else None,
+                   'selection':by_id[sid].selection_type if sid in by_id else None,
+                   'observed_at':by_id[sid].source_observed_at if sid in by_id else None,
+                   'as_of':by_id[sid].as_of if sid in by_id else None,
+                   'available_by_cutoff':sid in by_id}
+            for role,sid in truth.lineage}
+
 ECONOMIC_FIELDS=('decision_status','reason_code','selection_side','market_decimal_price','price_source_system','price_bookmaker_code','sharp_reference_price','edge_pct','min_acceptable_odds','suggested_stake_fraction')
 def evaluate_one(conn, did, affected, deployed_evaluate):
     result={'decision_id':did,'affected_snapshot_id':affected,'classification':'INDETERMINATE','expected_match_id':EXPECTED[did][0],'expected_original_status':EXPECTED[did][1]}
@@ -66,6 +80,7 @@ def evaluate_one(conn, did, affected, deployed_evaluate):
         prediction_locked_at,created_at FROM predictions
         WHERE prediction_run_id=%s AND match_id=%s ORDER BY agent_code''',(rid,mid)).fetchall()
     result['original_prediction_ids']=[r[0] for r in forecasts]
+    result['original_prediction_clocks']=[{'prediction_id':r[0],'agent':r[1],'as_of':r[2],'locked_at':r[3],'created_at':r[4]} for r in forecasts]
     expected_agents={'AGENT_1_SURFACE_ELO','AGENT_2_HIERARCHICAL_MARKOV','AGENT_3_INTRANSITIVITY'}
     if len(forecasts)!=3 or {r[1] for r in forecasts}!=expected_agents:
         return {**result,'reason':'ORIGINAL_RUN_FORECAST_MATRIX_INCOMPLETE'}
@@ -79,7 +94,16 @@ def evaluate_one(conn, did, affected, deployed_evaluate):
     rows=conn.execute(SQL,(mid,*([cutoff]*6))).fetchall()
     quotes=[OddsSnapshotV1(*r[:12]) for r in rows]
     lineage=[(r[9],r[13],r[14],r[15],r[16],r[17],r[18],r[0]) for r in rows if r[12]=='ODDSPAPI']
-    if affected not in {r.odds_snapshot_id for r in quotes}: return {**result,'reason':'AFFECTED_PRICE_NOT_PROVEN_AVAILABLE_BY_CUTOFF'}
+    result['original_linked_prices']=linked_price_evidence(truth,quotes)
+    missing=[role for role in (*REFERENCE_ROLES,'OFFERED_SELECTION')
+             if not result['original_linked_prices'].get(role,{}).get('available_by_cutoff')]
+    if missing:
+        return {**result,'reason':'ORIGINAL_LINKED_PRICE_NOT_PROVEN_AVAILABLE_BY_CUTOFF',
+                'missing_price_roles':missing}
+    affected_lineage=[r for r in lineage if r[-1]==affected]
+    if len(affected_lineage)!=1 or exact_feed(affected_lineage[0][1],affected_lineage[0][0],
+             affected_lineage[0][2],affected_lineage[0][3],affected_lineage[0][4]) is None:
+        return {**result,'reason':'AFFECTED_RAW_FEED_LINEAGE_UNVERIFIED'}
     blocked=inactive_snapshot_ids(lineage)
     if lineage:
         raw_rows=conn.execute('''SELECT payload_json,provider_event_id,received_at,raw_odds_observation_id
@@ -88,7 +112,7 @@ def evaluate_one(conn, did, affected, deployed_evaluate):
           AND observation_time<=%s AND received_at<=%s AND created_at<=%s''',
           (sorted({r[2] for r in lineage}),min(r[5] for r in lineage),cutoff,cutoff,cutoff)).fetchall()
         blocked.update(raw_suspension_snapshot_ids(lineage,raw_rows))
-    if affected not in blocked: return {**result,'reason':'EXACT_INACTIVE_FLAG_NOT_REPRODUCED'}
+    result['original_affected_snapshot_blocked']=affected in blocked
     policy=load_market_policy_version(conn,market_policy_version_id=policy_id)
     kwargs=dict(manager_row=manager[0],policy=policy,competition_tier=tier[0],sharp_reference=SharpReferenceSpec('SHARP','PINNACLE'),decision_as_of=cutoff)
     baseline=_canonical_decision_truth(deployed_evaluate(odds_snapshots=quotes,**kwargs),decision_id=did)
@@ -97,6 +121,11 @@ def evaluate_one(conn, did, affected, deployed_evaluate):
         return {**result,'reason':'ORIGINAL_DECISION_REPLAY_MISMATCH','baseline_mismatched_fields':[k for k,v in asdict(truth).items() if asdict(baseline)[k]!=v]}
     alternative=_canonical_decision_truth(evaluate_market_match(odds_snapshots=[replace(q,market_status='SUSPENDED') if q.odds_snapshot_id in blocked else q for q in quotes],**kwargs),decision_id=did)
     changed=[k for k in ECONOMIC_FIELDS if getattr(truth,k)!=getattr(alternative,k)]
+    result['corrected_linked_prices']=linked_price_evidence(alternative,quotes)
+    result['decision_status_changed']=truth.decision_status!=alternative.decision_status
+    result['offered_price_changed']=(truth.market_decimal_price,truth.price_bookmaker_code,truth.price_source_system)!=(alternative.market_decimal_price,alternative.price_bookmaker_code,alternative.price_source_system)
+    if affected not in blocked:
+        return {**result,'reason':'EXACT_INACTIVE_FLAG_NOT_REPRODUCED','computed_counterfactual_unverified':asdict(alternative)}
     return {**result,'classification':'CHANGED' if changed else 'UNCHANGED','reason':'EXACT_BASELINE_REPRODUCED', 'economic_fields_changed':changed,'lineage_changed':truth.lineage!=alternative.lineage,'original':asdict(truth),'counterfactual':asdict(alternative),'replayed_status':alternative.decision_status,'replayed_selected_side':alternative.selection_side,'replayed_selected_player':tier[alternative.selection_side] if alternative.selection_side in (1,2) else None,'replayed_bookmaker':alternative.price_bookmaker_code,'replayed_price':alternative.market_decimal_price}
 
 def main():
