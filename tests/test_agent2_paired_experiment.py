@@ -42,3 +42,46 @@ def test_empty_common_support_is_unknown_not_zero_accuracy():
     r=evaluate([],expected_fixture_ids=[1])
     assert r["arms"]["A1"]["accuracy"] is None
     assert r["paired_deltas"]["A2_ADJUSTED_VS_A2_CONTROL"]["brier"] is None
+
+
+def test_calibration_uses_fixed_bins_and_same_paired_support():
+    result=evaluate([row(a1_p1=.6),row(2,a1_p1=.65,winner=2)],
+                    expected_fixture_ids=[1,2,3])
+    bins=result["calibration"]["A1"]
+    assert len(bins)==10
+    assert sum(b["n"] for b in bins)==2
+    assert bins[6]["mean_probability"]==pytest.approx(.625)
+    assert bins[6]["observed_player1_win_rate"]==.5
+    assert bins[0]["mean_probability"] is None
+
+def test_missing_cluster_evidence_fails_closed_without_changing_scores():
+    result=evaluate([row(uncertainty_block="ATP-HARD/day1"),row(2)],
+                    expected_fixture_ids=[1,2])
+    assert result["paired_settled"]==2
+    assert result["paired_uncertainty"]["reason"]=="MISSING_BLOCK_LINEAGE"
+    assert result["paired_uncertainty"]["intervals"]=={}
+
+def test_single_cluster_no_independent_match_bootstrap():
+    result=evaluate([row(uncertainty_block="same"),row(2,uncertainty_block="same")],
+                    expected_fixture_ids=[1,2])
+    assert result["paired_uncertainty"]["reason"]=="INSUFFICIENT_BLOCKS"
+
+def test_paired_bootstrap_is_deterministic_and_preserves_identical_arms():
+    rows=[row(uncertainty_block="first",a2_adjusted_p1=.55),
+          row(2,uncertainty_block="second",a2_adjusted_p1=.55,winner=2)]
+    result=evaluate(rows,expected_fixture_ids=[1,2])
+    again=evaluate(list(reversed(rows)),expected_fixture_ids=[1,2])
+    u=result["paired_uncertainty"]
+    assert u==again["paired_uncertainty"]
+    assert u["status"]=="EXPLORATORY_FEW_BLOCKS"
+    assert u["blocks"]==2 and u["covered"]==2
+    assert u["replicates"]==2000
+    assert all(v=={"lower":0.0,"upper":0.0}
+               for v in u["intervals"]["A2_ADJUSTED_VS_A2_CONTROL"].values())
+
+def test_bootstrap_preserves_direction_for_identical_improvement_in_each_block():
+    result=evaluate([row(uncertainty_block="one"),row(2,uncertainty_block="two")],
+                    expected_fixture_ids=[1,2])
+    b=result["paired_uncertainty"]["intervals"]["A2_ADJUSTED_VS_A2_CONTROL"]["brier"]
+    assert b["lower"]==pytest.approx(.3**2-.45**2)
+    assert b["upper"]==pytest.approx(b["lower"])
