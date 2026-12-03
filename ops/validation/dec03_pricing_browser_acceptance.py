@@ -82,9 +82,16 @@ async def main():
         await page.goto(BASE, wait_until="load")
         await expect(page.locator("#offer")).to_be_visible(timeout=5000)
         # Real browser navigation triggered by exact production lease script.
-        await page.evaluate("window.dispatchEvent(new Event('focus'))")
+        # Locator assertions auto-wait for navigation, so measure the old DOM
+        # synchronously in the same event dispatch, before the delayed response.
+        concealed = await page.evaluate("""() => {
+            const main = document.getElementById('main');
+            window.dispatchEvent(new Event('focus'));
+            return main.hidden && main.hasAttribute('inert')
+                && getComputedStyle(main).display === 'none';
+        }""")
+        assert concealed, "old document must be hidden before refresh"
         await asyncio.wait_for(old_started.wait(), timeout=5)
-        await expect(page.locator("#offer")).to_be_hidden(timeout=5000)
         await page.goto(BASE+"?state=new", wait_until="load")
         await expect(page.locator("#unavailable")).to_be_visible(timeout=5000)
         await expect(page.locator("#offer")).to_have_count(0)
