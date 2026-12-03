@@ -12,7 +12,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-VERSION="ISOLATED_REST_ENGINEERING_CAPTURE_V1"
+VERSIONS={"ISOLATED_REST_ENGINEERING_CAPTURE_V1","ISOLATED_REST_ENGINEERING_CAPTURE_V2"}
 BOOKS={"pinnacle+30","1xbet","bet365"}
 
 def _time(value):
@@ -23,13 +23,16 @@ def _time(value):
 
 def verify_capture(final_path: Path):
     final=json.loads(final_path.read_bytes())
-    if final["version"]!=VERSION or final["phase"]!="FINAL" or final["classification"]!="ENGINEERING_ONLY":
+    if final["version"] not in VERSIONS or final["phase"]!="FINAL" or final["classification"]!="ENGINEERING_ONLY":
         raise ValueError("unexpected final report")
     if final["status"]!="ENGINEERING_CAPTURED_UNQUALIFIED" or final["provider_attempt_slots"]!=4:
         raise ValueError("incomplete capture")
     if final["original_time_qualified"]!=0 or final["independent_receipt_verified"] is not False:
         raise ValueError("unsupported qualification")
     cutoff,completed=map(_time,(final["cutoff"],final["completed_at"]))
+    if final["version"]=="ISOLATED_REST_ENGINEERING_CAPTURE_V2":
+        if not _time(final["verified_period_start"])<=cutoff<=completed<_time(final["verified_period_end"]) or final["missing_boards"]:
+            raise ValueError("subscription period or missing board evidence inconsistent")
     ledger=final["ledger_receipts"]
     if (len(ledger)!=4 or len({row["id"] for row in ledger})!=4
         or final["ledger_reserved_count"]!=4 or final["ledger_http_200_count"]!=4
@@ -66,7 +69,7 @@ def verify_capture(final_path: Path):
         if hashlib.sha256(raw).hexdigest()!=receipt["sha256"]:
             raise ValueError("receipt hash mismatch")
         row=json.loads(raw)
-        if row["version"]!=VERSION or row["approval_sha256"]!=final["approval_sha256"] or row["phase"]!=receipt["phase"]:
+        if row["version"]!=final["version"] or row["approval_sha256"]!=final["approval_sha256"] or row["phase"]!=receipt["phase"]:
             raise ValueError("receipt scope mismatch")
         readback=_time(receipt["verified_local_readback_at"])
         if not last<=readback<=completed:

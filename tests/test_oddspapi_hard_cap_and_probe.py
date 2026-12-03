@@ -79,7 +79,7 @@ def test_retries_draw_from_the_cap_before_any_socket_opens(db: psycopg.Connectio
     """Three 429s with a cap of 2: only two HTTP attempts and two ledger rows."""
     sent: list[str] = []
     monkeypatch.setattr(
-        oddspapi.requests, "get", lambda url, **kw: sent.append(url) or _Response(429)
+        oddspapi.requests, "get", lambda url, **kw: sent.append(url) or _Response(429, {"error": {"details": "Please wait 0.5 seconds before making another request"}})
     )
     monkeypatch.setattr(oddspapi.time, "sleep", lambda seconds: None)
     cap = OddspapiAttemptCap(2)
