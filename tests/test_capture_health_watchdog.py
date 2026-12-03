@@ -463,3 +463,47 @@ def test_database_connection_failure_reaches_notifier(monkeypatch, tmp_path, cap
     assert sent[0]["failed_datasets"] == ["database_evidence_unavailable"]
     assert sent[0]["total_missing_execution_slots"] is None
     assert "DO_NOT_EXPOSE_DSN" not in capsys.readouterr().out
+
+
+def test_rehearsal_does_not_consume_incident_or_recovery(monkeypatch,tmp_path,capsys):
+    import json
+    monkeypatch.setenv("TENNIS_DATABASE_URL","postgresql://unused")
+    monkeypatch.setattr(watchdog.psycopg,"connect",lambda *a,**k:_ConnectionContext())
+    report={"version":"test","status":"FAILED","failed_datasets":["live_batch_health"],
+            "total_missing_execution_slots":1,"window_start":WINDOW_START.isoformat(),
+            "window_end":WINDOW_END.isoformat()}
+    monkeypatch.setattr(watchdog,"build_report",lambda *a,**k:dict(report))
+    sent=[]
+    monkeypatch.setattr(watchdog,"_post_webhook",lambda url,payload:sent.append(payload))
+    state=tmp_path/"state.json"
+    args=["--as-of","2026-11-17T00:00:00Z","--state-path",str(state),
+          "--webhook-url","https://notifier.invalid/hook"]
+    assert watchdog.main(args+["--no-notify"])==1
+    rehearsal=json.loads(capsys.readouterr().out)
+    assert not state.exists() and not sent
+    assert rehearsal["notification"]["mode"]=="REHEARSAL"
+    assert not rehearsal["notification"]["dedup_state_advanced"]
+    assert watchdog.main(args)==1
+    live=json.loads(capsys.readouterr().out)
+    assert len(sent)==1 and live["notification"]["transport_accepted"]
+    assert not live["notification"]["destination_receipt_verified"]
+    before=state.read_bytes()
+    report.update(status="HEALTHY",failed_datasets=[])
+    assert watchdog.main(args+["--no-notify"])==0
+    assert state.read_bytes()==before and len(sent)==1
+    assert watchdog.main(args)==0
+    assert len(sent)==2 and sent[-1]["action"]==NOTIFY_RECOVERY
+
+
+def test_missing_dsn_is_not_healthy_or_zero_unknown_counts(monkeypatch,tmp_path,capsys):
+    import json
+    monkeypatch.delenv("TENNIS_DATABASE_URL",raising=False)
+    sent=[]
+    monkeypatch.setattr(watchdog,"_post_webhook",lambda url,payload:sent.append(payload))
+    assert watchdog.main(["--as-of","2026-11-17T00:00:00Z",
+        "--state-path",str(tmp_path/"state.json"),"--webhook-url","https://notifier.invalid/hook"])==1
+    report=json.loads(capsys.readouterr().out)
+    assert report["failed_datasets"]==["database_evidence_unavailable"]
+    assert sent[0]["overdue_predictions"]["overdue_count"] is None
+    assert sent[0]["overdue_predictions"]["missed_count"] is None
+    assert not report["notification"]["destination_receipt_verified"]
