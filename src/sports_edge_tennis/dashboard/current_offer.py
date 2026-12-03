@@ -68,7 +68,7 @@ def current_offer_available(conn, decision, *, now):
     slug=exact_feed(payload,snapshot,event,key,observed)
     if slug is None:
         return False
-    # Newest receipt for the event, not highest or last active historic quote.
+    # Newest receipt for this exact bookmaker, not another book on the event.
     raw=conn.execute(
         """
         SELECT payload_json, received_at, raw_odds_observation_id,
@@ -76,8 +76,9 @@ def current_offer_available(conn, decision, *, now):
         FROM raw_odds_observations
         WHERE provider_code='ODDSPAPI' AND provider_event_id=%s
           AND received_at<=%s AND observation_time<=%s AND created_at<=%s
+          AND jsonb_exists(payload_json->'bookmakerOdds', %s)
         ORDER BY received_at DESC, raw_odds_observation_id DESC LIMIT 1
-        """,(event,now,now,now)).fetchone()
+        """,(event,now,now,now,slug)).fetchone()
     if raw is None:
         return False
     newest,receipt,raw_id,new_key,new_observed=raw
