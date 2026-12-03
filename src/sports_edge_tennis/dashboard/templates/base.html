@@ -62,9 +62,22 @@
   <div class="demo-banner" role="status">Demo data — visual preview only</div>
   {% endif %}
 
-  <main class="page" id="main">
+  {% set guarded_offer_view = active_nav in ('today', 'value') and not demo_mode %}
+  {% if guarded_offer_view %}
+  <style>#main[hidden],#offer-freshness-notice[hidden]{display:none!important}</style>
+  <section id="offer-freshness-notice" class="page" role="status">
+    <h1>Checking current offer availability</h1>
+    <p>Do not act on previously displayed prices or stakes. Current offers are hidden until this view is verified.</p>
+    <p><a href="/bet-history">Bet history</a> · <a href="/model-pick-results">Original model picks</a></p>
+    <noscript><p>Enable JavaScript and reload to view current offers.</p></noscript>
+  </section>
+  {% endif %}
+  <main class="page" id="main"{% if guarded_offer_view %} hidden inert{% endif %}>
     {% block content %}{% endblock %}
   </main>
+  {% if guarded_offer_view %}
+  <script src="/static/offer-freshness.js"></script>
+  {% endif %}
 
   <footer class="site-footer">
     <span>Sports Edge Tennis — probabilistic model analysis, not guaranteed outcomes.</span>
