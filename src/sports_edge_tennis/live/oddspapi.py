@@ -471,9 +471,19 @@ def _quota_429_category(response: requests.Response) -> str:
         return "UNKNOWN_429"
     if payload.get("code") == "REQUEST_LIMIT_EXCEEDED":
         return "REQUEST_LIMIT_EXCEEDED"
-    # A rate-limit response is not proof of remaining monthly entitlement.
+    error = payload.get("error")
+    if isinstance(error, Mapping) and error.get("code") == "REQUEST_LIMIT_EXCEEDED":
+        return "REQUEST_LIMIT_EXCEEDED"
+    # Preserve the existing observed short-cooldown envelope, but do not
+    # infer retryability from arbitrary 429s or an unrecognized body.
     if payload.get("code") == "RATE_LIMIT_EXCEEDED":
         return "TEMPORARY_RATE_LIMIT"
+    if isinstance(error, Mapping):
+        details = error.get("details")
+        if isinstance(details, str):
+            import re
+            if re.fullmatch(r"Please wait [0-9]+(?:\.[0-9]+)? seconds? before making another request", details.strip()):
+                return "TEMPORARY_RATE_LIMIT"
     return "UNKNOWN_429"
 
 
