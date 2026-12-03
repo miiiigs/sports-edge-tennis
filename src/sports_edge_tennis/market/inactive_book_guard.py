@@ -82,8 +82,9 @@ def raw_suspension_snapshot_ids(lineage, raw_rows):
     """Suppress cached quotes using cutoff-visible raw suspension evidence.
 
     Exact provider event and exact hashed bookmaker lineage are mandatory.
-    A raw-only active response cannot reopen a prior cached quote. Only an
-    explicitly active normalized observation after suspension can reopen it.
+    A raw-only active response cannot reopen a prior cached quote. Receipt
+    order is not verified provider generation order. Until a trustworthy
+    generation contract is available, keep a visible withdrawal latched.
     """
     feeds = {}
     for snapshot, payload, event, key, observed, received, raw_id, odds_id in lineage:
@@ -105,12 +106,10 @@ def raw_suspension_snapshot_ids(lineage, raw_rows):
                 if feed not in invalid or stamp > invalid[feed]:
                     invalid[feed] = stamp
     blocked = set()
-    for feed, last_bad in invalid.items():
-        reopens = [stamp for stamp, _, book in feeds[feed]
-                   if stamp > last_bad and book.get("bookmakerIsActive") is True
-                   and not _unavailable_book(book)]
-        first_reopen = min(reopens, default=None)
-        for stamp, odds_id, _ in feeds[feed]:
-            if first_reopen is None or stamp < first_reopen:
-                blocked.add(odds_id)
+    for feed in invalid:
+        # All inputs were bounded by the caller's observation cutoff. Do not
+        # mistake a later HTTP receipt or database row ID for a new generation.
+        # This is containment only: no automated reopening is authorized
+        # without a separately verified generation and complete-pair contract.
+        blocked.update(odds_id for _, odds_id, _ in feeds[feed])
     return blocked
