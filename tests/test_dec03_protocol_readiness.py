@@ -7,7 +7,7 @@ START = datetime(2026,12,7,tzinfo=UTC)
 
 def rows():
     return [dict(hour=START+timedelta(hours=i), accounted=True,
-                 evidence_ref="synthetic", eligible_originals=0,
+                 evidence_ref="synthetic", eligible_originals=0, alert_required=False,
                  **{k:0 for k in ZERO_COUNTS}) for i in range(168)]
 
 def test_missing_receipts_never_authorizes():
@@ -32,3 +32,13 @@ def test_structural_week_cannot_certify_independent_evidence():
     assert "RESTART_WEEK_AFTER_MATERIAL_REPAIR" in assess_week(start=START,slots=r,claimed_routes=["test"],material_repair=True)["reasons"]
     r[1].pop("missed_eligible_originals")
     assert "MISSING_OR_NONZERO_INTEGRITY_COUNT" in assess_week(start=START,slots=r,claimed_routes=["test"])["reasons"]
+
+
+def test_missing_alert_disposition_and_unaccounted_hour_are_not_counted_as_pass():
+    r=rows()
+    r[0]["accounted"]=False
+    r[1].pop("alert_required")
+    result=assess_week(start=START,slots=r,claimed_routes=["test"])
+    assert result["hours_accounted"]==167
+    assert "UNACCOUNTED_HOUR" in result["reasons"]
+    assert "MISSING_ALERT_DISPOSITION" in result["reasons"]
