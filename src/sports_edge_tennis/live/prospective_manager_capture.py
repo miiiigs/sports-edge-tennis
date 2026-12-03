@@ -20,6 +20,7 @@ from typing import Callable
 import psycopg
 
 from sports_edge_tennis.validation.prospective_manager_shadow_capture import VERSION, run
+from sports_edge_tennis.live.prospective_target_reconciliation import reconcile_targets
 
 POLICY_FROZEN_SOURCE_SHA="177ec8146561c4e06d28e3e490dad38421388035"
 OBSERVATION_HORIZON_DAYS=4
@@ -88,6 +89,21 @@ def observe_first_issued_runs(*,dsn:str,run_ids:list[int]|tuple[int,...],
         report=run(read_only,captured_at=now,start=start,end=end,
                    source_sha=POLICY_FROZEN_SOURCE_SHA,
                    only_run_ids=seen)
+        # Separate denominator from the frozen observer's time-filtered SQL.
+        # Do not widen the research cohort or synthesize historical records.
+        try:
+            report["target_reconciliation"]=reconcile_targets(
+                read_only, run_ids=seen, captured_at=now, end=end,
+                observed_keys={
+                    (r["canonical_match_id"], r["first_prediction_run_id"])
+                    for r in report["genuine_future_shadow_records"]
+                },
+            )
+        except Exception as exc:
+            report["target_reconciliation"]={
+                "status":"UNAVAILABLE","error_type":type(exc).__name__,
+                "independent_archive_verified":False,
+            }
     # Original records themselves remain untouched; report metadata records
     # the runtime source revision without mistaking it for every underlying
     # agent model config or for verified historical feature publication clocks.
