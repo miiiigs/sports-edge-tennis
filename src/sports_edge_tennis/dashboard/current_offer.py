@@ -98,24 +98,55 @@ def current_offer_available(conn, decision, *, now):
     prices=extract_oddspapi_match_winner_prices(newest,bookmaker=slug)
     if prices is None:
         return False
-    # The exact normalized side is authoritative; provider participant order
-    # may differ from canonical order. Require both raw prices to be valid,
-    # and a matching latest normalized observation linked to this receipt.
-    side="PLAYER_1" if decision.selected_side==1 else "PLAYER_2"
-    quotes=[q for q in load_match_winner_odds(conn,match_id=decision.match_id,
-                decision_as_of=now) if q.source_system==decision.price_source_system
-                and q.bookmaker_code==decision.price_bookmaker_code and q.selection_type==side]
-    if not quotes:
+    # Verify the actual provider player mapping before comparing prices. A
+    # price appearing on either side of the raw pair is not ownership proof.
+    provider_ids = [str(newest[k]) for k in ("participant1Id", "participant2Id")]
+    if len(set(provider_ids)) != 2:
         return False
-    latest=max(quotes,key=lambda q:(q.source_observed_at,q.as_of,q.odds_snapshot_id))
-    if (latest.market_status!="OPEN" or latest.decimal_price!=decision.market_decimal_price
-            or latest.decimal_price not in prices or not is_fresh(latest.source_observed_at,now,ttl)):
+    mapping_rows = conn.execute(
+        """SELECT source_player_id, player_id FROM player_source_ids
+           WHERE source_system='ODDSPAPI' AND source_player_id=ANY(%s)""",
+        (provider_ids,),
+    ).fetchall()
+    ordered_prices = canonical_pair(prices, provider_ids, mapping_rows, (cur1, cur2))
+    if ordered_prices is None:
         return False
-    if exact_feed(newest,latest.source_snapshot_id,event,new_key,new_observed)!=slug:
+    quotes = [q for q in load_match_winner_odds(conn, match_id=decision.match_id,
+                decision_as_of=now) if q.source_system == decision.price_source_system
+                and q.bookmaker_code == decision.price_bookmaker_code]
+    latest = []
+    for side, price in zip(("PLAYER_1", "PLAYER_2"), ordered_prices):
+        candidates = [q for q in quotes if q.selection_type == side]
+        if not candidates:
+            return False
+        q = max(candidates, key=lambda q: (q.source_observed_at, q.as_of, q.odds_snapshot_id))
+        if (q.market_status != "OPEN" or q.decimal_price != price
+                or not is_fresh(q.source_observed_at, now, ttl)
+                or exact_feed(newest,q.source_snapshot_id,event,new_key,new_observed)!=slug):
+            return False
+        latest.append(q)
+    if latest[decision.selected_side - 1].decimal_price != decision.market_decimal_price:
         return False
-    link=conn.execute(
-        """SELECT 1 FROM odds_snapshots
-           WHERE odds_snapshot_id=%s AND raw_odds_observation_id=%s
+    links = conn.execute(
+        """SELECT odds_snapshot_id FROM odds_snapshots
+           WHERE odds_snapshot_id=ANY(%s) AND raw_odds_observation_id=%s
              AND ingested_at<=%s AND created_at<=%s""",
-        (latest.odds_snapshot_id,raw_id,now,now)).fetchone()
-    return link is not None
+        ([q.odds_snapshot_id for q in latest],raw_id,now,now)).fetchall()
+    return {r[0] for r in links} == {q.odds_snapshot_id for q in latest}
+
+
+def canonical_pair(prices, provider_ids, mapping_rows, canonical_ids):
+    """Return raw pair in canonical order, or no trustworthy orientation."""
+    if len(provider_ids) != 2 or len(set(provider_ids)) != 2 or len(mapping_rows) != 2:
+        return None
+    mapping = dict(mapping_rows)
+    if set(mapping) != set(provider_ids):
+        return None
+    ordered = tuple(mapping[i] for i in provider_ids)
+    if len(set(canonical_ids)) != 2:
+        return None
+    if ordered == tuple(canonical_ids):
+        return tuple(prices)
+    if ordered == tuple(reversed(canonical_ids)):
+        return tuple(reversed(prices))
+    return None
