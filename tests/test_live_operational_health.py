@@ -239,3 +239,20 @@ def test_pending_refresh_unavailable_cannot_be_healthy():
         assert health.status == "WARNING"
         assert health.target_count == 29
         assert reason in health.notes
+
+
+def test_exact_reported_run_ids_replace_window_and_missing_ids_warn():
+    conn = _Conn((2,29,NOW,"ENABLE"))
+    health = evaluate_live_operational_health(conn, cycle_started_at=CYCLE_START,
+        live_status=0, prediction_run_ids=(60,61), require_exact_attribution=True)
+    assert health.status == "HEALTHY"
+    assert conn.calls[0][1] == ([60,61],)
+    assert "prediction_run_id = ANY" in conn.calls[0][0]
+    assert "started_at >= %s" not in conn.calls[0][0]
+    assert "EXACT_REPORTED_IDS" in health.notes
+    for ids in (None,(60,61,62)):
+        health = evaluate_live_operational_health(_Conn((2,29,NOW,"ENABLE")),
+            cycle_started_at=CYCLE_START, live_status=0, prediction_run_ids=ids,
+            require_exact_attribution=True)
+        assert health.status == "WARNING"
+        assert "RUN_ATTRIBUTION_UNVERIFIED" in health.notes

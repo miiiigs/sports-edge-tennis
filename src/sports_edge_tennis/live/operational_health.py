@@ -28,9 +28,14 @@ def evaluate_live_operational_health(
     live_status: int,
     failed_slates: int = 0,
     terminal_reason: str | None = None,
+    prediction_run_ids: tuple[int, ...] | None = None,
+    require_exact_attribution: bool = False,
 ) -> LiveOperationalHealth:
-    row = conn.execute(
-        """
+    if prediction_run_ids is not None and (not isinstance(prediction_run_ids, tuple)
+            or any(type(i) is not int or i <= 0 for i in prediction_run_ids)
+            or len(set(prediction_run_ids)) != len(prediction_run_ids)):
+        raise ValueError("invalid reported run IDs")
+    query = """
         WITH cycle_runs AS (
             SELECT prediction_run_id, prediction_finalized_at
             FROM prediction_runs
@@ -48,9 +53,12 @@ def evaluate_live_operational_health(
         FROM cycle_runs cr
         LEFT JOIN prediction_run_targets prt
           ON prt.prediction_run_id = cr.prediction_run_id
-        """,
-        (cycle_started_at,),
-    ).fetchone()
+        """
+    params = (cycle_started_at,)
+    if prediction_run_ids is not None:
+        query = query.replace("AND started_at >= %s", "AND prediction_run_id = ANY(%s::bigint[])")
+        params = (list(prediction_run_ids),)
+    row = conn.execute(query, params).fetchone()
     if row is None:
         raise RuntimeError("live operational health query returned no row")
 
@@ -62,6 +70,13 @@ def evaluate_live_operational_health(
     # publication guard. Read the authoritative control in the same snapshot
     # as health evidence; do not equate normal return with commercial readiness.
     publication_control = publication_action or "NO_EVENT"
+    attribution = "EXACT_REPORTED_IDS" if prediction_run_ids is not None else "TIME_WINDOW_ONLY"
+    mismatch = prediction_run_ids is not None and completed_runs != len(prediction_run_ids)
+    if mismatch or (require_exact_attribution and prediction_run_ids is None):
+        attribution = "RECONCILIATION_REQUIRED"
+        if live_status == 0:
+            terminal_reason = "RUN_ATTRIBUTION_UNVERIFIED"
+    attribution_note = f"run_attribution={attribution} reported_run_ids={prediction_run_ids}"
 
     # A downstream failure does not erase production runs committed earlier
     # in this cycle. Query persisted evidence for both success and failure.
@@ -79,12 +94,12 @@ def evaluate_live_operational_health(
                 f"live_batch_status={live_status} "
                 f"completed_runs={completed_runs} target_count={target_count} "
                 f"failed_slates={failed_slates} terminal_reason={terminal_reason or 'LIVE_FAILURE'} "
-                f"publication_control={publication_control}"
+                f"publication_control={publication_control} {attribution_note}"
             ),
         )
 
     if publication_action == "HALT" or terminal_reason in ("HALTED_RECOVERY_ONLY", "VALIDATION_ONLY",
-                              "PENDING_REFRESH_UNAVAILABLE", "HALTED_PENDING_REFRESH_UNAVAILABLE"):
+                              "PENDING_REFRESH_UNAVAILABLE", "HALTED_PENDING_REFRESH_UNAVAILABLE", "RUN_ATTRIBUTION_UNVERIFIED"):
         return LiveOperationalHealth(
             status="WARNING",
             freshness_state="FRESH" if completed_runs else "UNKNOWN",
@@ -94,7 +109,7 @@ def evaluate_live_operational_health(
             error_count=failed_slates,
             notes=(f"terminal_reason={terminal_reason or 'NORMAL_RETURN'} "
                    f"publication_control={publication_control} completed_runs={completed_runs} "
-                   f"target_count={target_count} failed_slates={failed_slates}"),
+                   f"target_count={target_count} failed_slates={failed_slates} {attribution_note}"),
         )
 
     if completed_runs == 0:
@@ -143,7 +158,7 @@ def evaluate_live_operational_health(
         error_count=0,
         notes=(
             f"completed_runs={completed_runs} "
-            f"target_count={target_count} zero_volume=0"
+            f"target_count={target_count} zero_volume=0 {attribution_note}"
         ),
     )
 

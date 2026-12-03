@@ -146,6 +146,7 @@ def _live_operational_health_cycle(
     live_status: int,
     failed_slates: int = 0,
     terminal_reason: str | None = None,
+    prediction_run_ids: tuple[int, ...] | None = None,
 ) -> None:
     checked_at = datetime.now(timezone.utc)
     try:
@@ -156,6 +157,8 @@ def _live_operational_health_cycle(
                 live_status=live_status,
                 failed_slates=failed_slates,
                 **({"terminal_reason": terminal_reason} if terminal_reason else {}),
+                prediction_run_ids=prediction_run_ids,
+                require_exact_attribution=True,
             )
             persist_live_operational_health(
                 conn,
@@ -1122,9 +1125,9 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
             f"strategy={SHADOW_STRATEGY_CODE} error_type={type(exc).__name__}"
         )
 
-    live_summary: dict[str, int] = {}
+    live_summary: dict[str, int | tuple[int, ...]] = {}
 
-    def capture_live_summary(summary: dict[str, int]) -> None:
+    def capture_live_summary(summary: dict[str, int | tuple[int, ...]]) -> None:
         live_summary.update(summary)
 
     live_status = live_batch_main(
@@ -1217,6 +1220,7 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
             live_status=terminal_status,
             failed_slates=int(live_summary.get("failed_slates", 0)),
             terminal_reason=terminal_reason,
+            prediction_run_ids=live_summary.get("prediction_run_ids"),
         )
         _log(f"PRODUCTION_TERMINAL_HEALTH reason={terminal_reason} exit={terminal_status}")
 

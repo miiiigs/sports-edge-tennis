@@ -86,6 +86,7 @@ def test_later_api_tennis_failure_does_not_discard_successful_market_run(monkeyp
     assert "failed_slates=1" in out
     assert summaries == [
         {
+            "prediction_run_ids": (60,),
             "slates": 2,
             "failed_slates": 1,
             "fixtures": 10,
@@ -151,6 +152,7 @@ def test_intentional_halt_preserves_summary_and_stops_remaining_commercial_work(
     rc=batch.main(["--start-date","2026-09-10","--days","1","--dsn","postgresql://example","--artifacts-dir",str(tmp_path)],summary_sink=summaries.append)
     assert rc==0
     assert summaries[0]["publication_halted"]==1
+    assert summaries[0]["prediction_run_ids"]
     assert summaries[0]["targets"]==25
     out=capsys.readouterr().out
     assert "LIVE_BATCH_HALTED" in out
