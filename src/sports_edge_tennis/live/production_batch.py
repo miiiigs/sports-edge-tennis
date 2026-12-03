@@ -681,12 +681,8 @@ def _shadow_cycle(
     )
 
 
-def _pending_result_refresh_cycle(dsn: str) -> None:
-    """Resolve same-day pending Model Pick results without affecting batch health.
-
-    Additive result-ingestion only. Never raises: a provider or persistence problem
-    is reported and the prediction batch continues.
-    """
+def _pending_result_refresh_cycle(dsn: str) -> bool:
+    """Return recovery availability; do not suppress immutable settlement."""
     try:
         from sports_edge_tennis.live.credentials import (
             MissingCredentialError,
@@ -702,7 +698,7 @@ def _pending_result_refresh_cycle(dsn: str) -> None:
             api_key = None
         if not api_key:
             _log("PENDING_RESULT_REFRESH_SKIPPED reason=MISSING_API_TENNIS_KEY")
-            return
+            return False
 
         with psycopg.connect(dsn, autocommit=True) as conn:
             summary = refresh_pending_results(
@@ -712,9 +708,12 @@ def _pending_result_refresh_cycle(dsn: str) -> None:
             )
         _log(summary.log_line())
         _log(summary.detail_line())
+        refresh_ok = summary.provider_errors == 0 and summary.unsafe == 0
     except Exception as exc:  # noqa: BLE001 - fail-isolated operational lane
         _log(f"PENDING_RESULT_REFRESH_FAILED error_type={type(exc).__name__}")
+        refresh_ok = False
     _pending_result_diagnostics_cycle(dsn)
+    return refresh_ok
 
 
 # Only reasons an operator must act on are itemized in the hourly log; routine
@@ -1136,6 +1135,7 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
     publication_halted = bool(live_summary.get("publication_halted", 0))
     terminal_status = 2
     terminal_reason = "POST_LIVE_EXCEPTION"
+    pending_refresh_ok = True
     try:
         _source_attendance_cycle(dsn)
         if live_status != 0 or publication_halted:
@@ -1146,7 +1146,7 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
                 _log(f"SETTLEMENT_SKIPPED reason=VALIDATION_MODE live_batch_status={live_status}")
             else:
                 _log(f"PENDING_RESULT_REFRESH_AFTER_LIVE_FAILURE live_batch_status={live_status}")
-                _pending_result_refresh_cycle(dsn)
+                pending_refresh_ok = _pending_result_refresh_cycle(dsn)
                 _log(f"SETTLEMENT_DB_ONLY_AFTER_LIVE_FAILURE live_batch_status={live_status}")
                 settlement_ok = _settlement_cycle(dsn, settled_at=datetime.now(timezone.utc))
                 _manager_daily_evidence_cycle(dsn)
@@ -1163,6 +1163,8 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
                     return 2
             terminal_status = live_status
             terminal_reason = "HALTED_RECOVERY_ONLY" if publication_halted and live_status == 0 else "LIVE_FAILURE"
+            if terminal_status == 0 and pending_refresh_ok is not True:
+                terminal_reason = "HALTED_PENDING_REFRESH_UNAVAILABLE"
             return terminal_status
 
         if validation_mode_enabled():
@@ -1178,7 +1180,7 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
 
         # Same-day pending Model Pick result refresh. Runs before settlement so newly
         # persisted terminal results are visible to this cycle's settlement pass.
-        _pending_result_refresh_cycle(dsn)
+        pending_refresh_ok = _pending_result_refresh_cycle(dsn)
 
         settled_at = datetime.now(timezone.utc)
         _pncl_concordance_cycle(dsn, captured_at=settled_at)
@@ -1203,7 +1205,8 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
         )
         _a1_evidence_cycle(dsn)
         terminal_status = 0
-        terminal_reason = "NORMAL_RETURN"
+        terminal_reason = ("NORMAL_RETURN" if pending_refresh_ok is True
+                           else "PENDING_REFRESH_UNAVAILABLE")
         return 0
 
     finally:

@@ -229,3 +229,13 @@ def test_explicit_enable_with_completed_nonempty_cycle_is_healthy():
         live_status=0, terminal_reason="NORMAL_RETURN",
     )
     assert health.status == "HEALTHY"
+
+
+def test_pending_refresh_unavailable_cannot_be_healthy():
+    for reason in ("PENDING_REFRESH_UNAVAILABLE", "HALTED_PENDING_REFRESH_UNAVAILABLE"):
+        health = evaluate_live_operational_health(
+            _Conn((2,29,NOW,"ENABLE")), cycle_started_at=CYCLE_START,
+            live_status=0, terminal_reason=reason)
+        assert health.status == "WARNING"
+        assert health.target_count == 29
+        assert reason in health.notes

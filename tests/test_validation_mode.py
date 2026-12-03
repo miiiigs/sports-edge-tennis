@@ -281,3 +281,16 @@ def test_failed_live_batch_immutable_settlement_conflict_does_not_rewrite(monkey
     )
     assert production_batch.main([]) == 2
     assert "SETTLEMENT_CONFLICT" in capsys.readouterr().out
+
+
+def test_pending_refresh_failure_preserves_settlement_and_warns(monkeypatch):
+    _wire_validation_main(monkeypatch)
+    monkeypatch.setattr(production_batch, "validation_mode_enabled", lambda: False)
+    monkeypatch.setattr(production_batch, "_pending_result_refresh_cycle", lambda dsn: False)
+    called = []
+    monkeypatch.setattr(production_batch, "_settlement_cycle", lambda *a, **k: called.append("settlement") or True)
+    monkeypatch.setattr(production_batch, "_shadow_cycle", lambda *a, **k: None)
+    monkeypatch.setattr(production_batch, "_a1_evidence_cycle", lambda *a, **k: None)
+    monkeypatch.setattr(production_batch, "_live_operational_health_cycle", lambda *a, **k: called.append(k["terminal_reason"]))
+    assert production_batch.main([]) == 0
+    assert called == ["settlement", "PENDING_REFRESH_UNAVAILABLE"]
