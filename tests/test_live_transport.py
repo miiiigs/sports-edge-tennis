@@ -286,3 +286,19 @@ def test_pinnapi_category_failure_never_replaces_transport_error(fake_get):
     assert exc_info.value.kind == "HTTP_403"
     assert exc_info.value.category == "UNCLASSIFIED"
     assert "SECRETKEY" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize("payload,expected", [
+    ({"success":0,"result":"DO_NOT_LEAK"}, "envelope=OBJECT success=INTEGER_0 result=STRING"),
+    ({"success":"1","result":[]}, "envelope=OBJECT success=STRING_ONE result=LIST"),
+    ({"message":"DO_NOT_LEAK"}, "envelope=OBJECT success=MISSING result=NULL"),
+    (["DO_NOT_LEAK"], "envelope=LIST success=NOT_APPLICABLE result=NOT_APPLICABLE"),
+    ({"success":"DO_NOT_LEAK","result":{"secret":"DO_NOT_LEAK"}}, "envelope=OBJECT success=STRING result=OBJECT"),
+])
+def test_fixture_failure_shape_is_bounded_and_does_not_relax_validation(fake_get, payload, expected):
+    fake_get.response = FakeResponse(json_data=payload)
+    with pytest.raises(TransportError) as exc_info:
+        fetch_api_tennis_fixtures("KEY123", SLATE)
+    assert exc_info.value.kind == "PROVIDER_ERROR"
+    assert expected in str(exc_info.value)
+    assert "DO_NOT_LEAK" not in str(exc_info.value)
