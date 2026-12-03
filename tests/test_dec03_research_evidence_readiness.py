@@ -1,0 +1,54 @@
+from dataclasses import replace
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+import importlib.util
+
+from sports_edge_tennis.validation.agent2_reviewed_manifest_batch import FrozenTarget, ReviewedInput, run_frozen
+from test_agent2_opponent_context_shadow import NOW, history, request
+
+
+def test_archived_a1_exact_timing_partition():
+    root=Path(__file__).resolve().parents[1]
+    path=root/"ops/validation/a1_archived_timing_audit_20261203.py"
+    spec=importlib.util.spec_from_file_location("a1_timing",path)
+    mod=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    result=mod.audit(root/"docs/research/evidence/a1_identity_paired_fixtures_20261129.csv")
+    assert result["source_git_blob_sha1"]=="05c0ea07095fca994df319c9264b8574236e304d"
+    assert result["all"]["n"]==3223 and result["all"]["net"]==93
+    cohorts=result["cohorts"]
+    assert cohorts["BOTH_BEFORE_STORED_START"]["n"]==3140
+    assert cohorts["BOTH_BEFORE_STORED_START"]["net"]==99
+    assert cohorts["CREATED_AT_OR_AFTER_STORED_START"]["n"]==62
+    assert cohorts["BOTH_AT_OR_AFTER_STORED_START"]["n"]==21
+    assert not result["strict_identity_verified"] and not result["production_promotion"]
+
+
+def inputs():
+    target=FrozenTarget(999,88,10,1,2,NOW,NOW+timedelta(seconds=1),
+        NOW+timedelta(hours=1),"ATP_MAIN","HARD",1,.6,Decimal(".500000"),"synthetic-day")
+    evidence=ReviewedInput(88,10,request(),tuple(range(1,6)),tuple(range(11,16)),
+        history(1,1,.45),history(2,11),"synthetic-feature","synthetic-identity","synthetic-start",
+        "synthetic-rights","synthetic-review")
+    return target,evidence
+
+
+def test_a2_original_control_reproduction_gate_and_fixed_denominator():
+    target,evidence=inputs()
+    result=run_frozen([target],{88:evidence})
+    assert result["eligible"]==result["paired_settled"]==1
+    assert result["missing_evidence_count"]==0
+    assert not result["production_promotion"] and not result["independent_validation_verified"]
+    result=run_frozen([replace(target,original_a2_p1=Decimal(".51"))],{88:evidence})
+    assert result["paired_settled"]==0 and result["exclusions"]=={"ORIGINAL_CONTROL_PROBABILITY_MISMATCH":1}
+
+
+def test_a2_missing_and_late_evidence_do_not_become_eligible():
+    target,evidence=inputs()
+    result=run_frozen([target],{})
+    assert result["exclusions"]=={"MISSING_REVIEWED_INPUT":1}
+    result=run_frozen([replace(target,original_created_at=target.match_start)],{88:evidence})
+    assert result["exclusions"]=={"ORIGINAL_TARGET_TIMING_UNVERIFIED":1}
+    result=run_frozen([target],{88:replace(evidence,identity_review_reference="")})
+    assert result["exclusions"]=={"MISSING_REVIEW_REFERENCE":1}
