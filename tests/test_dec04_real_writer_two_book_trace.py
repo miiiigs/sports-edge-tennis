@@ -1,0 +1,92 @@
+"""Synthetic PostgreSQL integration of real merge, identity, writer and readers.
+
+The pending-transaction assertion deliberately documents a remaining gap,
+not acceptance of customer protection while an observation is uncommitted.
+No supplier, production database or graphical browser is used.
+"""
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+import psycopg
+import pytest
+
+from sports_edge_tennis.live.oddspapi import merge_oddspapi_odds_books
+from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
+from sports_edge_tennis.market import ensure_market_policy_version_v1, evaluate_and_persist_market_slate
+from sports_edge_tennis.market.persistence import load_match_winner_odds
+from sports_edge_tennis.dashboard.read_model import get_issued_market_decisions
+from sports_edge_tennis.dashboard.current_offer import current_offer_available
+from test_api_tennis_oddspapi_pairing import _canonical_match
+from test_dec02_runner_dashboard_trace import _seed_trace_run, _seed_trace_manager
+from test_dashboard_issued_picks_postgres import _seed_configs, SHARP
+from test_oddspapi_tennis_provider import _event
+
+@pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
+def test_real_writer_withdrawal_and_pending_visibility_gap(db,withdrawn):
+    start=datetime.now(UTC)+timedelta(hours=3)
+    mid,_,_=_canonical_match(db,start=start)
+    configs=_seed_configs(db)
+    policy=ensure_market_policy_version_v1(db)
+    payload=_event()
+    payload.update(participant1Name="Novak Djokovic",participant2Name="Daniil Medvedev",
+                   startTime=start.isoformat(),statusId=0)
+    for slug,prices in (("bet365",("1.69","2.02")),("pinnacle+30",("1.91","1.91"))):
+        b=payload["bookmakerOdds"][slug]
+        b["bookmakerIsActive"]=True
+        for side,price in zip(("121","122"),prices):
+            b["markets"]["121"]["outcomes"][side]["players"]["0"]["price"]=price
+        db.execute("""INSERT INTO provider_bookmaker_mappings
+            (provider_code,provider_bookmaker_key,mapping_version,bookmaker_code,normalization_class,effective_from)
+            VALUES ('ODDSPAPI',%s,1,%s,%s,%s)""",
+            (slug,"BET365" if slug=="bet365" else "PINNACLE",
+             "OFFERED" if slug=="bet365" else "SHARP",start-timedelta(days=1)))
+    discovery=deepcopy(payload)
+    discovery.pop("bookmakerOdds")
+    def ingest(conn,book_rows,response,received=None):
+        return ingest_oddspapi_tennis_odds(conn,
+            payload_rows=merge_oddspapi_odds_books([discovery],book_rows),
+            received_at=received or datetime.now(UTC),candidate_match_ids=(mid,),response_id=response)
+    first_receipt=datetime.now(UTC)
+    first=ingest(db,[payload],"initial",first_receipt)
+    assert first.exact_events==1 and first.normalized_quotes==4
+    cutoff=datetime.now(UTC)
+    quotes=load_match_winner_odds(db,match_id=mid,decision_as_of=cutoff)
+    assert len(quotes)==4 and all(q.market_status=="OPEN" for q in quotes)
+    run=_seed_trace_run(db,cutoff,[(mid,2,"0.72",2,"0.70")],configs)
+    _seed_trace_manager(db,run,mid,cutoff,status="CONSENSUS",side=2,prob="0.71")
+    evaluate_and_persist_market_slate(db,prediction_run_id=run,
+        market_policy_version_id=policy.market_policy_version_id,decision_as_of=cutoff,
+        market_execution_now=datetime.now(UTC),sharp_reference=SHARP)
+    issued=db.execute("SELECT decision_id,published_at FROM decisions WHERE prediction_run_id=%s",(run,)).fetchone()
+    assert issued[1] is not None
+    # Use exact issued row and its current read model, not an injected UI flag.
+    day=cutoff.date()
+    decision=get_issued_market_decisions(db,day,current_at=datetime.now(UTC))[mid]
+    assert current_offer_available(db,decision,now=datetime.now(UTC))
+    negative=deepcopy(payload)
+    book=negative["bookmakerOdds"][withdrawn]
+    book["suspended"]=True
+    book["bookmakerIsActive"]=False
+    book["markets"]={}
+    negative["bookmakerOdds"]={withdrawn:book}
+    with psycopg.connect(db.info.dsn,autocommit=True) as writer:
+        with writer.transaction():
+            result=ingest(writer,[negative],"negative")
+            assert result.normalized_quotes==0
+            # MVCC cannot see uncommitted raw rows. This is a known failure
+            # of the current acceptance requirement, not a passing safety test.
+            assert current_offer_available(db,decision,now=datetime.now(UTC)), "pending gap changed: reassess acceptance"
+        assert not current_offer_available(db,decision,now=datetime.now(UTC))
+    state=load_match_winner_odds(db,match_id=mid,decision_as_of=datetime.now(UTC))
+    target="BET365" if withdrawn=="bet365" else "PINNACLE"
+    assert all(q.market_status=="SUSPENDED" for q in state if q.bookmaker_code==target)
+    assert all(q.market_status=="OPEN" for q in state if q.bookmaker_code!=target)
+    # Replaying an exact duplicate must not create another quote.
+    duplicate=ingest(db,[payload],"initial",first_receipt)
+    assert duplicate.normalized_quotes==4
+    assert db.execute("SELECT count(*) FROM odds_snapshots WHERE match_id=%s",(mid,)).fetchone()[0]==4
+    delayed=deepcopy(payload)
+    delayed["bookmakerOdds"]={withdrawn:delayed["bookmakerOdds"][withdrawn]}
+    assert ingest(db,[delayed],"delayed-open").normalized_quotes==2
+    assert not current_offer_available(db,decision,now=datetime.now(UTC))
+    assert db.execute("SELECT published_at FROM decisions WHERE decision_id=%s",(issued[0],)).fetchone()[0]==issued[1]
