@@ -1,6 +1,6 @@
 """Exact PR417 component challenge; synthetic adaptation of Dec3 reviewer tape.
 
-Known defects are strict xfails, not passing acceptance cases. This test reaches
+Regression assertions for the isolated correction candidate. This test reaches
 the real merge, adapter and acquisition writer boundary; the DB reconciliation
 and persistence sink are mocked in the last test. Existing PR415 PostgreSQL
 reader test separately seeds raw rows directly. No claim of end-to-end safety.
@@ -60,8 +60,6 @@ def test_positive_and_key_reordering_keep_owner(book):
 
 @pytest.mark.parametrize("book", BOOKS)
 @pytest.mark.parametrize("case", ["reversed_roster", "replacement", "duplicate_open_last"])
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-    reason="PR417 pre-merge binding or unordered duplicate conflict not yet blocked")
 def test_conflicting_board_must_not_emit_open_pair(book, case):
     fixture, board = fixture_and_board(book)
     boards = [board]
@@ -81,12 +79,16 @@ def test_conflicting_board_must_not_emit_open_pair(book, case):
 
 
 @pytest.mark.parametrize("book", BOOKS)
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-    reason="PR417 writer drops observations with zero normalized markets")
 def test_missing_leg_suspension_must_reach_raw_storage_boundary(monkeypatch,book):
     fixture, board=fixture_and_board(book)
     captured,_=_install_fakes(monkeypatch,
         resolutions=OddspapiEventResolution("EXISTING",130870,None,1))
+    from sports_edge_tennis.live import oddspapi_odds
+    from sports_edge_tennis.odds.contracts import LiveOddsReconciliation
+    def sink(conn, observation):
+        captured.append(observation)
+        return LiveOddsReconciliation(normalized_inserted=2 if observation.markets else 0)
+    monkeypatch.setattr(oddspapi_odds,"ingest_provider_observation",sink)
     def ingest(b, suffix):
         return ingest_oddspapi_tennis_odds(_TxConn(),
             payload_rows=merge_oddspapi_odds_books([fixture],[b]),
@@ -100,3 +102,26 @@ def test_missing_leg_suspension_must_reach_raw_storage_boundary(monkeypatch,book
     result=ingest(board,"negative")
     assert result.normalized_quotes==0
     assert len(captured)==1 and not captured[0].markets
+    assert captured[0].payload["bookmakerOdds"][book]["_brazzy365_market_hold"]
+
+
+@pytest.mark.parametrize("book",BOOKS)
+def test_duplicate_conflict_is_held_in_both_orders(book):
+    fixture,board=fixture_and_board(book)
+    suspended=deepcopy(board)
+    suspended["bookmakerOdds"][book]["suspended"]=True
+    for boards in ([board,suspended],[suspended,board]):
+        rows=merge_oddspapi_odds_books([fixture],boards)
+        assert rows[0]["bookmakerOdds"][book]["_brazzy365_market_hold"]=="UNORDERED_BOOK_CONFLICT"
+        assert not open_pairs(fixture,boards,book)
+
+
+def test_equivalent_utc_offset_does_not_change_binding():
+    fixture,board=fixture_and_board("bet365")
+    board["startTime"]="2026-09-24T10:40:00+01:00"
+    assert len(open_pairs(fixture,[board],"bet365"))==2
+
+
+def test_local_hold_is_recognized_as_negative_state():
+    from sports_edge_tennis.market.inactive_book_guard import _unavailable_book
+    assert _unavailable_book({"_brazzy365_market_hold":"IDENTITY_CONFLICT"})
