@@ -88,15 +88,28 @@ def test_current_offer_guard_checks_same_feed_receipt_price_and_suspension(monke
             if "FROM raw_odds_observations" in sql:
                 return SimpleNamespace(fetchone=lambda:(self.payload,received,99,
                     newer.provider_observation_key,newer.observation_time))
-            return SimpleNamespace(fetchone=lambda:(1,))
+            if "FROM player_source_ids" in sql:
+                return SimpleNamespace(fetchall=lambda:[("101",1),("202",2)])
+            if "FROM odds_snapshots" in sql:
+                return SimpleNamespace(fetchall=lambda:[(55,),(56,)])
+            raise AssertionError("unexpected query")
 
     monkeypatch.setattr(guard,"load_publication_control_state",lambda conn:SimpleNamespace(enabled=True))
     quote=SimpleNamespace(source_system="OFFERED",bookmaker_code="BET365",selection_type="PLAYER_2",
         source_observed_at=received,as_of=received,odds_snapshot_id=55,
         market_status="OPEN",decimal_price=D("1.90"),source_snapshot_id=current_snap)
-    monkeypatch.setattr(guard,"load_match_winner_odds",lambda *a,**k:[quote])
+    opponent=SimpleNamespace(**{**vars(quote),"selection_type":"PLAYER_1",
+                              "decimal_price":D("1.83"),"odds_snapshot_id":56})
+    quotes=[quote,opponent]
+    monkeypatch.setattr(guard,"load_match_winner_odds",lambda *a,**k:quotes)
     d=replace(bet(),published_at=observed)
     assert guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    quotes.pop()
+    assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    quotes.append(opponent)
+    opponent.decimal_price=D("1.90")
+    assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    opponent.decimal_price=D("1.83")
     # Old issued 1.90 must not be presented at 1.90 after a new lower price.
     quote.decimal_price=D("1.85")
     assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
