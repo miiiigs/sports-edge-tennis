@@ -207,6 +207,19 @@ def test_normal_runner_to_customer_trace_with_raw_only_suspension(db, monkeypatc
                 assert secondary is None
             else:
                 assert secondary and secondary.decimal_price==D('1.47')
+        if index == 0:
+            # Reference changes alone must withdraw a still-current offered
+            # pair. Test the real persisted read model, not a UI boolean mock.
+            later = when + timedelta(seconds=10)
+            db.execute("""INSERT INTO odds_snapshots
+              (match_id,source_system,bookmaker_code,market_type,selection_type,decimal_price,
+               market_status,source_snapshot_id,source_record_hash,source_observed_at,as_of,ingested_at,odds_origin)
+              VALUES (%s,'SHARP','PINNACLE','MATCH_WINNER','PLAYER_1',2.00,'OPEN',
+                'sharp-interim','sharp-interim-1',%s,%s,%s,'HISTORICAL')""",(mid,later,later,later))
+            withheld = build_today_picks(state.matches,get_issued_market_decisions(db,t0.date(),current_at=later)).picks[0]
+            hidden = _pick_payload(withheld)
+            assert not hidden["is_actionable_bet"] and hidden["offered_price"] is None
+            assert hidden["stake"] is None and D(hidden["issued_price"])==D("2.10")
     history=get_issued_bet_decisions(db,t0.date())
     assert history[mid].market_decimal_price==D("2.10")
     assert history[mid].published_at==times[0]

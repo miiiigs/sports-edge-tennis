@@ -6,7 +6,7 @@ This module does not issue decisions or request fresh provider data.
 """
 from __future__ import annotations
 
-from decimal import Decimal
+from sports_edge_tennis.publication import PublicationError, validate_reference_at_publication
 
 from sports_edge_tennis.market.inactive_book_guard import exact_feed
 from sports_edge_tennis.market.persistence import load_match_winner_odds
@@ -111,8 +111,8 @@ def current_offer_available(conn, decision, *, now):
     ordered_prices = canonical_pair(prices, provider_ids, mapping_rows, (cur1, cur2))
     if ordered_prices is None:
         return False
-    quotes = [q for q in load_match_winner_odds(conn, match_id=decision.match_id,
-                decision_as_of=now) if q.source_system == decision.price_source_system
+    all_quotes = load_match_winner_odds(conn, match_id=decision.match_id, decision_as_of=now)
+    quotes = [q for q in all_quotes if q.source_system == decision.price_source_system
                 and q.bookmaker_code == decision.price_bookmaker_code]
     latest = []
     for side, price in zip(("PLAYER_1", "PLAYER_2"), ordered_prices):
@@ -132,7 +132,27 @@ def current_offer_available(conn, decision, *, now):
            WHERE odds_snapshot_id=ANY(%s) AND raw_odds_observation_id=%s
              AND ingested_at<=%s AND created_at<=%s""",
         ([q.odds_snapshot_id for q in latest],raw_id,now,now)).fetchall()
-    return {r[0] for r in links} == {q.odds_snapshot_id for q in latest}
+    if {r[0] for r in links} != {q.odds_snapshot_id for q in latest}:
+        return False
+    # Revalidate the reference used in the original commercial assessment.
+    # A changed reference requires reassessment, not a rewritten issued pick.
+    reference_rows = conn.execute(
+        """SELECT l.snapshot_role::text, o.odds_snapshot_id, o.source_system,
+                  o.bookmaker_code, o.selection_type::text, o.source_snapshot_id
+           FROM decision_odds_snapshots l JOIN odds_snapshots o
+             ON o.odds_snapshot_id=l.odds_snapshot_id
+           WHERE l.decision_id=%s AND o.match_id=%s
+             AND l.snapshot_role IN ('REFERENCE_PLAYER_1','REFERENCE_PLAYER_2')
+             AND o.created_at<=%s AND o.ingested_at<=%s""",
+        (decision.decision_id,decision.match_id,now,now),
+    ).fetchall()
+    try:
+        validate_reference_at_publication(reference_rows, all_quotes)
+    except PublicationError:
+        return False
+    reference_ids = {r[1] for r in reference_rows}
+    return all(is_fresh(q.source_observed_at, now, ttl)
+               for q in all_quotes if q.odds_snapshot_id in reference_ids)
 
 
 def canonical_pair(prices, provider_ids, mapping_rows, canonical_ids):
