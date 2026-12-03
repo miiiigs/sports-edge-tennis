@@ -11,6 +11,10 @@ class PublicationError(RuntimeError):
     """Raised when a decision cannot cross the client publication boundary safely."""
 
 
+class PublicationHalted(PublicationError):
+    """An intentional publication-control rejection, never an authorization."""
+
+
 def publish_new_bet_decision(
     conn: psycopg.Connection,
     *,
@@ -76,7 +80,7 @@ def publish_new_bet_decision(
 
     control = load_publication_control_state(conn)
     if not control.enabled:
-        raise PublicationError(
+        raise PublicationHalted(
             "publication halted by control state "
             f"source={control.source or 'UNKNOWN'} "
             f"since={control.created_at.isoformat() if control.created_at else '-'}"
@@ -151,4 +155,4 @@ def publish_new_bet_decision(
     raise PublicationError("BET decision could not be published")
 
 
-__all__ = ["PublicationError", "publish_new_bet_decision"]
+__all__ = ["PublicationError", "PublicationHalted", "publish_new_bet_decision"]
