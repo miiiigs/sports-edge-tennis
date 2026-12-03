@@ -229,3 +229,27 @@ def test_ambiguous_cross_source_anchor_is_not_chosen_by_limit_one():
     assert compat._stored_canonical_prior_surface(
         Conn(), tournament_key='ambiguous', season_year=2026
     ) is None
+
+
+def test_explicit_indoor_hard_aliases_in_draw_and_fixture_parser(db):
+    from sports_edge_tennis.data.sources.api_tennis_live import _surface
+    from sports_edge_tennis.live.api_tennis_fixture_compat import _normalize_surface
+    for label in ("Hard", "Indoor Hard", "Hard (Indoor)"):
+        calls=[]
+        def fetch_draw(*args):
+            calls.append(args)
+            return datetime(2026,9,17,10,tzinfo=UTC), {"tournament":{"tournament_surface":label}}
+        fixtures=[dict(_fixture("surface-alias-test"),event_key=f"synthetic-{i}") for i in range(4)]
+        rows=enrich_api_tennis_fixture_surfaces(db,fixtures,api_key="synthetic",fetch_draw=fetch_draw)
+        assert [row["surface"] for row in rows]==["Hard"]*4
+        assert len(calls)==1
+        assert _surface(label)=="HARD"
+        assert _normalize_surface(label)=="Hard"
+        direct=[dict(row,event_surface=label) for row in fixtures]
+        def forbidden(*args):
+            raise AssertionError("explicit supported surface must not need a draw request")
+        result=enrich_api_tennis_fixture_surfaces(db,direct,api_key="synthetic",fetch_draw=forbidden)
+        assert [row["event_surface"] for row in result]==[label]*4
+    assert _normalize_surface("Indoor") is None
+    assert _normalize_surface("Hard or Clay") is None
+    assert _normalize_surface("Synthetic") is None

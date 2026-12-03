@@ -37,6 +37,8 @@ _BLANK_FINAL_RESULTS = {"", "-"}
 _NON_LIVE_VALUES = {"0", "false", "no"}
 _SUPPORTED_SURFACES = {
     "hard": "Hard",
+    "indoor hard": "Hard",
+    "hard (indoor)": "Hard",
     "clay": "Clay",
     "grass": "Grass",
     "carpet": "Carpet",
