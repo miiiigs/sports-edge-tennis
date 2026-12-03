@@ -22,7 +22,7 @@ from test_dashboard_issued_picks_postgres import _seed_configs, SHARP
 from test_oddspapi_tennis_provider import _event
 
 @pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
-def test_real_writer_withdrawal_and_pending_visibility_gap(db,withdrawn):
+def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withdrawn):
     start=datetime.now(UTC)+timedelta(hours=3)
     mid,_,_=_canonical_match(db,start=start)
     configs=_seed_configs(db)
@@ -60,7 +60,7 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,withdrawn):
     issued=db.execute("SELECT decision_id,published_at FROM decisions WHERE prediction_run_id=%s",(run,)).fetchone()
     assert issued[1] is not None
     # Use exact issued row and its current read model, not an injected UI flag.
-    day=cutoff.date()
+    day=start.date()
     decision=get_issued_market_decisions(db,day,current_at=datetime.now(UTC))[mid]
     assert current_offer_available(db,decision,now=datetime.now(UTC))
     negative=deepcopy(payload)
@@ -69,7 +69,7 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,withdrawn):
     book["bookmakerIsActive"]=False
     book["markets"]={}
     negative["bookmakerOdds"]={withdrawn:book}
-    with psycopg.connect(db.info.dsn,autocommit=True) as writer:
+    with psycopg.connect(postgres_dsn,autocommit=True) as writer:
         with writer.transaction():
             result=ingest(writer,[negative],"negative")
             assert result.normalized_quotes==0
