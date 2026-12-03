@@ -41,7 +41,10 @@ def evaluate_live_operational_health(
         SELECT
             count(DISTINCT cr.prediction_run_id)::INTEGER,
             count(prt.match_id)::INTEGER,
-            max(cr.prediction_finalized_at)
+            max(cr.prediction_finalized_at),
+            (SELECT action::text FROM publication_control_events
+             ORDER BY created_at DESC, publication_control_event_id DESC
+             LIMIT 1)
         FROM cycle_runs cr
         LEFT JOIN prediction_run_targets prt
           ON prt.prediction_run_id = cr.prediction_run_id
@@ -54,6 +57,11 @@ def evaluate_live_operational_health(
     completed_runs = int(row[0])
     target_count = int(row[1])
     latest_finalized_at = row[2]
+    publication_action = row[3]
+    # A successful forecast cycle can encounter no BET and never reach the
+    # publication guard. Read the authoritative control in the same snapshot
+    # as health evidence; do not equate normal return with commercial readiness.
+    publication_control = publication_action or "NO_EVENT"
 
     # A downstream failure does not erase production runs committed earlier
     # in this cycle. Query persisted evidence for both success and failure.
@@ -70,11 +78,12 @@ def evaluate_live_operational_health(
             notes=(
                 f"live_batch_status={live_status} "
                 f"completed_runs={completed_runs} target_count={target_count} "
-                f"failed_slates={failed_slates} terminal_reason={terminal_reason or 'LIVE_FAILURE'}"
+                f"failed_slates={failed_slates} terminal_reason={terminal_reason or 'LIVE_FAILURE'} "
+                f"publication_control={publication_control}"
             ),
         )
 
-    if terminal_reason in ("HALTED_RECOVERY_ONLY", "VALIDATION_ONLY"):
+    if publication_action == "HALT" or terminal_reason in ("HALTED_RECOVERY_ONLY", "VALIDATION_ONLY"):
         return LiveOperationalHealth(
             status="WARNING",
             freshness_state="FRESH" if completed_runs else "UNKNOWN",
@@ -82,7 +91,8 @@ def evaluate_live_operational_health(
             target_count=target_count,
             latest_finalized_at=latest_finalized_at,
             error_count=failed_slates,
-            notes=(f"terminal_reason={terminal_reason} completed_runs={completed_runs} "
+            notes=(f"terminal_reason={terminal_reason or 'NORMAL_RETURN'} "
+                   f"publication_control={publication_control} completed_runs={completed_runs} "
                    f"target_count={target_count} failed_slates={failed_slates}"),
         )
 

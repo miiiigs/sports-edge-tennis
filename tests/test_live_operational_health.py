@@ -22,7 +22,7 @@ class _Cursor:
 
 class _Conn:
     def __init__(self, row=None):
-        self.row = row
+        self.row = (*row, None) if row is not None and len(row) == 3 else row
         self.calls = []
 
     def execute(self, sql, params=()):
@@ -194,3 +194,38 @@ def test_validation_only_not_healthy():
         _Conn((1,25,NOW)), cycle_started_at=CYCLE_START,
         live_status=0, terminal_reason="VALIDATION_ONLY")
     assert health.status == "WARNING"
+
+
+def test_no_bet_cycle_with_active_global_halt_is_not_healthy():
+    conn = _Conn((2, 29, NOW, "HALT"))
+    health = evaluate_live_operational_health(
+        conn, cycle_started_at=CYCLE_START, live_status=0,
+        terminal_reason="NORMAL_RETURN",
+    )
+    assert health.status == "WARNING"
+    assert health.completed_runs == 2 and health.target_count == 29
+    assert "publication_control=HALT" in health.notes
+    assert "terminal_reason=NORMAL_RETURN" in health.notes
+    sql, params = conn.calls[0]
+    assert "FROM publication_control_events" in sql
+    assert "ORDER BY created_at DESC, publication_control_event_id DESC" in sql
+    assert params == (CYCLE_START,)
+
+
+def test_halt_does_not_mask_real_cycle_failure():
+    health = evaluate_live_operational_health(
+        _Conn((2, 29, NOW, "HALT")), cycle_started_at=CYCLE_START,
+        live_status=2, failed_slates=1, terminal_reason="SETTLEMENT_FAILED",
+    )
+    assert health.status == "ERROR"
+    assert health.completed_runs == 2 and health.target_count == 29
+    assert health.error_count == 1
+    assert "publication_control=HALT" in health.notes
+
+
+def test_explicit_enable_with_completed_nonempty_cycle_is_healthy():
+    health = evaluate_live_operational_health(
+        _Conn((2, 29, NOW, "ENABLE")), cycle_started_at=CYCLE_START,
+        live_status=0, terminal_reason="NORMAL_RETURN",
+    )
+    assert health.status == "HEALTHY"
