@@ -444,7 +444,7 @@ def _resolve_cold_oddspapi_identities(
 def main(
     argv: list[str] | None = None,
     *,
-    summary_sink: Callable[[dict[str, int]], None] | None = None,
+    summary_sink: Callable[[dict[str, int | tuple[int, ...]]], None] | None = None,
     provider_decision: provider_circuit.CircuitDecision | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description="Sports Edge Tennis scheduled live horizon")
@@ -609,7 +609,7 @@ def _apply_primary_circuit_policy(
 
 def _run_batch(
     args,
-    summary_sink: Callable[[dict[str, int]], None] | None,
+    summary_sink: Callable[[dict[str, int | tuple[int, ...]]], None] | None,
     *,
     provider_decision: provider_circuit.CircuitDecision | None = None,
 ) -> int:
@@ -857,7 +857,7 @@ def _run_batch(
 
             if totals["slates"] == 0 and totals["failed_slates"]:
                 if summary_sink is not None:
-                    summary_sink(dict(totals))
+                    summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
                 _log("LIVE_BATCH_FAILED_NO_SUCCESSFUL_SLATES")
                 return 2
 
@@ -1316,21 +1316,21 @@ def _run_batch(
     except LiveMvpError as exc:
         _log(f"{exc.result_code}: {exc}")
         if summary_sink is not None:
-            summary_sink(dict(totals))
+            summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
         return 2
     except MissingCredentialError as exc:
         _log(f"BLOCKED_MISSING_CREDENTIAL: {exc}")
         if summary_sink is not None:
-            summary_sink(dict(totals))
+            summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
         return 2
     except Exception as exc:  # noqa: BLE001 - fail closed and surface one concise error
         _log(f"IMPLEMENTATION_FAILED: {type(exc).__name__}: {exc}")
         if summary_sink is not None:
-            summary_sink(dict(totals))
+            summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
         return 2
 
     if summary_sink is not None:
-        summary_sink(dict(totals))
+        summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
     # One privacy-safe liveness line even if disabled or no new runs were
     # produced. The log is NOT evidence that future records were archived.
     _log(capture_heartbeat(
