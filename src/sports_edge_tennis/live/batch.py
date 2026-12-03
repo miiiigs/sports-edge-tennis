@@ -88,6 +88,7 @@ from sports_edge_tennis.live.transport import (
     fetch_api_tennis_odds,
     fetch_pinnapi_board,
 )
+from sports_edge_tennis.publication import PublicationHalted
 from sports_edge_tennis.market import (
     SharpReferenceSpec,
     ensure_market_policy_version_v2,
@@ -1306,6 +1307,12 @@ def _run_batch(
                     f"clv_created={close_outcome.clv_created_count} "
                     f"clv_unavailable={close_outcome.clv_unavailable_count}"
                 )
+    except PublicationHalted:
+        # The market transaction has rolled back. Forecasts and earlier
+        # committed observations remain evidence. Do not resume the remaining
+        # commercial stages or turn an intentional hold into a runner crash.
+        totals["publication_halted"] = 1
+        _log("LIVE_BATCH_PUBLICATION_HALTED remaining_commercial_stages=SKIPPED")
     except LiveMvpError as exc:
         _log(f"{exc.result_code}: {exc}")
         return 2
@@ -1328,7 +1335,7 @@ def _run_batch(
         failed=shadow_capture_failed,
     ))
     _log(
-        "LIVE_BATCH_SUCCESS "
+        ("LIVE_BATCH_HALTED " if totals.get("publication_halted") else "LIVE_BATCH_SUCCESS ")
         + " ".join(f"{key}={value}" for key, value in totals.items())
     )
     return 0

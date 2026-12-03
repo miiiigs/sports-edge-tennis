@@ -1138,7 +1138,8 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
         failed_slates=int(live_summary.get("failed_slates", 0)),
     )
     _source_attendance_cycle(dsn)
-    if live_status != 0:
+    publication_halted = bool(live_summary.get("publication_halted", 0))
+    if live_status != 0 or publication_halted:
         # Odds/fixture failures must not suppress bounded result recovery for
         # already-issued production picks. This cannot issue new picks or wagers.
         # In validation mode do not fetch or persist terminal results.
@@ -1148,12 +1149,18 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
             _log(f"PENDING_RESULT_REFRESH_AFTER_LIVE_FAILURE live_batch_status={live_status}")
             _pending_result_refresh_cycle(dsn)
             _log(f"SETTLEMENT_DB_ONLY_AFTER_LIVE_FAILURE live_batch_status={live_status}")
-            _settlement_cycle(dsn, settled_at=datetime.now(timezone.utc))
+            settlement_ok = _settlement_cycle(dsn, settled_at=datetime.now(timezone.utc))
             _manager_daily_evidence_cycle(dsn)
             _aligned_replay_evidence_cycle(dsn)
             _aligned_five_day_evidence_cycle(dsn)
             _qualified_shadow_evidence_cycle(dsn)
-        # Preserve the original live failure status, no shadow/publication work.
+        # Preserve real failures. Intentional HALT takes only the existing
+        # recovery path, never the normal shadow/publication continuation.
+        if publication_halted and live_status == 0:
+            _log("PRODUCTION_PUBLICATION_HALTED recovery_only=1")
+            if not validation_mode_enabled() and not settlement_ok:
+                _log("PRODUCTION_CYCLE_STAGE_FAILURE stage=SETTLEMENT publication_halted=1")
+                return 2
         return live_status
 
     if validation_mode_enabled():
