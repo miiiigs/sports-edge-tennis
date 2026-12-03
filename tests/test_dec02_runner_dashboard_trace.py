@@ -76,6 +76,10 @@ def test_normal_runner_to_customer_trace_with_raw_only_suspension(db, monkeypatc
         t0=t0.replace(hour=0,minute=0)+timedelta(days=1)
     times=[t0+timedelta(minutes=i) for i in range(5)]
     mid=_seed_match(db,"Dec02Trace",t0+timedelta(hours=2),match_version_seen=t0)
+    # Explicit synthetic provider-to-canonical binding for the positive control.
+    p1,p2=db.execute("SELECT player_1_id,player_2_id FROM match_versions WHERE match_id=%s",(mid,)).fetchone()
+    for external,canonical in (("101",p1),("202",p2)):
+        db.execute("INSERT INTO player_source_ids (player_id,source_system,source_player_id) VALUES (%s,'ODDSPAPI',%s)",(canonical,external))
     configs=_seed_configs(db)
     policy=ensure_market_policy_version_v1(db)
     mapping=_fv(db,"""INSERT INTO provider_bookmaker_mappings
