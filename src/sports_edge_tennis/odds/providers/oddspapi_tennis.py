@@ -46,6 +46,8 @@ def build_oddspapi_tennis_observation(
             slug = str(slug).strip()
             if slug not in allowed or not isinstance(raw_book, Mapping):
                 continue
+            if raw_book.get("_brazzy365_market_hold"):
+                continue
             raw_markets = raw_book.get("markets")
             if not isinstance(raw_markets, Mapping):
                 continue
@@ -104,7 +106,8 @@ def extract_oddspapi_match_winner_prices(event_payload: Mapping[str, Any], *, bo
     if not isinstance(books, Mapping):
         return None
     raw_book = books.get(bookmaker)
-    if (not isinstance(raw_book, Mapping) or raw_book.get("bookmakerIsActive") is False
+    if (not isinstance(raw_book, Mapping) or raw_book.get("_brazzy365_market_hold")
+            or raw_book.get("bookmakerIsActive") is False
             or bool(raw_book.get("suspended"))):
         return None
     raw_markets = raw_book.get("markets")

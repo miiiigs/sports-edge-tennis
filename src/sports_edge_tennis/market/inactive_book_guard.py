@@ -57,6 +57,8 @@ def _unavailable_book(book):
     """Recognize explicit suspension even without normalizable prices."""
     if not isinstance(book, dict):
         return False
+    if book.get("_brazzy365_market_hold"):
+        return True
     if book.get("bookmakerIsActive") is False or book.get("suspended") is True:
         return True
     markets = book.get("markets")
