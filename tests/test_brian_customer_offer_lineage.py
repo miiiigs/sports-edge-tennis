@@ -90,6 +90,8 @@ def test_current_offer_guard_checks_same_feed_receipt_price_and_suspension(monke
                     newer.provider_observation_key,newer.observation_time))
             if "FROM player_source_ids" in sql:
                 return SimpleNamespace(fetchall=lambda:[("101",1),("202",2)])
+            if "FROM decision_odds_snapshots l" in sql:
+                return SimpleNamespace(fetchall=lambda:[("REFERENCE_PLAYER_1",57,"SHARP","PINNACLE","PLAYER_1","ref"),("REFERENCE_PLAYER_2",58,"SHARP","PINNACLE","PLAYER_2","ref")])
             if "FROM odds_snapshots" in sql:
                 return SimpleNamespace(fetchall=lambda:[(55,),(56,)])
             raise AssertionError("unexpected query")
@@ -100,10 +102,22 @@ def test_current_offer_guard_checks_same_feed_receipt_price_and_suspension(monke
         market_status="OPEN",decimal_price=D("1.90"),source_snapshot_id=current_snap)
     opponent=SimpleNamespace(**{**vars(quote),"selection_type":"PLAYER_1",
                               "decimal_price":D("1.83"),"odds_snapshot_id":56})
-    quotes=[quote,opponent]
+    references=[SimpleNamespace(**{**vars(quote),"source_system":"SHARP","bookmaker_code":"PINNACLE",
+                  "selection_type":f"PLAYER_{side}","decimal_price":D("2.00"),"odds_snapshot_id":56+side,
+                  "source_snapshot_id":"ref"}) for side in (1,2)]
+    quotes=[*references,quote,opponent]
     monkeypatch.setattr(guard,"load_match_winner_odds",lambda *a,**k:quotes)
     d=replace(bet(),published_at=observed)
     assert guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    references[0].market_status="SUSPENDED"
+    assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    references[0].market_status="OPEN"
+    references[0].odds_snapshot_id=59
+    assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    references[0].odds_snapshot_id=57
+    references[0].source_observed_at=NOW-timedelta(minutes=16)
+    assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    references[0].source_observed_at=received
     quotes.pop()
     assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
     quotes.append(opponent)
