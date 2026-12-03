@@ -6,7 +6,7 @@ from test_dashboard_issued_picks_postgres import _seed_match,_fv
 
 def test_frozen_keys_and_exact_book_raw_only_presence(db):
     at=datetime.now(UTC)+timedelta(minutes=1)
-    mid=_seed_match(db,"BookAudit",at+timedelta(hours=2),match_version_seen=at)
+    mid=_seed_match(db,"BookAudit",at+timedelta(hours=2))
     keys=[(mid,"bet365"),(mid,"pinnacle+30")]
     def read():
         return read_book_evidence(db,keys=keys,expected_digest=key_digest(keys),
