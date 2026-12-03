@@ -5,7 +5,7 @@ import csv
 import hashlib
 import json
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from math import isfinite, log, log1p
 from pathlib import Path
 
@@ -75,7 +75,12 @@ def audit(path):
     for row in rows:
         groups[partition(row)].append(row)
     accepted = groups["BOTH_BEFORE_STORED_START"]
+    early = [r for r in accepted if
+             clock(r["match_start_at"]) - max(clock(r["as_of"]), clock(r["prediction_created_at"])) >= timedelta(minutes=30)]
     strata = defaultdict(list)
+    early_strata = defaultdict(list)
+    for row in early:
+        early_strata[row["tour"]+"/"+(row["surface"] or "UNKNOWN")].append(row)
     for row in accepted:
         strata[row["tour"]+"/"+(row["surface"] or "UNKNOWN")].append(row)
     return {
@@ -85,6 +90,13 @@ def audit(path):
         "strict_identity_verified":False,"actual_start_verified":False,
         "feature_visibility_verified":False,"production_promotion":False,
         "all":score(rows),"cohorts":{k:score(v) for k,v in sorted(groups.items())},
+        "both_clocks_at_least_30min_before_stored_start":score(early),
+        "early_tour_surface":{k:score(v) for k,v in sorted(early_strata.items())},
+        "stored_baseline_correct_reported":1973,
+        "reconstructed_baseline_correct":score(accepted)["original_correct"],
+        "stored_baseline_reconciled":False,
+        "flagged_422_register_verified":False,
+        "market_475_exception_crosswalk_verified":False,
         "timing_eligible_tour_surface":{k:score(v) for k,v in sorted(strata.items())},
         "timing_exception_ids":{k:[int(r["match_id"]) for r in v] for k,v in sorted(groups.items()) if k!="BOTH_BEFORE_STORED_START"},
     }

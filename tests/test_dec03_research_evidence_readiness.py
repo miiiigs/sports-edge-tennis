@@ -22,6 +22,14 @@ def test_archived_a1_exact_timing_partition():
     assert cohorts["BOTH_BEFORE_STORED_START"]["net"]==99
     assert cohorts["CREATED_AT_OR_AFTER_STORED_START"]["n"]==62
     assert cohorts["BOTH_AT_OR_AFTER_STORED_START"]["n"]==21
+    early = result["both_clocks_at_least_30min_before_stored_start"]
+    assert (early["n"], early["original_correct"], early["corrected_correct"]) == (1154,749,785)
+    assert (early["gain"], early["loss"]) == (103,67)
+    assert result["stored_baseline_correct_reported"] == 1973
+    assert result["reconstructed_baseline_correct"] == 1969
+    assert not result["stored_baseline_reconciled"]
+    assert not result["flagged_422_register_verified"]
+    assert not result["market_475_exception_crosswalk_verified"]
     assert not result["strict_identity_verified"] and not result["production_promotion"]
 
 
