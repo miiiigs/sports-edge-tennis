@@ -1,5 +1,6 @@
 """Exact raw-lineage inactive flag check; no mutation of stored odds."""
 from hashlib import sha256
+from decimal import Decimal, InvalidOperation
 
 from sports_edge_tennis.odds.normalizer import SNAPSHOT_ID_VERSION, stable_json
 
@@ -54,27 +55,34 @@ def inactive_snapshot_ids(rows):
 
 
 def _unavailable_book(book):
-    """Recognize explicit suspension even without normalizable prices."""
-    if not isinstance(book, dict):
-        return False
-    if book.get("_brazzy365_market_hold"):
+    """Fail closed on incomplete/unknown represented book state.
+
+    A missing expected bookmaker in a response still needs independent request
+    scope evidence; this helper does not invent a provider suspension for it.
+    """
+    if not isinstance(book, dict) or book.get("_brazzy365_market_hold"):
         return True
-    if book.get("bookmakerIsActive") is False or book.get("suspended") is True:
+    if book.get("bookmakerIsActive") is not True or book.get("suspended") is True:
         return True
     markets = book.get("markets")
     market = markets.get("121") if isinstance(markets, dict) else None
-    if not isinstance(market, dict):
-        return False
-    if market.get("marketActive") is False:
+    if not isinstance(market, dict) or market.get("marketActive") is not True:
         return True
     outcomes = market.get("outcomes")
-    if isinstance(outcomes, dict):
-        for key in ("121", "122"):
-            outcome = outcomes.get(key)
-            players = outcome.get("players") if isinstance(outcome, dict) else None
-            quote = players.get("0") if isinstance(players, dict) else None
-            if isinstance(quote, dict) and quote.get("active") is False:
-                return True
+    if not isinstance(outcomes, dict):
+        return True
+    for key in ("121", "122"):
+        outcome = outcomes.get(key)
+        players = outcome.get("players") if isinstance(outcome, dict) else None
+        quote = players.get("0") if isinstance(players, dict) else None
+        if not isinstance(quote, dict) or quote.get("active") is not True:
+            return True
+        try:
+            price = Decimal(str(quote.get("price")))
+        except (InvalidOperation, ValueError):
+            return True
+        if not price.is_finite() or price <= 1:
+            return True
     return False
 
 
