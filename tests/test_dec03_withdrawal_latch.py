@@ -49,3 +49,30 @@ def test_hold_is_scoped_to_exact_book():
     bad=deepcopy(a)
     bad["bookmakerOdds"][BOOKS[0]]["suspended"]=True
     assert raw_suspension_snapshot_ids(rows,[(bad,a["fixtureId"],AT,3)])=={10,11}
+
+
+@pytest.mark.parametrize("book", BOOKS)
+@pytest.mark.parametrize("case", ["unknown_book", "unknown_market", "unknown_leg", "missing_leg", "invalid_price"])
+def test_represented_unknown_or_incomplete_state_blocks_both_sides(book, case):
+    _, board = fixture_and_board(book)
+    first = lineage(board, book, AT, 1, [10, 11])
+    positive = (board, board["fixtureId"], AT, 1)
+    assert raw_suspension_snapshot_ids(first, [positive]) == set()
+
+    bad = deepcopy(board)
+    b = bad["bookmakerOdds"][book]
+    market = b["markets"]["121"]
+    outcomes = market["outcomes"]
+    if case == "unknown_book":
+        b.pop("bookmakerIsActive")
+    elif case == "unknown_market":
+        market.pop("marketActive")
+    elif case == "unknown_leg":
+        outcomes["122"]["players"]["0"].pop("active")
+    elif case == "missing_leg":
+        outcomes.pop("122")
+    else:
+        outcomes["122"]["players"]["0"]["price"] = "NaN"
+    negative = (bad, board["fixtureId"], AT + timedelta(seconds=5), 2)
+    delayed = lineage(board, book, AT + timedelta(seconds=8), 3, [30, 31])
+    assert raw_suspension_snapshot_ids(first + delayed, [positive, negative]) == {10, 11, 30, 31}
