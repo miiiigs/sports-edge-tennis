@@ -27,6 +27,7 @@ def evaluate_live_operational_health(
     cycle_started_at: datetime,
     live_status: int,
     failed_slates: int = 0,
+    terminal_reason: str | None = None,
 ) -> LiveOperationalHealth:
     row = conn.execute(
         """
@@ -69,8 +70,20 @@ def evaluate_live_operational_health(
             notes=(
                 f"live_batch_status={live_status} "
                 f"completed_runs={completed_runs} target_count={target_count} "
-                f"failed_slates={failed_slates}"
+                f"failed_slates={failed_slates} terminal_reason={terminal_reason or 'LIVE_FAILURE'}"
             ),
+        )
+
+    if terminal_reason in ("HALTED_RECOVERY_ONLY", "VALIDATION_ONLY"):
+        return LiveOperationalHealth(
+            status="WARNING",
+            freshness_state="FRESH" if completed_runs else "UNKNOWN",
+            completed_runs=completed_runs,
+            target_count=target_count,
+            latest_finalized_at=latest_finalized_at,
+            error_count=failed_slates,
+            notes=(f"terminal_reason={terminal_reason} completed_runs={completed_runs} "
+                   f"target_count={target_count} failed_slates={failed_slates}"),
         )
 
     if completed_runs == 0:

@@ -168,3 +168,29 @@ def test_failed_cycle_with_unavailable_evidence_does_not_manufacture_zero():
         evaluate_live_operational_health(
             _Conn(None), cycle_started_at=CYCLE_START, live_status=2
         )
+
+
+def test_intentional_halt_is_not_healthy():
+    health = evaluate_live_operational_health(
+        _Conn((1,25,NOW)), cycle_started_at=CYCLE_START,
+        live_status=0, terminal_reason="HALTED_RECOVERY_ONLY")
+    assert health.status == "WARNING"
+    assert health.completed_runs == 1 and health.target_count == 25
+    assert "HALTED_RECOVERY_ONLY" in health.notes
+
+
+def test_terminal_settlement_failure_preserves_forecasts():
+    health = evaluate_live_operational_health(
+        _Conn((1,25,NOW)), cycle_started_at=CYCLE_START,
+        live_status=2, terminal_reason="HALTED_SETTLEMENT_FAILED",
+        failed_slates=1)
+    assert health.status == "ERROR"
+    assert health.completed_runs == 1 and health.target_count == 25
+    assert "HALTED_SETTLEMENT_FAILED" in health.notes
+
+
+def test_validation_only_not_healthy():
+    health = evaluate_live_operational_health(
+        _Conn((1,25,NOW)), cycle_started_at=CYCLE_START,
+        live_status=0, terminal_reason="VALIDATION_ONLY")
+    assert health.status == "WARNING"

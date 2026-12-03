@@ -1315,12 +1315,18 @@ def _run_batch(
         _log("LIVE_BATCH_PUBLICATION_HALTED remaining_commercial_stages=SKIPPED")
     except LiveMvpError as exc:
         _log(f"{exc.result_code}: {exc}")
+        if summary_sink is not None:
+            summary_sink(dict(totals))
         return 2
     except MissingCredentialError as exc:
         _log(f"BLOCKED_MISSING_CREDENTIAL: {exc}")
+        if summary_sink is not None:
+            summary_sink(dict(totals))
         return 2
     except Exception as exc:  # noqa: BLE001 - fail closed and surface one concise error
         _log(f"IMPLEMENTATION_FAILED: {type(exc).__name__}: {exc}")
+        if summary_sink is not None:
+            summary_sink(dict(totals))
         return 2
 
     if summary_sink is not None:

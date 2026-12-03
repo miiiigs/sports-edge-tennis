@@ -145,6 +145,7 @@ def _live_operational_health_cycle(
     cycle_started_at: datetime,
     live_status: int,
     failed_slates: int = 0,
+    terminal_reason: str | None = None,
 ) -> None:
     checked_at = datetime.now(timezone.utc)
     try:
@@ -154,6 +155,7 @@ def _live_operational_health_cycle(
                 cycle_started_at=cycle_started_at,
                 live_status=live_status,
                 failed_slates=failed_slates,
+                **({"terminal_reason": terminal_reason} if terminal_reason else {}),
             )
             persist_live_operational_health(
                 conn,
@@ -1131,73 +1133,89 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
         summary_sink=capture_live_summary,
         provider_decision=provider_decision,
     )
-    _live_operational_health_cycle(
-        dsn,
-        cycle_started_at=shadow_cycle_started_at,
-        live_status=live_status,
-        failed_slates=int(live_summary.get("failed_slates", 0)),
-    )
-    _source_attendance_cycle(dsn)
     publication_halted = bool(live_summary.get("publication_halted", 0))
-    if live_status != 0 or publication_halted:
-        # Odds/fixture failures must not suppress bounded result recovery for
-        # already-issued production picks. This cannot issue new picks or wagers.
-        # In validation mode do not fetch or persist terminal results.
+    terminal_status = 2
+    terminal_reason = "POST_LIVE_EXCEPTION"
+    try:
+        _source_attendance_cycle(dsn)
+        if live_status != 0 or publication_halted:
+            # Odds/fixture failures must not suppress bounded result recovery for
+            # already-issued production picks. This cannot issue new picks or wagers.
+            # In validation mode do not fetch or persist terminal results.
+            if validation_mode_enabled():
+                _log(f"SETTLEMENT_SKIPPED reason=VALIDATION_MODE live_batch_status={live_status}")
+            else:
+                _log(f"PENDING_RESULT_REFRESH_AFTER_LIVE_FAILURE live_batch_status={live_status}")
+                _pending_result_refresh_cycle(dsn)
+                _log(f"SETTLEMENT_DB_ONLY_AFTER_LIVE_FAILURE live_batch_status={live_status}")
+                settlement_ok = _settlement_cycle(dsn, settled_at=datetime.now(timezone.utc))
+                _manager_daily_evidence_cycle(dsn)
+                _aligned_replay_evidence_cycle(dsn)
+                _aligned_five_day_evidence_cycle(dsn)
+                _qualified_shadow_evidence_cycle(dsn)
+            # Preserve real failures. Intentional HALT takes only the existing
+            # recovery path, never the normal shadow/publication continuation.
+            if publication_halted and live_status == 0:
+                _log("PRODUCTION_PUBLICATION_HALTED recovery_only=1")
+                if not validation_mode_enabled() and not settlement_ok:
+                    _log("PRODUCTION_CYCLE_STAGE_FAILURE stage=SETTLEMENT publication_halted=1")
+                    terminal_reason = "HALTED_SETTLEMENT_FAILED"
+                    return 2
+            terminal_status = live_status
+            terminal_reason = "HALTED_RECOVERY_ONLY" if publication_halted and live_status == 0 else "LIVE_FAILURE"
+            return terminal_status
+
         if validation_mode_enabled():
-            _log(f"SETTLEMENT_SKIPPED reason=VALIDATION_MODE live_batch_status={live_status}")
-        else:
-            _log(f"PENDING_RESULT_REFRESH_AFTER_LIVE_FAILURE live_batch_status={live_status}")
-            _pending_result_refresh_cycle(dsn)
-            _log(f"SETTLEMENT_DB_ONLY_AFTER_LIVE_FAILURE live_batch_status={live_status}")
-            settlement_ok = _settlement_cycle(dsn, settled_at=datetime.now(timezone.utc))
+            # Validation runs collect real evidence and rebuild model state but must
+            # never mutate settlement truth, publish shadow positions, or notify.
+            _log(
+                "VALIDATION_MODE "
+                "publication=blocked settlement=blocked shadow=blocked notifications=blocked"
+            )
+            terminal_status = 0
+            terminal_reason = "VALIDATION_ONLY"
+            return 0
+
+        # Same-day pending Model Pick result refresh. Runs before settlement so newly
+        # persisted terminal results are visible to this cycle's settlement pass.
+        _pending_result_refresh_cycle(dsn)
+
+        settled_at = datetime.now(timezone.utc)
+        _pncl_concordance_cycle(dsn, captured_at=settled_at)
+
+        if not _settlement_cycle(dsn, settled_at=settled_at):
+            _log("PRODUCTION_CYCLE_STAGE_FAILURE stage=SETTLEMENT live_batch_status=0")
             _manager_daily_evidence_cycle(dsn)
             _aligned_replay_evidence_cycle(dsn)
             _aligned_five_day_evidence_cycle(dsn)
             _qualified_shadow_evidence_cycle(dsn)
-        # Preserve real failures. Intentional HALT takes only the existing
-        # recovery path, never the normal shadow/publication continuation.
-        if publication_halted and live_status == 0:
-            _log("PRODUCTION_PUBLICATION_HALTED recovery_only=1")
-            if not validation_mode_enabled() and not settlement_ok:
-                _log("PRODUCTION_CYCLE_STAGE_FAILURE stage=SETTLEMENT publication_halted=1")
-                return 2
-        return live_status
-
-    if validation_mode_enabled():
-        # Validation runs collect real evidence and rebuild model state but must
-        # never mutate settlement truth, publish shadow positions, or notify.
-        _log(
-            "VALIDATION_MODE "
-            "publication=blocked settlement=blocked shadow=blocked notifications=blocked"
-        )
-        return 0
-
-    # Same-day pending Model Pick result refresh. Runs before settlement so newly
-    # persisted terminal results are visible to this cycle's settlement pass.
-    _pending_result_refresh_cycle(dsn)
-
-    settled_at = datetime.now(timezone.utc)
-    _pncl_concordance_cycle(dsn, captured_at=settled_at)
-
-    if not _settlement_cycle(dsn, settled_at=settled_at):
-        _log("PRODUCTION_CYCLE_STAGE_FAILURE stage=SETTLEMENT live_batch_status=0")
+            terminal_reason = "SETTLEMENT_FAILED"
+            return 2
         _manager_daily_evidence_cycle(dsn)
         _aligned_replay_evidence_cycle(dsn)
         _aligned_five_day_evidence_cycle(dsn)
         _qualified_shadow_evidence_cycle(dsn)
-        return 2
-    _manager_daily_evidence_cycle(dsn)
-    _aligned_replay_evidence_cycle(dsn)
-    _aligned_five_day_evidence_cycle(dsn)
-    _qualified_shadow_evidence_cycle(dsn)
 
-    _shadow_cycle(
-        dsn,
-        cycle_started_at=shadow_cycle_started_at,
-        captured_at=datetime.now(timezone.utc),
-    )
-    _a1_evidence_cycle(dsn)
-    return 0
+        _shadow_cycle(
+            dsn,
+            cycle_started_at=shadow_cycle_started_at,
+            captured_at=datetime.now(timezone.utc),
+        )
+        _a1_evidence_cycle(dsn)
+        terminal_status = 0
+        terminal_reason = "NORMAL_RETURN"
+        return 0
+
+    finally:
+        # Authoritative cycle health follows the downstream result, not the
+        # forecast stage alone. Preserve the committed run/target evidence.
+        _live_operational_health_cycle(
+            dsn, cycle_started_at=shadow_cycle_started_at,
+            live_status=terminal_status,
+            failed_slates=int(live_summary.get("failed_slates", 0)),
+            terminal_reason=terminal_reason,
+        )
+        _log(f"PRODUCTION_TERMINAL_HEALTH reason={terminal_reason} exit={terminal_status}")
 
 
 if __name__ == "__main__":
