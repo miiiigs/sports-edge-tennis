@@ -14,6 +14,7 @@ from sports_edge_tennis.live.oddspapi import merge_oddspapi_odds_books
 from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
 from sports_edge_tennis.market import ensure_market_policy_version_v1, evaluate_and_persist_market_slate
 from sports_edge_tennis.market.persistence import load_match_winner_odds
+from sports_edge_tennis.publication import publish_new_bet_decision
 from sports_edge_tennis.dashboard.read_model import get_issued_market_decisions
 from sports_edge_tennis.dashboard.current_offer import current_offer_available
 from test_api_tennis_oddspapi_pairing import _canonical_match
@@ -30,7 +31,7 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     payload=_event()
     payload.update(participant1Name="Novak Djokovic",participant2Name="Daniil Medvedev",
                    startTime=start.isoformat(),statusId=0)
-    for slug,prices in (("bet365",("1.69","2.02")),("pinnacle+30",("1.91","1.91"))):
+    for slug,prices in (("bet365",("1.83","1.90")),("pinnacle+30",("1.90","1.90"))):
         b=payload["bookmakerOdds"][slug]
         b["bookmakerIsActive"]=True
         for side,price in zip(("121","122"),prices):
@@ -57,6 +58,11 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     evaluate_and_persist_market_slate(db,prediction_run_id=run,
         market_policy_version_id=policy.market_policy_version_id,decision_as_of=cutoff,
         market_execution_now=datetime.now(UTC),sharp_reference=SHARP)
+    # V1 evaluates and persists but does not publish; exercise the existing
+    # explicit publication boundary rather than changing frozen eligibility.
+    decision_row=db.execute("SELECT decision_id,decision_status::text,reason_code::text FROM decisions WHERE prediction_run_id=%s",(run,)).fetchone()
+    assert decision_row[1]=="BET", decision_row[2]
+    publish_new_bet_decision(db,decision_id=decision_row[0],published_at=datetime.now(UTC))
     issued=db.execute("SELECT decision_id,published_at FROM decisions WHERE prediction_run_id=%s",(run,)).fetchone()
     assert issued[1] is not None
     # Use exact issued row and its current read model, not an injected UI flag.
@@ -88,5 +94,12 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     delayed=deepcopy(payload)
     delayed["bookmakerOdds"]={withdrawn:delayed["bookmakerOdds"][withdrawn]}
     assert ingest(db,[delayed],"delayed-open").normalized_quotes==2
+    assert not current_offer_available(db,decision,now=datetime.now(UTC))
+    # Same prices and a later response ID are NOT proof of a genuine reopen.
+    # Even a later-looking outcome change timestamp remains unverified here.
+    newer=deepcopy(delayed)
+    for outcome in newer["bookmakerOdds"][withdrawn]["markets"]["121"]["outcomes"].values():
+        outcome["players"]["0"]["changedAt"]=datetime.now(UTC).isoformat()
+    assert ingest(db,[newer],"same-price-unverified-reopen").normalized_quotes==2
     assert not current_offer_available(db,decision,now=datetime.now(UTC))
     assert db.execute("SELECT published_at FROM decisions WHERE decision_id=%s",(issued[0],)).fetchone()[0]==issued[1]
