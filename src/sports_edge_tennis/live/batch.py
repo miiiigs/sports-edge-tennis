@@ -817,10 +817,12 @@ def _run_batch(
                             )
                             if shadow_report is None:
                                 raise ValueError("observer returned no report")
-                            shadow_capture_successful += 1
                             shadow_capture_records += int(
                                 shadow_report["first_issued_future_targets"]
                             )
+                            if shadow_report.get("target_reconciliation", {}).get("status") != "RECONCILED":
+                                raise ValueError("observer target evidence incomplete")
+                            shadow_capture_successful += 1
                         except Exception as exc:
                             shadow_capture_failed += 1
                             _log(
