@@ -1,0 +1,3 @@
+# December 3 graphical acceptance lane
+
+Synthetic real-browser navigation harness on exact green PR417 baseline 497e890. Uses the real offer-freshness.js, intercepted local fixture documents, frozen 1.478873 threshold, 1.50 / 1.41 / suspension and deliberately delayed older navigation. No live provider, database, real betting, customer credentials, or production deployment. Browser response ordering, Back navigation and offline concealment only; this is not a proof of actual BFCache hit, real inactive-tab visibility, failed network revalidation, authenticated production recording, or production price calculation. Existing PostgreSQL trace tests actual pricing computation separately. CI required; failures remain open.
