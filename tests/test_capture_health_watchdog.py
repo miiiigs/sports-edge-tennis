@@ -426,3 +426,40 @@ def test_overdue_prediction_alert_is_deduplicated_and_recovers():
         observed_at=now,
     )
     assert recovered.action == NOTIFY_RECOVERY
+
+
+def test_missing_destination_does_not_consume_incident(monkeypatch, tmp_path):
+    report = {
+        "version":"test", "status":"FAILED", "failed_datasets":["live_batch_health"],
+        "total_missing_execution_slots":1, "window_start":WINDOW_START.isoformat(),
+        "window_end":WINDOW_END.isoformat(),
+    }
+    monkeypatch.setenv("TENNIS_DATABASE_URL", "postgresql://unused")
+    monkeypatch.delenv("TENNIS_CAPTURE_WATCHDOG_WEBHOOK_URL", raising=False)
+    monkeypatch.setattr(watchdog.psycopg, "connect", lambda *a, **k: _ConnectionContext())
+    monkeypatch.setattr(watchdog, "build_report", lambda *a, **k: dict(report))
+    state_path = str(tmp_path / "state.json")
+    args = ["--as-of","2026-11-17T00:00:00Z","--state-path",state_path]
+    assert watchdog.main(args) == 2
+    assert watchdog._load_state(state_path)["active_fingerprint"] is None
+    sent = []
+    monkeypatch.setattr(watchdog, "_post_webhook", lambda url,payload: sent.append(payload))
+    assert watchdog.main(args + ["--webhook-url","https://notifier.invalid/hook"]) == 1
+    assert len(sent) == 1
+    assert watchdog.main(args + ["--webhook-url","https://notifier.invalid/hook"]) == 1
+    assert len(sent) == 1
+
+
+def test_database_connection_failure_reaches_notifier(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("TENNIS_DATABASE_URL","postgresql://unused")
+    def unavailable(*args, **kwargs):
+        raise watchdog.psycopg.OperationalError("DO_NOT_EXPOSE_DSN")
+    monkeypatch.setattr(watchdog.psycopg, "connect", unavailable)
+    sent = []
+    monkeypatch.setattr(watchdog,"_post_webhook",lambda url,payload:sent.append(payload))
+    assert watchdog.main(["--as-of","2026-11-17T00:00:00Z",
+        "--state-path",str(tmp_path/"state.json"),
+        "--webhook-url","https://notifier.invalid/hook"]) == 1
+    assert sent[0]["failed_datasets"] == ["database_evidence_unavailable"]
+    assert sent[0]["total_missing_execution_slots"] is None
+    assert "DO_NOT_EXPOSE_DSN" not in capsys.readouterr().out

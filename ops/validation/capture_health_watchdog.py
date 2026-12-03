@@ -397,17 +397,33 @@ def main(argv: list[str] | None = None) -> int:
     if missed_lookback < timedelta(0):
         parser.error("--missed-lookback-minutes must not be negative")
 
-    with psycopg.connect(dsn, autocommit=True, connect_timeout=20) as conn:
-        conn.execute("SET default_transaction_read_only=on")
-        conn.execute("SET statement_timeout='60s'")
-        report = build_report(
-            conn,
-            window_start=window_start,
-            window_end=window_end,
-            expected_interval=expected,
-            prediction_lead=prediction_lead,
-            missed_lookback=missed_lookback,
-        )
+    try:
+        with psycopg.connect(dsn, autocommit=True, connect_timeout=20) as conn:
+            conn.execute("SET default_transaction_read_only=on")
+            conn.execute("SET statement_timeout='60s'")
+            report = build_report(
+                conn,
+                window_start=window_start,
+                window_end=window_end,
+                expected_interval=expected,
+                prediction_lead=prediction_lead,
+                missed_lookback=missed_lookback,
+            )
+
+    except psycopg.Error as exc:
+        # An unreachable database is itself an incident, not a healthy result.
+        # Do not log DSNs or provider exception messages.
+        report = {
+            "version": "TENNIS_CAPTURE_HEALTH_WATCHDOG_20261125_V3",
+            "read_only": True,
+            "window_start": window_start.isoformat(),
+            "window_end": window_end.isoformat(),
+            "status": "FAILED",
+            "failed_datasets": ["database_evidence_unavailable"],
+            "total_missing_execution_slots": None,
+            "datasets": {},
+            "database_error_type": type(exc).__name__,
+        }
 
     previous_state = _load_state(args.state_path)
     decision = decide_monitoring_notification(
@@ -422,6 +438,9 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     notification_failed = False
+    if decision.action != NOTIFY_NONE and not args.no_notify and not args.webhook_url:
+        notification_failed = True
+        report["notification"]["error"] = "DESTINATION_NOT_CONFIGURED"
     if decision.action != NOTIFY_NONE and args.webhook_url and not args.no_notify:
         overdue = report.get("overdue_predictions") or {}
         payload = {
