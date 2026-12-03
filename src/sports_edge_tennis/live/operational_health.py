@@ -28,17 +28,6 @@ def evaluate_live_operational_health(
     live_status: int,
     failed_slates: int = 0,
 ) -> LiveOperationalHealth:
-    if live_status != 0:
-        return LiveOperationalHealth(
-            status="ERROR",
-            freshness_state="UNKNOWN",
-            completed_runs=0,
-            target_count=0,
-            latest_finalized_at=None,
-            error_count=1,
-            notes=f"live_batch_status={live_status}",
-        )
-
     row = conn.execute(
         """
         WITH cycle_runs AS (
@@ -64,6 +53,25 @@ def evaluate_live_operational_health(
     completed_runs = int(row[0])
     target_count = int(row[1])
     latest_finalized_at = row[2]
+
+    # A downstream failure does not erase production runs committed earlier
+    # in this cycle. Query persisted evidence for both success and failure.
+    # If the query itself fails, let the caller report evidence unavailable
+    # rather than manufacturing zero completed forecasts.
+    if live_status != 0:
+        return LiveOperationalHealth(
+            status="ERROR",
+            freshness_state="UNKNOWN",
+            completed_runs=completed_runs,
+            target_count=target_count,
+            latest_finalized_at=latest_finalized_at,
+            error_count=max(1, failed_slates),
+            notes=(
+                f"live_batch_status={live_status} "
+                f"completed_runs={completed_runs} target_count={target_count} "
+                f"failed_slates={failed_slates}"
+            ),
+        )
 
     if completed_runs == 0:
         return LiveOperationalHealth(

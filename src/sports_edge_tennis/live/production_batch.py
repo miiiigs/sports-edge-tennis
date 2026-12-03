@@ -922,6 +922,7 @@ def main(argv: list[str] | None = None) -> int:
     dsn = _db_dsn()
     if not dsn:
         _log("SCHEMA_BLOCKED reason=NO_DATABASE")
+        _log("PRODUCTION_CYCLE_OUTCOME status=FAILED stage=DATABASE_CONFIG exit=2")
         return 2
 
     # Same ownership rule as the scheduled cron entrypoint: acquire the single
@@ -931,6 +932,7 @@ def main(argv: list[str] | None = None) -> int:
         lock_info = production_lock.acquire_production_batch_lock(dsn)
     except psycopg.Error as exc:
         _log(f"PRODUCTION_LOCK_UNAVAILABLE error_type={type(exc).__name__}")
+        _log("PRODUCTION_CYCLE_OUTCOME status=FAILED stage=LOCK exit=2")
         return 2
     if lock_info is None:
         _log(
@@ -939,6 +941,7 @@ def main(argv: list[str] | None = None) -> int:
             f"environment={production_lock.default_environment()} "
             f"owner={production_lock.default_owner()}"
         )
+        _log("PRODUCTION_CYCLE_OUTCOME status=SKIPPED_LOCK exit=0")
         return 0
     _log(
         "PRODUCTION_LOCK_ACQUIRED "
@@ -946,7 +949,18 @@ def main(argv: list[str] | None = None) -> int:
         f"owner={lock_info.owner} reentrant={int(lock_info.reentrant)}"
     )
     try:
-        return _run_batch(dsn, argv)
+        status = _run_batch(dsn, argv)
+    except Exception as exc:
+        _log(
+            "PRODUCTION_CYCLE_OUTCOME status=EXCEPTION "
+            f"error_type={type(exc).__name__}"
+        )
+        raise
+    else:
+        # Exit zero is not evidence of nonempty forecasting or full slate coverage.
+        outcome = "RETURNED_ZERO" if status == 0 else "FAILED"
+        _log(f"PRODUCTION_CYCLE_OUTCOME status={outcome} exit={status}")
+        return status
     finally:
         production_lock.release_production_batch_lock(lock_info)
         _log(
@@ -1159,6 +1173,7 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
     _pncl_concordance_cycle(dsn, captured_at=settled_at)
 
     if not _settlement_cycle(dsn, settled_at=settled_at):
+        _log("PRODUCTION_CYCLE_STAGE_FAILURE stage=SETTLEMENT live_batch_status=0")
         _manager_daily_evidence_cycle(dsn)
         _aligned_replay_evidence_cycle(dsn)
         _aligned_five_day_evidence_cycle(dsn)
