@@ -151,6 +151,21 @@ def publish_new_bet_decision(
     if latest.decimal_price != decision_price:
         raise PublicationError("offered price changed before publication; fresh decision required")
 
+    # The decision's reference pair is also part of the commercial evidence.
+    # A new reference generation requires reassessment, even at equal prices:
+    # never publish against a mixed or withdrawn pair.
+    reference_rows = conn.execute(
+        """SELECT l.snapshot_role::text, o.odds_snapshot_id, o.source_system,
+                  o.bookmaker_code, o.selection_type::text, o.source_snapshot_id
+           FROM decision_odds_snapshots l
+           JOIN odds_snapshots o ON o.odds_snapshot_id=l.odds_snapshot_id
+           WHERE l.decision_id=%s AND l.snapshot_role IN
+               ('REFERENCE_PLAYER_1','REFERENCE_PLAYER_2')""",
+        (decision_id,),
+    ).fetchall()
+    validate_reference_at_publication(reference_rows, load_match_winner_odds(
+        conn, match_id=match_id, decision_as_of=published_at))
+
     row = conn.execute(
         """
         UPDATE decisions
@@ -170,6 +185,24 @@ def publish_new_bet_decision(
     # transition was lost or blocked unexpectedly. Fail closed rather than
     # reporting a published BET without durable evidence.
     raise PublicationError("BET decision could not be published")
+
+
+def validate_reference_at_publication(rows, quotes):
+    by_role = {r[0]:r for r in rows}
+    if len(rows) != 2 or set(by_role) != {"REFERENCE_PLAYER_1", "REFERENCE_PLAYER_2"}:
+        raise PublicationError("reference pair lineage missing at publication")
+    a,b = (by_role["REFERENCE_PLAYER_1"],by_role["REFERENCE_PLAYER_2"])
+    if a[2:4] != b[2:4] or a[5] != b[5] or (a[4],b[4]) != ("PLAYER_1","PLAYER_2"):
+        raise PublicationError("reference pair lineage inconsistent at publication")
+    for role in (a,b):
+        candidates = [q for q in quotes if (q.source_system,q.bookmaker_code,q.selection_type)==tuple(role[2:5])]
+        if not candidates:
+            raise PublicationError("reference price evidence missing at publication")
+        latest = max(candidates,key=lambda q:(q.source_observed_at,q.as_of,q.odds_snapshot_id))
+        if latest.market_status != "OPEN":
+            raise PublicationError("reference market unavailable at publication")
+        if latest.odds_snapshot_id != role[1]:
+            raise PublicationError("reference observation changed before publication; fresh decision required")
 
 
 __all__ = ["PublicationError", "publish_new_bet_decision"]
