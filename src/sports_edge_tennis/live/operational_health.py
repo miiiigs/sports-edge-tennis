@@ -83,7 +83,8 @@ def evaluate_live_operational_health(
             ),
         )
 
-    if publication_action == "HALT" or terminal_reason in ("HALTED_RECOVERY_ONLY", "VALIDATION_ONLY"):
+    if publication_action == "HALT" or terminal_reason in ("HALTED_RECOVERY_ONLY", "VALIDATION_ONLY",
+                              "PENDING_REFRESH_UNAVAILABLE", "HALTED_PENDING_REFRESH_UNAVAILABLE"):
         return LiveOperationalHealth(
             status="WARNING",
             freshness_state="FRESH" if completed_runs else "UNKNOWN",
