@@ -35,7 +35,7 @@ from sports_edge_tennis.live.oddspapi_reconciliation import reconcile_oddspapi_e
 from sports_edge_tennis.validation.independent_acquisition_census import census
 from sports_edge_tennis.validation.oddspapi_current_board_review import classify_current_pair
 
-VERSION = "ISOLATED_REST_ENGINEERING_CAPTURE_V1"
+VERSION = "ISOLATED_REST_ENGINEERING_CAPTURE_V2"
 BOOKS = tuple(ODDSPAPI_PLAN_BOOKMAKERS)
 
 
@@ -57,7 +57,8 @@ def load_approval(path, *, now):
     data = json.loads(raw)
     required = {"version","scope","authorization_reference","retention_reference",
                 "allowance_reference","allowance_observed_at","expires_at",
-                "verified_remaining","tournament_ids","window_days","max_attempts"}
+                "verified_remaining","tournament_ids","window_days","max_attempts",
+                "verified_period_start","verified_period_end"}
     if set(data) != required or data["version"] != VERSION or data["scope"] != "PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER":
         raise ValueError("specific engineering and ledger scope required")
     for key in ("authorization_reference","retention_reference","allowance_reference"):
@@ -66,6 +67,9 @@ def load_approval(path, *, now):
     seen, expires = map(parse_clock,(data["allowance_observed_at"],data["expires_at"]))
     if not seen <= now < expires or expires-seen > timedelta(hours=1):
         raise ValueError("stale or invalid allowance")
+    period_start, period_end = map(parse_clock,(data["verified_period_start"],data["verified_period_end"]))
+    if not period_start <= seen <= now < expires <= period_end:
+        raise ValueError("approval must fit verified paid subscription period")
     ids=data["tournament_ids"]
     if not isinstance(ids,list) or not 1<=len(ids)<=5 or len(set(ids))!=len(ids) or any(type(x) is not int or x<=0 for x in ids):
         raise ValueError("one to five explicit provider tournament IDs required")
@@ -75,7 +79,8 @@ def load_approval(path, *, now):
         raise ValueError("one discovery plus three board attempts only")
     if type(data["verified_remaining"]) is not int or data["verified_remaining"]<504:
         raise ValueError("insufficient confirmed allowance including reserve")
-    return {**data,"expires":expires,"allowance_seen":seen,"sha256":hashlib.sha256(raw).hexdigest()}
+    return {**data,"expires":expires,"allowance_seen":seen,"period_start":period_start,
+            "period_end":period_end,"sha256":hashlib.sha256(raw).hexdigest()}
 
 
 def shared_budget_status(conn, *, now, attempts=4):
@@ -186,7 +191,7 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     if not ledger_conn.autocommit:
         raise ValueError("durable shared ledger connection required")
     cutoff=clock()
-    if not approval["allowance_seen"]<=cutoff<approval["expires"]:
+    if not approval["period_start"]<=approval["allowance_seen"]<=cutoff<approval["expires"]<=approval["period_end"]:
         raise ValueError("expired or future approval")
     # Prevent reuse even in a different private directory. The actual
     # operational caller holds the shared advisory lock throughout the cycle.
@@ -201,6 +206,13 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         raise OddspapiBudgetExceeded("insufficient shared capacity for complete engineering cycle")
     if billing_month(approval["allowance_seen"])!=billing_month(cutoff):
         raise ValueError("allowance snapshot from different billing month")
+    def attempts_since_allowance():
+        # Conservative: count every reservation since the observed provider balance,
+        # including failures and unfinished attempts; never subtract a guessed refund.
+        return int(ledger_conn.execute("""SELECT count(*) FROM oddspapi_request_ledger
+            WHERE requested_at >= %s""", (approval["allowance_seen"],)).fetchone()[0])
+    if approval["verified_remaining"]-config.reserve-attempts_since_allowance()<approval["max_attempts"]:
+        raise OddspapiBudgetExceeded("verified subscription allowance depleted since observation")
     _claim(directory,approval["sha256"])
     end=cutoff+timedelta(days=approval["window_days"])
     frozen=get_census(source,cutoff=cutoff,start=cutoff,end=end)
@@ -210,7 +222,9 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             "shared_budget_preflight":budget,
             "canonical_census_rows":frozen["fixtures"],
             "canonical_unissued":frozen["unissued_internal"],"approved_tournaments":approval["tournament_ids"],
-            "independent_receipt_verified":False,"original_time_qualified":0,"provider_attempt_slots":0}
+            "independent_receipt_verified":False,"original_time_qualified":0,"provider_attempt_slots":0,
+            "verified_period_start":approval["period_start"].isoformat(),
+            "verified_period_end":approval["period_end"].isoformat(), "books":{}}
     # JSON serialization of the actual census includes datetime values.
     report["canonical_census_rows"]=[
         {key:value.isoformat() if isinstance(value,datetime) else value
@@ -219,8 +233,10 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     class ExpiringCap(OddspapiAttemptCap):
         def take(self):
             now=clock()
-            if now>=approval["expires"] or billing_month(now)!=budget["billing_month"]:
+            if now>=approval["expires"] or now>=approval["period_end"] or billing_month(now)!=budget["billing_month"]:
                 raise OddspapiBudgetExceeded("engineering approval expired or billing month changed")
+            if approval["verified_remaining"]-config.reserve-attempts_since_allowance()<1:
+                raise OddspapiBudgetExceeded("verified allowance exhausted after reserve")
             super().take()
     cap=ExpiringCap(approval["max_attempts"])
     def binding(purpose):
@@ -301,6 +317,9 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             kind=exc.kind
             if kind in {"TIMEOUT","NETWORK","PARSE","PROVIDER_ERROR","HTTP_RETRY_EXHAUSTED"} or (kind.startswith("HTTP_") and len(kind)==8 and kind[5:].isascii() and kind[5:].isdigit()):
                 report["transport_failure_kind"]=kind
+            if exc.category in {"REQUEST_LIMIT_EXCEEDED","TEMPORARY_RATE_LIMIT","UNKNOWN_429"}:
+                report["transport_failure_category"]=exc.category
+    report["missing_boards"]=[book for book in BOOKS if book not in report["books"]]
     report["provider_attempt_slots"]=cap.used
     # Read the actual durable shared ledger. Attempt slots may have been
     # consumed before reservation, so never equate them with HTTP calls.
