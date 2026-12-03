@@ -1,0 +1,24 @@
+name: Isolated pricing browser acceptance
+on:
+  pull_request:
+    paths:
+      - 'ops/validation/dec03_pricing_browser_acceptance.py'
+      - '.github/workflows/dec03-pricing-browser.yml'
+      - 'src/sports_edge_tennis/dashboard/static/offer-freshness.js'
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install pinned browser test dependency
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Test isolated offer document navigation
+        run: python ops/validation/dec03_pricing_browser_acceptance.py

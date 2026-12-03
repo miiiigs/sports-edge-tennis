@@ -1,0 +1,120 @@
+"""Isolated real-Chromium acceptance of the exact offer lease script.
+
+Synthetic HTML and price states; no database, credentials or provider traffic.
+Server-side price computation is covered separately by the PostgreSQL trace.
+"""
+import asyncio
+from decimal import Decimal
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+from playwright.async_api import async_playwright, Error, expect
+
+SCRIPT = (Path(__file__).resolve().parents[2] /
+          "src/sports_edge_tennis/dashboard/static/offer-freshness.js").read_text(encoding="utf-8")
+MIN = Decimal("1.478873")
+BASE = "http://acceptance.invalid/today"
+HEADERS = {"Cache-Control": "private, no-store", "Pragma": "no-cache"}
+
+
+def document(price=None, *, halted=False):
+    if halted:
+        return "<h1>Current offers temporarily unavailable</h1><a href='/history'>History</a>"
+    active = price is not None and Decimal(price) >= MIN
+    content = (f"<p id='offer'>Price {price}; stake 0.01</p>" if active
+               else "<p id='unavailable'>No actionable offer</p>")
+    return ("<!doctype html><html><head><style>#main[hidden],#offer-freshness-notice[hidden]{display:none!important}</style></head>"
+            "<body><section id='offer-freshness-notice'>Checking current availability</section>"
+            "<main id='main' hidden inert>"+content+"</main>"
+            "<script src='/static/offer-freshness.js'></script></body></html>")
+
+
+async def main():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch()
+        context = await browser.new_context(service_workers="block")
+        page = await context.new_page()
+        old_started = asyncio.Event()
+        release_old = asyncio.Event()
+        old_finished = asyncio.Event()
+        base_hits = 0
+
+        async def dispatch(route):
+            nonlocal base_hits
+            url = urlparse(route.request.url)
+            if url.hostname != "acceptance.invalid":
+                await route.abort()
+                return
+            if url.path == "/static/offer-freshness.js":
+                await route.fulfill(status=200, headers=HEADERS,
+                    content_type="application/javascript", body=SCRIPT)
+                return
+            if url.path == "/history":
+                await route.fulfill(status=200, headers=HEADERS, content_type="text/html",
+                    body="<h1>History only: original 1.50</h1>")
+                return
+            q = parse_qs(url.query)
+            if q.get("state") == ["new"]:
+                body = document("1.41")
+            elif q.get("state") == ["suspended"]:
+                await route.fulfill(status=503, headers=HEADERS, content_type="text/html",
+                    body=document(halted=True))
+                return
+            else:
+                base_hits += 1
+                if base_hits == 2:
+                    old_started.set()
+                    try:
+                        await asyncio.wait_for(release_old.wait(), timeout=15)
+                        await route.fulfill(status=200, headers=HEADERS,
+                            content_type="text/html", body=document("1.50"))
+                    except Error:
+                        # Chromium may cancel the superseded navigation.
+                        # Assertions on the committed document remain mandatory.
+                        pass
+                    finally:
+                        old_finished.set()
+                    return
+                body = document("1.50")
+            await route.fulfill(status=200, headers=HEADERS, content_type="text/html", body=body)
+
+        await context.route("**/*", dispatch)
+        await page.goto(BASE, wait_until="load")
+        await expect(page.locator("#offer")).to_be_visible(timeout=5000)
+        # Real browser navigation triggered by exact production lease script.
+        await page.evaluate("window.dispatchEvent(new Event('focus'))")
+        await asyncio.wait_for(old_started.wait(), timeout=5)
+        await expect(page.locator("#offer")).to_be_hidden(timeout=5000)
+        await page.goto(BASE+"?state=new", wait_until="load")
+        await expect(page.locator("#unavailable")).to_be_visible(timeout=5000)
+        await expect(page.locator("#offer")).to_have_count(0)
+        await page.goto(BASE+"?state=suspended", wait_until="load")
+        await expect(page.get_by_text("Current offers temporarily unavailable")).to_be_visible()
+        release_old.set()
+        await asyncio.wait_for(old_finished.wait(), timeout=5)
+        await expect(page.get_by_text("Current offers temporarily unavailable")).to_be_visible()
+        await expect(page.locator("#offer")).to_have_count(0)
+        assert "state=suspended" in page.url
+        print("PASS: delayed old 1.50 navigation cannot replace newer 1.41 / suspension")
+
+        # Real history navigation; BFCache hit not assumed.
+        await page.goto("http://acceptance.invalid/history")
+        await expect(page.get_by_text("History only: original 1.50")).to_be_visible()
+        await page.go_back(wait_until="load")
+        await expect(page.get_by_text("Current offers temporarily unavailable")).to_be_visible()
+        await expect(page.locator("#offer")).to_have_count(0)
+        print("PASS: Back navigation to withdrawn document")
+
+        # Isolated fresh tab: offline must conceal current offer.
+        await page.goto(BASE, wait_until="load")
+        await expect(page.locator("#offer")).to_be_visible(timeout=5000)
+        await context.set_offline(True)
+        await page.evaluate("window.dispatchEvent(new Event('offline'))")
+        await expect(page.locator("#offer")).to_be_hidden(timeout=5000)
+        assert await page.locator("#main").get_attribute("inert") is not None
+        print("PASS: offline concealment (browser event)")
+        await browser.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
