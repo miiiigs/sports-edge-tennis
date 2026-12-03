@@ -402,7 +402,11 @@ def _stored_api_tennis_prior_surface(
     ).fetchall()
     surfaces = {_normalize_surface(row[0]) for row in rows}
     surfaces.discard(None)
-    if len(surfaces) != 1:
+    # Conflicting stronger evidence must never be replaced by weaker
+    # name-based evidence. Only absence permits a cross-source fallback.
+    if len(surfaces) > 1:
+        return None
+    if not surfaces:
         return _stored_canonical_prior_surface(
             conn, tournament_key=tournament_key, season_year=season_year
         )
@@ -425,21 +429,23 @@ def _stored_canonical_prior_surface(
     """
     if not tournament_key:
         return None
-    anchor = conn.execute(
+    anchors = conn.execute(
         """
-        SELECT t.canonical_name, t.tour_scope::text
+        SELECT DISTINCT t.tournament_id, t.canonical_name, t.tour_scope::text
         FROM tournament_source_ids tsi
         JOIN tournaments t ON t.tournament_id = tsi.tournament_id
         WHERE tsi.source_system = 'API_TENNIS'
           AND tsi.source_tournament_id = %s
-        LIMIT 1
         """,
         (tournament_key,),
-    ).fetchone()
-    if anchor is None:
+    ).fetchall()
+    if len(anchors) != 1:
         return None
-    normalized_anchor = normalize_tournament_identity(str(anchor[0]))
-    scope = str(anchor[1])
+    _, name, scope = anchors[0]
+    normalized_anchor = normalize_tournament_identity(str(name))
+    if not normalized_anchor:
+        return None
+    scope = str(scope)
     rows = conn.execute(
         """
         SELECT DISTINCT t.canonical_name, te.surface::text

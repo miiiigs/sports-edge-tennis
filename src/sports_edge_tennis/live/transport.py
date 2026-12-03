@@ -91,6 +91,27 @@ def api_tennis_result_shape(result: Any) -> str:
     return "OTHER"
 
 
+def _api_tennis_failure_shape(payload: Any) -> str:
+    """Fixed diagnostic vocabulary only; no arbitrary values or provider text."""
+    envelope = api_tennis_result_shape(payload)
+    if not isinstance(payload, dict):
+        return f"envelope={envelope} success=NOT_APPLICABLE result=NOT_APPLICABLE"
+    if "success" not in payload:
+        success = "MISSING"
+    else:
+        value = payload["success"]
+        if type(value) is bool:
+            success = "BOOLEAN_TRUE" if value else "BOOLEAN_FALSE"
+        elif type(value) is int and value in (0, 1):
+            success = f"INTEGER_{value}"
+        elif type(value) is str and value in ("0", "1"):
+            success = "STRING_ZERO" if value == "0" else "STRING_ONE"
+        else:
+            success = api_tennis_result_shape(value)
+    result = api_tennis_result_shape(payload.get("result"))
+    return f"envelope={envelope} success={success} result={result}"
+
+
 def fetch_api_tennis_fixtures(
     api_key: str,
     slate_date: date,
@@ -125,7 +146,11 @@ def fetch_api_tennis_fixtures(
         raise TransportError("PARSE", "api-tennis response was not valid JSON") from exc
 
     if not isinstance(data, dict) or data.get("success") != 1:
-        raise TransportError("PROVIDER_ERROR", f"api-tennis provider reported failure diagnostic={api_tennis_failure_category(data)}")
+        raise TransportError(
+            "PROVIDER_ERROR",
+            f"api-tennis provider reported failure diagnostic={api_tennis_failure_category(data)} "
+            f"{_api_tennis_failure_shape(data)}",
+        )
 
     result = data.get("result")
     if not isinstance(result, list):
