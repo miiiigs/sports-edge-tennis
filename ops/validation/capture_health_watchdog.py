@@ -377,12 +377,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--no-notify",
         action="store_true",
-        help="evaluate and persist state without sending a notification",
+        help="evaluate without sending or advancing notification state",
     )
     args = parser.parse_args(argv)
     dsn = os.getenv("TENNIS_DATABASE_URL")
-    if not dsn:
-        parser.error("TENNIS_DATABASE_URL required")
     window_end = (
         datetime.fromisoformat(args.as_of) if args.as_of else datetime.now(UTC)
     )
@@ -398,6 +396,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--missed-lookback-minutes must not be negative")
 
     try:
+        if not dsn:
+            raise psycopg.OperationalError("database configuration unavailable")
         with psycopg.connect(dsn, autocommit=True, connect_timeout=20) as conn:
             conn.execute("SET default_transaction_read_only=on")
             conn.execute("SET statement_timeout='60s'")
@@ -435,6 +435,9 @@ def main(argv: list[str] | None = None) -> int:
         "fingerprint": decision.fingerprint,
         "webhook_configured": bool(args.webhook_url),
         "sent": False,
+        "mode": "REHEARSAL" if args.no_notify else "LIVE",
+        "transport_accepted": False,
+        "destination_receipt_verified": False,
     }
 
     notification_failed = False
@@ -454,8 +457,8 @@ def main(argv: list[str] | None = None) -> int:
             ],
             "overdue_predictions": {
                 "status": overdue.get("status"),
-                "overdue_count": overdue.get("overdue_count", 0),
-                "missed_count": overdue.get("missed_count", 0),
+                "overdue_count": overdue.get("overdue_count"),
+                "missed_count": overdue.get("missed_count"),
             },
             "window_start": report["window_start"],
             "window_end": report["window_end"],
@@ -468,21 +471,24 @@ def main(argv: list[str] | None = None) -> int:
             report["notification"]["error"] = str(exc)
         else:
             report["notification"]["sent"] = True
+            report["notification"]["transport_accepted"] = True
 
     # Only advance the deduplication state after a successful delivery (or when
     # no delivery was required). A failed notifier must not suppress the retry:
     # otherwise exit code 2 is the only trace of an alert the owner never saw.
-    _write_state(
-        args.state_path,
-        _next_state(
-            previous_state,
-            decision,
-            notification_failed=notification_failed,
-            observed_at=window_end,
-            error=report["notification"].get("error"),
-        ),
-    )
+    if not args.no_notify:
+        _write_state(
+            args.state_path,
+            _next_state(
+                previous_state,
+                decision,
+                notification_failed=notification_failed,
+                observed_at=window_end,
+                error=report["notification"].get("error"),
+            ),
+        )
 
+    report["notification"]["dedup_state_advanced"] = not args.no_notify and not notification_failed
     payload = json.dumps(report, indent=2, sort_keys=True)
     print(payload)
     if args.out_json:
