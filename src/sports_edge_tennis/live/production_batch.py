@@ -953,7 +953,10 @@ def main(argv: list[str] | None = None) -> int:
         f"owner={lock_info.owner} reentrant={int(lock_info.reentrant)}"
     )
     try:
-        status = _run_batch(dsn, argv)
+        from sports_edge_tennis.performance.shadow_strategy import existing_shadow_schema_only
+
+        with existing_shadow_schema_only():
+            status = _run_batch(dsn, argv)
     except Exception as exc:
         _log(
             "PRODUCTION_CYCLE_OUTCOME status=EXCEPTION "
