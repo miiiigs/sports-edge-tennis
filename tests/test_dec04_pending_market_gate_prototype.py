@@ -210,3 +210,58 @@ def test_broad_scope_cannot_bypass_outstanding_narrow_request(gate):
         assert not allowed(reader,[(1,"offered"),(1,"reference")])
         assert finish(writer,1,"offered",token,verified=False)
         assert begin_broad(reader,"offered")>0
+
+
+@pytest.mark.parametrize("book",["offered","reference"])
+def test_worker_process_kill_and_restart_preserves_committed_hold(gate,tmp_path,book):
+    """Real process termination, not a production runner restart."""
+    import os
+    import subprocess
+    import sys
+    import time
+
+    reader,dsn=gate
+    seed(reader)
+    keys=[(1,"offered"),(1,"reference")]
+    assert allowed(reader,keys)
+    ready=tmp_path/"committed-hold"
+    code="""import os,runpy,time
+from pathlib import Path
+import psycopg
+helpers=runpy.run_path(os.environ["PENDING_TEST_MODULE"])
+with psycopg.connect(os.environ["PENDING_TEST_DSN"],autocommit=True) as conn:
+    book=os.environ["PENDING_TEST_BOOK"]
+    generation=helpers["begin"](conn,1,book)
+    with conn.transaction():
+        assert helpers["finish"](conn,1,book,generation,verified=True,ref="uncommitted-synthetic")
+        Path(os.environ["PENDING_TEST_READY"]).write_text(str(generation))
+        time.sleep(60)
+"""
+    env={**os.environ,"PENDING_TEST_MODULE":str(Path(__file__).resolve()),
+         "PENDING_TEST_DSN":dsn,"PENDING_TEST_BOOK":book,"PENDING_TEST_READY":str(ready)}
+    child=subprocess.Popen([sys.executable,"-c",code],env=env,
+                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        deadline=time.monotonic()+15
+        while not ready.exists() and child.poll() is None and time.monotonic()<deadline:
+            time.sleep(.025)
+        assert ready.exists(), "isolated writer failed to reach committed hold"
+        generation=int(ready.read_text())
+        assert not allowed(reader,keys)
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=10)
+    # A new process/session must not infer successful verification from the
+    # interrupted worker. A committed hold survives the rollback of its finish.
+    with psycopg.connect(dsn,autocommit=True) as restarted:
+        assert not allowed(restarted,keys)
+        row=restarted.execute("""SELECT generation,state FROM pending_market_gate_prototype
+            WHERE match_id=1 AND bookmaker=%s""",(book,)).fetchone()
+        assert row==(generation,"PENDING")
+        with pytest.raises(PendingScopeBusy):
+            begin(restarted,1,book)
+        # Test operator knows child is dead; disposition holds, never reopens.
+        assert finish(restarted,1,book,generation,verified=False)
+        assert not allowed(restarted,keys)
+        assert not finish(restarted,1,book,generation,verified=True,ref="late")
