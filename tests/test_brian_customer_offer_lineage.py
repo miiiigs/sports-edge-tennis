@@ -133,3 +133,13 @@ def test_current_offer_guard_checks_same_feed_receipt_price_and_suspension(monke
     assert not guard.current_offer_available(Connection(suspended),d,now=NOW)
     monkeypatch.setattr(guard,"load_publication_control_state",lambda conn:SimpleNamespace(enabled=False))
     assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+
+
+def test_persisted_issued_decision_with_unknown_availability_is_history_only():
+    card=build_today_picks([match()],{10:replace(bet(),current_offer_available=None)}).picks[0]
+    payload=_pick_payload(card)
+    assert not card.is_actionable_bet
+    assert payload["current_offer_available"] is False
+    assert payload["offered_price"] is None and payload["stake"] is None
+    assert payload["guide_odds"] is None
+    assert payload["issued_price"]=="1.90" and payload["issued_at"]==NOW.isoformat()

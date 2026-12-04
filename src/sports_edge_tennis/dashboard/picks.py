@@ -568,7 +568,13 @@ def build_pick_card(
         return None
     opponent = (decision.issued_opponent if issued and decision.issued_opponent else
                 match.player_2 if player == match.player_1 else match.player_1)
-    available = not issued or decision.current_offer_available is not False
+    # Exact persisted decision identity requires affirmative verification.
+    # Legacy synthetic/demo views without a decision ID retain their separate
+    # presentation contract; production current overlays carry a persisted ID.
+    current_available = decision.current_offer_available if issued else None
+    if issued and decision.decision_id is not None:
+        current_available = current_available is True
+    available = not issued or current_available is not False
     # Preserve the first model selection separately from the later issued side.
     original_model_result_status = result_status
     if issued and player != match.selected_player:
@@ -596,7 +602,7 @@ def build_pick_card(
         published_at=decision.published_at if decision else None,
         issued_price=decision.market_decimal_price if issued else None,
         issued_bookmaker=decision.price_bookmaker_code if issued else None,
-        current_offer_available=decision.current_offer_available if issued else None,
+        current_offer_available=current_available,
         original_model_player=match.selected_player if issued else None,
         original_model_probability=match.consensus_probability if issued else None,
         original_model_result_status=original_model_result_status if issued else None,

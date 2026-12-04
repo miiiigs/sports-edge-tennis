@@ -699,7 +699,9 @@ def api_today(request: Request, date: str | None = Query(default=None)):
     match_sides = {m.match_id:m.selected_side for m in state.matches}
     current_market_by_match = {mid:d for mid,d in market_by_match.items()
         if d.decision_status == 'BET' and d.published_at is not None
-        and d.current_offer_available is not False and d.selected_side == match_sides.get(mid)}
+        and (d.current_offer_available is True or
+             (d.decision_id is None and DEMO_MODE and d.current_offer_available is not False))
+        and d.selected_side == match_sides.get(mid)}
     upcoming = _load_upcoming()
     operational_health = _load_live_health()
     today_picks = build_today_picks(
