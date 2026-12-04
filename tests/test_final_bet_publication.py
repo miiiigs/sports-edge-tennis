@@ -474,3 +474,62 @@ def test_reference_new_leg_before_publication_requires_fresh_decision(db, price)
     with pytest.raises(PublicationError, match="reference observation changed"):
         _run_market(db,run_id)
     assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0]==0
+
+
+@pytest.mark.parametrize("pending_book", ["BOOK_A", "PINNACLE", None])
+def test_review_pair_fence_on_real_publication_transaction(db, postgres_dsn, monkeypatch, pending_book):
+    """Synthetic isolated PostgreSQL only; no normal runtime activation."""
+    from pathlib import Path
+    from sports_edge_tennis.live.pending_acquisition_review import (
+        begin_broad_many, lock_verified_pair,
+    )
+    from sports_edge_tennis.publication import publish_new_bet_decision
+    from sports_edge_tennis.veto import integration
+
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    sql = Path(__file__).resolve().parents[1] / "ops/validation/proposals/pending_market_gate.sql"
+    db.execute(sql.read_text(encoding="utf-8"))
+    try:
+        for book in ("BOOK_A", "PINNACLE"):
+            db.execute("""INSERT INTO pending_book_scope_prototype
+                (bookmaker,generation,state) VALUES (%s,1,'IDLE')""", (book,))
+            db.execute("""INSERT INTO pending_market_gate_prototype
+                (match_id,bookmaker,generation,state,evidence_ref)
+                VALUES (%s,%s,1,'VERIFIED','synthetic-control')""", (match_id,book))
+        with psycopg.connect(postgres_dsn, autocommit=True) as writer:
+            writer.execute("SET lock_timeout = '200ms'")
+            if pending_book:
+                begin_broad_many(writer,[pending_book])
+            calls = []
+            def fence(conn, *, match_id, offered_identity, reference_identity):
+                assert offered_identity == ("SOFT","BOOK_A")
+                assert reference_identity == ("SHARP","PINNACLE")
+                calls.append(match_id)
+                ok = lock_verified_pair(conn,match_id=match_id,
+                    offered_book=offered_identity[1],reference_book=reference_identity[1])
+                if ok:
+                    # A concurrent pending transition cannot commit while the
+                    # actual publication transaction holds both scope locks.
+                    for book in ("BOOK_A","PINNACLE"):
+                        with pytest.raises(psycopg.errors.LockNotAvailable):
+                            begin_broad_many(writer,[book])
+                return ok
+            def guarded(conn, **kwargs):
+                return publish_new_bet_decision(conn, pending_review_fence=fence, **kwargs)
+            monkeypatch.setattr(integration,"publish_new_bet_decision",guarded)
+            if pending_book:
+                with pytest.raises(PublicationError,match="pending review market pair unavailable"):
+                    _run_market(db,run_id)
+                assert _fetchval(db,"SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)) == 0
+            else:
+                assert _run_market(db,run_id).qualified_bet_count == 1
+                assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == _utc(10,46)
+                begin_broad_many(writer,["PINNACLE"])
+                # A prior publication is historical, not a renewed permission.
+                assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == _utc(10,46)
+            assert calls == [match_id]
+            assert _fetchval(db,"SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,)) == 3
+    finally:
+        db.execute("DROP TABLE pending_market_gate_prototype")
+        db.execute("DROP TABLE pending_book_scope_prototype")
