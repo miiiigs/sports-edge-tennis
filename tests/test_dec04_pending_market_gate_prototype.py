@@ -17,14 +17,35 @@ def gate(db, postgres_dsn):
     finally:
         db.execute("DROP TABLE pending_market_gate_prototype")
 
-def begin(conn, match_id, book):
+class PendingScopeBusy(RuntimeError):
+    pass
+
+
+def begin_many(conn, keys):
+    # Conservative serialization: no new work for a still-pending key.
+    # Either the complete declared scope is held before work, or none is.
     assert conn.autocommit and conn.info.transaction_status.name=="IDLE"
-    return conn.execute("""INSERT INTO pending_market_gate_prototype
-      (match_id,bookmaker,generation,state) VALUES (%s,%s,1,'PENDING')
-      ON CONFLICT (match_id,bookmaker) DO UPDATE SET
-        generation=pending_market_gate_prototype.generation+1,
-        state='PENDING',evidence_ref=NULL
-      RETURNING generation""",(match_id,book)).fetchone()[0]
+    keys=list(keys)
+    if not keys or len(set(keys))!=len(keys):
+        raise ValueError("nonempty unique market scope required")
+    tokens={}
+    with conn.transaction():
+        for match_id,book in sorted(keys):
+            row=conn.execute("""INSERT INTO pending_market_gate_prototype
+              (match_id,bookmaker,generation,state) VALUES (%s,%s,1,'PENDING')
+              ON CONFLICT (match_id,bookmaker) DO UPDATE SET
+                generation=pending_market_gate_prototype.generation+1,
+                state='PENDING',evidence_ref=NULL
+              WHERE pending_market_gate_prototype.state <> 'PENDING'
+              RETURNING generation""",(match_id,book)).fetchone()
+            if row is None:
+                raise PendingScopeBusy("declared market scope already pending")
+            tokens[match_id,book]=row[0]
+    return tokens
+
+
+def begin(conn, match_id, book):
+    return begin_many(conn,[(match_id,book)])[match_id,book]
 
 def finish(conn, match_id, book, generation, *, verified=False, ref=None):
     # Prototype completion is bound to the exact pending token, and is meant
@@ -75,6 +96,11 @@ def test_stale_completion_cannot_clear_newer_hold(gate):
     seed(reader)
     with psycopg.connect(dsn,autocommit=True) as writer:
         old=begin(writer,1,"offered")
+        with pytest.raises(PendingScopeBusy):
+            begin(reader,1,"offered")
+        assert not allowed(reader,keys)
+        # Explicit held disposition, not expiry or automatic retry.
+        assert finish(writer,1,"offered",old,verified=False)
         new=begin(reader,1,"offered")
         assert new>old
         assert not finish(writer,1,"offered",old,verified=True,ref="synthetic-old")
@@ -84,3 +110,19 @@ def test_stale_completion_cannot_clear_newer_hold(gate):
             assert not allowed(reader,keys)
         assert allowed(reader,keys)
     assert not allowed(reader,[(1,"offered"),(2,"reference")])
+
+
+def test_complete_scope_hold_is_atomic_when_one_key_already_pending(gate):
+    reader,dsn=gate
+    seed(reader)
+    with psycopg.connect(dsn,autocommit=True) as writer:
+        token=begin(writer,1,"reference")
+        with pytest.raises(PendingScopeBusy):
+            begin_many(reader,[(1,"offered"),(1,"reference")])
+        assert reader.execute("""SELECT bookmaker,generation,state FROM pending_market_gate_prototype
+            ORDER BY bookmaker""").fetchall()==[("offered",1,"VERIFIED"),("reference",token,"PENDING")]
+        assert not allowed(reader,[(1,"offered"),(1,"reference")])
+        assert finish(writer,1,"reference",token,verified=False)
+        tokens=begin_many(reader,[(1,"offered"),(1,"reference")])
+        assert tokens=={(1,"offered"):2,(1,"reference"):3}
+        assert not allowed(writer,[(1,"offered"),(1,"reference")])
