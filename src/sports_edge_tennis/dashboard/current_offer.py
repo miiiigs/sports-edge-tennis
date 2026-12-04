@@ -17,7 +17,7 @@ from sports_edge_tennis.publication_control import load_publication_control_stat
 from sports_edge_tennis.odds.providers.oddspapi_tennis import extract_oddspapi_match_winner_prices
 
 
-def current_offer_deadline(conn, decision, *, now):
+def current_offer_deadline(conn, decision, *, now, pending_review_fence=None):
     if (decision.decision_status != "BET" or decision.published_at is None
             or decision.published_at > now or decision.decision_id is None
             or decision.selected_side not in (1, 2)
@@ -27,6 +27,31 @@ def current_offer_deadline(conn, decision, *, now):
         return None
     if not load_publication_control_state(conn).enabled:
         return None
+    reference_rows = conn.execute(
+        """SELECT l.snapshot_role::text, o.odds_snapshot_id, o.source_system,
+                  o.bookmaker_code, o.selection_type::text, o.source_snapshot_id
+           FROM decision_odds_snapshots l JOIN odds_snapshots o
+             ON o.odds_snapshot_id=l.odds_snapshot_id
+           WHERE l.decision_id=%s AND o.match_id=%s
+             AND l.snapshot_role IN ('REFERENCE_PLAYER_1','REFERENCE_PLAYER_2')
+             AND o.created_at<=%s AND o.ingested_at<=%s""",
+        (decision.decision_id,decision.match_id,now,now),
+    ).fetchall()
+    # Explicit review dependency; acquire the same scope locks as the writer
+    # before consulting current price evidence. Caller holds the transaction
+    # through serialization; this alone cannot protect an in-flight response.
+    if pending_review_fence is not None:
+        by_role = {r[0]: r for r in reference_rows}
+        if len(reference_rows) != 2 or set(by_role) != {"REFERENCE_PLAYER_1", "REFERENCE_PLAYER_2"}:
+            return None
+        a, b = by_role["REFERENCE_PLAYER_1"], by_role["REFERENCE_PLAYER_2"]
+        if a[2:4] != b[2:4] or a[5] != b[5] or (a[4], b[4]) != ("PLAYER_1", "PLAYER_2"):
+            return None
+        if not pending_review_fence(conn, match_id=decision.match_id,
+                offered_identity=(decision.price_source_system, decision.price_bookmaker_code),
+                reference_identity=(a[2], a[3])):
+            return None
+
     # Only the exact published decision and linked offered observation can
     # establish provider event identity. Reject ambiguous or absent lineage.
     rows = conn.execute(
@@ -138,16 +163,6 @@ def current_offer_deadline(conn, decision, *, now):
         return None
     # Revalidate the reference used in the original commercial assessment.
     # A changed reference requires reassessment, not a rewritten issued pick.
-    reference_rows = conn.execute(
-        """SELECT l.snapshot_role::text, o.odds_snapshot_id, o.source_system,
-                  o.bookmaker_code, o.selection_type::text, o.source_snapshot_id
-           FROM decision_odds_snapshots l JOIN odds_snapshots o
-             ON o.odds_snapshot_id=l.odds_snapshot_id
-           WHERE l.decision_id=%s AND o.match_id=%s
-             AND l.snapshot_role IN ('REFERENCE_PLAYER_1','REFERENCE_PLAYER_2')
-             AND o.created_at<=%s AND o.ingested_at<=%s""",
-        (decision.decision_id,decision.match_id,now,now),
-    ).fetchall()
     try:
         validate_reference_at_publication(reference_rows, all_quotes)
     except PublicationError:
@@ -163,8 +178,8 @@ def current_offer_deadline(conn, decision, *, now):
     return deadline if deadline > now else None
 
 
-def current_offer_available(conn, decision, *, now):
-    return current_offer_deadline(conn, decision, now=now) is not None
+def current_offer_available(conn, decision, *, now, pending_review_fence=None):
+    return current_offer_deadline(conn, decision, now=now, pending_review_fence=pending_review_fence) is not None
 
 
 def canonical_pair(prices, provider_ids, mapping_rows, canonical_ids):
