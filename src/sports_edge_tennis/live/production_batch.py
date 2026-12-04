@@ -1041,7 +1041,12 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
     try:
         configured_authority = load_provider_authority(os.environ)
     except (ValueError, RuntimeError) as exc:
-        _log(f"PROVIDER_AUTHORITY_BLOCKED error_type={type(exc).__name__}")
+        # Preserve the established cutover diagnostic without logging arbitrary
+        # configuration values (which may contain sensitive data).
+        reason = ("TARGET_RUNTIME_NOT_ACTIVATABLE"
+                  if "TARGET_RUNTIME_NOT_ACTIVATABLE" in str(exc)
+                  else "CONFIGURATION_REJECTED")
+        _log(f"PROVIDER_AUTHORITY_BLOCKED error_type={type(exc).__name__} reason={reason}")
         return 2
 
     # Check the configured primary prerequisites before resolving the circuit:

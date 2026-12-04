@@ -216,9 +216,16 @@ def test_verify_only_shadow_preserves_existing_activation_and_never_repairs(db):
         shadow.ensure_shadow_strategy_schema(db)
 
 
-def test_verify_only_shadow_does_not_activate_unregistered_strategy(db):
+def test_verify_only_shadow_does_not_activate_unregistered_strategy(db, monkeypatch):
     shadow.ensure_shadow_strategy_schema(db)
+    # Registry rows survive the shared fixture reset; use a distinct synthetic
+    # strategy rather than removing any prior append-only activation.
+    code = "UNREGISTERED_VERIFY_ONLY_TEST"
+    monkeypatch.setattr(shadow, "STRATEGY_CODE", code)
+    before = db.execute("SELECT count(*) FROM shadow_strategy_registry").fetchone()[0]
+    assert db.execute("SELECT 1 FROM shadow_strategy_registry WHERE strategy_code=%s", (code,)).fetchone() is None
     with shadow.existing_shadow_schema_only():
         with pytest.raises(shadow.ShadowStrategyError,match="activation unavailable"):
             shadow.activate_shadow_strategy(db, activated_at=_settled_at())
-    assert db.execute("SELECT count(*) FROM shadow_strategy_registry").fetchone()[0]==0
+    assert db.execute("SELECT count(*) FROM shadow_strategy_registry").fetchone()[0]==before
+    assert db.execute("SELECT 1 FROM shadow_strategy_registry WHERE strategy_code=%s", (code,)).fetchone() is None

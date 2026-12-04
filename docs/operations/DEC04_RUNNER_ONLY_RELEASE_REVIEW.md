@@ -33,3 +33,7 @@ Initial verify-only CI: 2,411 passed, one staging failover failure. The staging 
 ## Scoped shadow verify-only amendment
 
 The production main scopes shadow schema access to existing tables, valid indexes and enabled named append-only triggers, and requires the already-existing matching strategy registry activation. It neither executes shadow DDL nor creates a missing registry row; explicit administration/setup functions retain their existing behavior outside this scope. A missing prerequisite defers/fails the existing fail-isolated shadow lane, with its existing logs, not the primary forecast. Isolated tests check existing activation inside READ ONLY, a missing index and absent registration. Full catalog/trigger semantics, broader policy initialization and other entrypoints still require review; shadow failure reporting and coverage must be independently reconciled. No new research trial authorized.
+
+## Regression correction
+
+CI 47274720584: 2,412 passed, two failed. The configuration rejection log dropped the established TARGET_RUNTIME_NOT_ACTIVATABLE reason, now retained as a bounded known code. The shared test fixture does not clear the append-only shadow registry, so the missing-activation test now uses a distinct synthetic strategy and checks that no row or registry count changes. No runtime guard weakened. Revised exact CI required before acceptance.
