@@ -105,6 +105,7 @@ class PickCard:
     issued_price: Decimal | None = None
     issued_bookmaker: str | None = None
     current_offer_available: bool | None = None
+    current_offer_deadline: datetime | None = None
     original_model_player: str | None = None
     original_model_probability: Decimal | None = None
     original_model_result_status: str | None = None
@@ -603,6 +604,7 @@ def build_pick_card(
         issued_price=decision.market_decimal_price if issued else None,
         issued_bookmaker=decision.price_bookmaker_code if issued else None,
         current_offer_available=current_available,
+        current_offer_deadline=decision.current_offer_deadline if issued and available else None,
         original_model_player=match.selected_player if issued else None,
         original_model_probability=match.consensus_probability if issued else None,
         original_model_result_status=original_model_result_status if issued else None,

@@ -6,6 +6,8 @@ This module does not issue decisions or request fresh provider data.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from sports_edge_tennis.publication import PublicationError, validate_reference_at_publication
 
 from sports_edge_tennis.market.inactive_book_guard import exact_feed
@@ -15,16 +17,16 @@ from sports_edge_tennis.publication_control import load_publication_control_stat
 from sports_edge_tennis.odds.providers.oddspapi_tennis import extract_oddspapi_match_winner_prices
 
 
-def current_offer_available(conn, decision, *, now):
+def current_offer_deadline(conn, decision, *, now):
     if (decision.decision_status != "BET" or decision.published_at is None
             or decision.published_at > now or decision.decision_id is None
             or decision.selected_side not in (1, 2)
             or decision.market_decimal_price is None
             or not decision.issued_player or not decision.issued_opponent
             or not decision.price_source_system or not decision.price_bookmaker_code):
-        return False
+        return None
     if not load_publication_control_state(conn).enabled:
-        return False
+        return None
     # Only the exact published decision and linked offered observation can
     # establish provider event identity. Reject ambiguous or absent lineage.
     rows = conn.execute(
@@ -61,13 +63,13 @@ def current_offer_available(conn, decision, *, now):
         (now,now,now,now,decision.decision_id,decision.match_id,decision.prediction_run_id),
     ).fetchall()
     if len(rows) != 1:
-        return False
+        return None
     snapshot,payload,event,key,observed,ttl,old1,old2,cur1,cur2,start,status = rows[0]
     if (old1,old2)!=(cur1,cur2) or start is None or start<=now or status!="SCHEDULED":
-        return False
+        return None
     slug=exact_feed(payload,snapshot,event,key,observed)
     if slug is None:
-        return False
+        return None
     # Newest receipt for this exact bookmaker, not another book on the event.
     raw=conn.execute(
         """
@@ -80,29 +82,29 @@ def current_offer_available(conn, decision, *, now):
         ORDER BY received_at DESC, raw_odds_observation_id DESC LIMIT 1
         """,(event,now,now,now,slug)).fetchone()
     if raw is None:
-        return False
+        return None
     newest,receipt,raw_id,new_key,new_observed=raw
     if not isinstance(newest,dict) or not is_fresh(receipt,now,ttl):
-        return False
+        return None
     if any(str(newest.get(k))!=str(payload.get(k)) or newest.get(k) is None
            for k in ("participant1Id","participant2Id")):
-        return False
+        return None
     books=newest.get("bookmakerOdds")
     book=books.get(slug) if isinstance(books,dict) else None
     if not isinstance(book,dict) or book.get("bookmakerIsActive") is not True:
-        return False
+        return None
     markets=book.get('markets')
     market=markets.get('121') if isinstance(markets,dict) else None
     if not isinstance(market,dict) or market.get('marketActive') is not True:
-        return False
+        return None
     prices=extract_oddspapi_match_winner_prices(newest,bookmaker=slug)
     if prices is None:
-        return False
+        return None
     # Verify the actual provider player mapping before comparing prices. A
     # price appearing on either side of the raw pair is not ownership proof.
     provider_ids = [str(newest[k]) for k in ("participant1Id", "participant2Id")]
     if len(set(provider_ids)) != 2:
-        return False
+        return None
     mapping_rows = conn.execute(
         """SELECT source_player_id, player_id FROM player_source_ids
            WHERE source_system='ODDSPAPI' AND source_player_id=ANY(%s)""",
@@ -110,7 +112,7 @@ def current_offer_available(conn, decision, *, now):
     ).fetchall()
     ordered_prices = canonical_pair(prices, provider_ids, mapping_rows, (cur1, cur2))
     if ordered_prices is None:
-        return False
+        return None
     all_quotes = load_match_winner_odds(conn, match_id=decision.match_id, decision_as_of=now)
     quotes = [q for q in all_quotes if q.source_system == decision.price_source_system
                 and q.bookmaker_code == decision.price_bookmaker_code]
@@ -118,22 +120,22 @@ def current_offer_available(conn, decision, *, now):
     for side, price in zip(("PLAYER_1", "PLAYER_2"), ordered_prices):
         candidates = [q for q in quotes if q.selection_type == side]
         if not candidates:
-            return False
+            return None
         q = max(candidates, key=lambda q: (q.source_observed_at, q.as_of, q.odds_snapshot_id))
         if (q.market_status != "OPEN" or q.decimal_price != price
                 or not is_fresh(q.source_observed_at, now, ttl)
                 or exact_feed(newest,q.source_snapshot_id,event,new_key,new_observed)!=slug):
-            return False
+            return None
         latest.append(q)
     if latest[decision.selected_side - 1].decimal_price != decision.market_decimal_price:
-        return False
+        return None
     links = conn.execute(
         """SELECT odds_snapshot_id FROM odds_snapshots
            WHERE odds_snapshot_id=ANY(%s) AND raw_odds_observation_id=%s
              AND ingested_at<=%s AND created_at<=%s""",
         ([q.odds_snapshot_id for q in latest],raw_id,now,now)).fetchall()
     if {r[0] for r in links} != {q.odds_snapshot_id for q in latest}:
-        return False
+        return None
     # Revalidate the reference used in the original commercial assessment.
     # A changed reference requires reassessment, not a rewritten issued pick.
     reference_rows = conn.execute(
@@ -149,10 +151,20 @@ def current_offer_available(conn, decision, *, now):
     try:
         validate_reference_at_publication(reference_rows, all_quotes)
     except PublicationError:
-        return False
+        return None
     reference_ids = {r[1] for r in reference_rows}
-    return all(is_fresh(q.source_observed_at, now, ttl)
-               for q in all_quotes if q.odds_snapshot_id in reference_ids)
+    references = [q for q in all_quotes if q.odds_snapshot_id in reference_ids]
+    if len(reference_ids) != 2 or len(references) != 2 or not all(
+            is_fresh(q.source_observed_at, now, ttl) for q in references):
+        return None
+    lifetime = timedelta(minutes=ttl)
+    deadline = min(start, receipt + lifetime,
+                   *(q.source_observed_at + lifetime for q in [*latest, *references]))
+    return deadline if deadline > now else None
+
+
+def current_offer_available(conn, decision, *, now):
+    return current_offer_deadline(conn, decision, now=now) is not None
 
 
 def canonical_pair(prices, provider_ids, mapping_rows, canonical_ids):

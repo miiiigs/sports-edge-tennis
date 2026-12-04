@@ -67,6 +67,17 @@ logger = logging.getLogger(__name__)
 _TIMEZONE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 
 
+def offer_budget_ms(cards, *, now):
+    """Conservative page-wide budget. No current offer may extend another."""
+    active = [card for card in cards if card.is_actionable_bet]
+    if not active:
+        return 30000
+    deadlines = [card.current_offer_deadline for card in active]
+    if any(d is None or d.tzinfo is None for d in deadlines):
+        return 0
+    return max(0, min(30000, int((min(deadlines)-now).total_seconds()*1000)))
+
+
 class DashboardTemplates(Jinja2Templates):
     """Jinja2 templates that always know the selected dashboard time zone.
 
@@ -89,6 +100,10 @@ class DashboardTemplates(Jinja2Templates):
             "tz_date",
             lambda value, fmt="%a %d %b %Y": format_dashboard_date(value, tz, fmt),
         )
+        if name in ("today.html", "value.html") and not merged.get("demo_mode"):
+            cards = (merged["today_picks"].picks if name == "today.html"
+                     else merged["value_picks"])
+            merged["offer_budget_ms"] = offer_budget_ms(cards, now=datetime.now(UTC))
         return super().TemplateResponse(request, name, merged, *args, **kwargs)
 
 
@@ -466,6 +481,7 @@ def _pick_payload(pick) -> dict:
         "is_actionable_bet": pick.is_actionable_bet,
         "offered_price": str(pick.offered_price) if pick.is_actionable_bet and pick.offered_price else None,
         "current_offer_available": pick.current_offer_available,
+        "current_offer_deadline": pick.current_offer_deadline.isoformat() if pick.current_offer_deadline else None,
         "issued_price": str(pick.issued_price) if pick.issued_price is not None else None,
         "issued_bookmaker": pick.issued_bookmaker,
         "issued_at": pick.published_at.isoformat() if pick.published_at else None,

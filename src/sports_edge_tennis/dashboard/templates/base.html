@@ -72,7 +72,7 @@
     <noscript><p>Enable JavaScript and reload to view current offers.</p></noscript>
   </section>
   {% endif %}
-  <main class="page" id="main"{% if guarded_offer_view %} hidden inert{% endif %}>
+  <main class="page" id="main"{% if guarded_offer_view %} hidden inert data-offer-budget-ms="{{ offer_budget_ms | default(0) }}"{% endif %}>
     {% block content %}{% endblock %}
   </main>
   {% if guarded_offer_view %}

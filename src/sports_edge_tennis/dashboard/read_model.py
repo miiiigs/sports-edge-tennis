@@ -523,14 +523,17 @@ def get_issued_market_decisions(
     issued_bets = _issued_decisions_for_status(conn, run_ids, "BET")
     blocked_only = _issued_decisions_for_status(conn, run_ids, "VETOED")
     if current_at is not None:
-        from sports_edge_tennis.dashboard.current_offer import current_offer_available
+        from sports_edge_tennis.dashboard.current_offer import current_offer_deadline
         # No current offer unless the exact published selection has fresh evidence.
         latest_issued = _issued_decisions_for_status(conn, run_ids, 'BET', latest=True)
         # Never fall back to an earlier, more attractive price when a newer
         # genuinely issued decision is unavailable. The first-issued reader
         # remains separate for the historical record.
-        issued_bets = {mid: replace(bet, current_offer_available=current_offer_available(conn, bet, now=current_at))
-                       for mid, bet in latest_issued.items()}
+        issued_bets = {}
+        for mid, bet in latest_issued.items():
+            deadline = current_offer_deadline(conn, bet, now=current_at)
+            issued_bets[mid] = replace(bet, current_offer_available=deadline is not None,
+                                       current_offer_deadline=deadline)
     return {**blocked_only, **issued_bets}
 
 

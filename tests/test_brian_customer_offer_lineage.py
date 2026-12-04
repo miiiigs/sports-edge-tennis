@@ -109,6 +109,9 @@ def test_current_offer_guard_checks_same_feed_receipt_price_and_suspension(monke
     monkeypatch.setattr(guard,"load_match_winner_odds",lambda *a,**k:quotes)
     d=replace(bet(),published_at=observed)
     assert guard.current_offer_available(Connection(newer.payload),d,now=NOW)
+    references[0].source_observed_at=NOW-timedelta(minutes=15)+timedelta(seconds=2)
+    assert guard.current_offer_deadline(Connection(newer.payload),d,now=NOW)==NOW+timedelta(seconds=2)
+    references[0].source_observed_at=received
     references[0].market_status="SUSPENDED"
     assert not guard.current_offer_available(Connection(newer.payload),d,now=NOW)
     references[0].market_status="OPEN"
@@ -143,3 +146,16 @@ def test_persisted_issued_decision_with_unknown_availability_is_history_only():
     assert payload["offered_price"] is None and payload["stake"] is None
     assert payload["guide_odds"] is None
     assert payload["issued_price"]=="1.90" and payload["issued_at"]==NOW.isoformat()
+
+
+def test_page_budget_uses_earliest_deadline_and_fails_closed():
+    from datetime import timedelta
+    from types import SimpleNamespace
+    from sports_edge_tennis.dashboard.app import offer_budget_ms
+    def card(seconds):
+        return SimpleNamespace(is_actionable_bet=True,
+            current_offer_deadline=NOW+timedelta(seconds=seconds) if seconds is not None else None)
+    assert offer_budget_ms([card(2),card(11)],now=NOW)==2000
+    assert offer_budget_ms([card(60)],now=NOW)==30000
+    assert offer_budget_ms([card(0)],now=NOW)==0
+    assert offer_budget_ms([card(None)],now=NOW)==0

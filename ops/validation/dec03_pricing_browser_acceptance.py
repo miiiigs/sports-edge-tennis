@@ -17,7 +17,7 @@ BASE = "http://acceptance.invalid/today"
 HEADERS = {"Cache-Control": "private, no-store", "Pragma": "no-cache"}
 
 
-def document(price=None, *, halted=False):
+def document(price=None, *, halted=False, budget=30000):
     if halted:
         return "<h1>Current offers temporarily unavailable</h1><a href='/history'>History</a>"
     active = price is not None and Decimal(price) >= MIN
@@ -25,7 +25,7 @@ def document(price=None, *, halted=False):
                else "<p id='unavailable'>No actionable offer</p>")
     return ("<!doctype html><html><head><style>#main[hidden],#offer-freshness-notice[hidden]{display:none!important}</style></head>"
             "<body><section id='offer-freshness-notice'>Checking current availability</section>"
-            "<main id='main' hidden inert>"+content+"</main>"
+            f"<main id='main' hidden inert data-offer-budget-ms='{budget}'>"+content+"</main>"
             "<script src='/static/offer-freshness.js'></script></body></html>")
 
 
@@ -61,7 +61,12 @@ async def main():
                 failed_refresh.set()
                 return
             q = parse_qs(url.query)
-            if q.get("state") == ["new"]:
+            if q.get("state") == ["expired-transit"]:
+                await asyncio.sleep(.35)
+                body = document("1.50", budget=100)
+            elif q.get("state") == ["short-budget"]:
+                body = document("1.50", budget=1800)
+            elif q.get("state") == ["new"]:
                 body = document("1.41")
             elif q.get("state") == ["suspended"]:
                 await route.fulfill(status=503, headers=HEADERS, content_type="text/html",
@@ -141,6 +146,18 @@ async def main():
         await expect(page.locator("#offer")).to_be_hidden(timeout=5000)
         assert await page.locator("#main").get_attribute("inert") is not None
         print("PASS: offline concealment (browser event)")
+        await context.set_offline(False)
+        expiry_page = await context.new_page()
+        await expiry_page.goto(BASE+"?state=expired-transit", wait_until="load")
+        await expect(expiry_page.locator("#offer")).to_be_hidden()
+        assert await expiry_page.locator("#main").get_attribute("inert") is not None
+        print("PASS: expired in-flight response never reveals price and stake")
+        await expiry_page.goto(BASE+"?state=short-budget", wait_until="load")
+        await expect(expiry_page.locator("#offer")).to_be_visible()
+        # Stop the next navigation from supplying a fresh synthetic budget.
+        fail_next = True
+        await expect(expiry_page.locator("#offer")).to_be_hidden(timeout=5000)
+        print("PASS: underlying expiry shortens screen lease")
         await browser.close()
 
 
