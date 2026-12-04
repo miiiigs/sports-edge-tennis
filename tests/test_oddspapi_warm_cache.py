@@ -241,3 +241,47 @@ def test_cached_fixture_state_conflicts_also_hold_both_books():
         merged,=merge_oddspapi_odds_books([],ordered,trusted_fixture_ids=(FIXTURE_ID,))
         assert all(p["_brazzy365_market_hold"]=="FIXTURE_STATE_CONFLICT"
                    for p in merged["bookmakerOdds"].values())
+
+
+def test_multi_request_receipts_survive_merge_and_ingestion(monkeypatch):
+    from sports_edge_tennis.live import oddspapi
+    start = datetime(2026, 12, 4, 6, tzinfo=UTC)
+    later = start + timedelta(seconds=9)
+    base = _board_payload()
+    def fetch(*args, bookmaker, **kwargs):
+        at = start if bookmaker == "pinnacle+30" else later
+        return at, [dict(base, bookmakerOdds={bookmaker: base["bookmakerOdds"][bookmaker]})]
+    monkeypatch.setattr(oddspapi, "fetch_oddspapi_tennis_odds_by_tournaments", fetch)
+    monkeypatch.setattr(oddspapi.time, "sleep", lambda *_: None)
+    aggregate, rows, used = oddspapi.fetch_oddspapi_tennis_odds_for_books(
+        "synthetic", tournament_ids=(34770,), bookmakers=("pinnacle+30","bet365"))
+    assert aggregate == later and used == 2
+    captured, _ = _install_fakes(monkeypatch, resolutions=OddspapiEventResolution("EXISTING",130870,None,1))
+    for ordered in (rows,rows[::-1]):
+        captured.clear()
+        merged = merge_oddspapi_odds_books([],ordered,trusted_fixture_ids=(FIXTURE_ID,))
+        oddspapi_odds.ingest_oddspapi_tennis_odds(_TxConn(),payload_rows=merged,
+            received_at=aggregate,candidate_match_ids=(130870,))
+        clocks = {o.markets[0].provider_bookmaker_key:o.received_at for o in captured}
+        assert clocks == {"pinnacle+30":start,"bet365":later}
+        boundary = start + timedelta(seconds=903)
+        assert not is_fresh(clocks["pinnacle+30"],boundary,15)
+        assert is_fresh(clocks["bet365"],boundary,15)
+
+
+def test_duplicate_receipt_never_extends_earlier_clock():
+    base = _board_payload()
+    start = datetime(2026,12,4,6,tzinfo=UTC)
+    rows = [dict(base, bookmakerOdds={"bet365":base["bookmakerOdds"]["bet365"]},
+                 _brazzy365_request_receipts={"bet365":at.isoformat()})
+            for at in (start,start+timedelta(seconds=9))]
+    for ordered in (rows,rows[::-1]):
+        merged, = merge_oddspapi_odds_books([],ordered,trusted_fixture_ids=(FIXTURE_ID,))
+        assert merged["_brazzy365_book_receipts"]["bet365"] == start.isoformat()
+
+
+def test_unexpected_book_in_tagged_response_is_held():
+    row = dict(_board_payload(),_brazzy365_request_receipts={"bet365":"2026-12-04T06:00:00+00:00"})
+    merged,=merge_oddspapi_odds_books([], [row],trusted_fixture_ids=(FIXTURE_ID,))
+    assert merged["bookmakerOdds"]["pinnacle+30"]["_brazzy365_market_hold"]=="REQUEST_RECEIPT_UNPROVEN"
+    assert "pinnacle+30" not in merged["_brazzy365_book_receipts"]

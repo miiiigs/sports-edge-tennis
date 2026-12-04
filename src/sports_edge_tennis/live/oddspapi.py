@@ -179,6 +179,14 @@ def fetch_oddspapi_tennis_odds_for_books(
     received_at: datetime | None = None
     first = True
 
+    def _record_receipt(chunk_rows, book, receipt):
+        # Local transport evidence, never a supplier generation or change time.
+        # Overwrite the reserved field even if a provider response contains it.
+        if receipt.tzinfo is None or receipt.utcoffset() is None:
+            raise ValueError("board receipt must be timezone-aware")
+        for row in chunk_rows:
+            rows.append({**row, "_brazzy365_request_receipts": {book: receipt.isoformat()}})
+
     def _pace() -> None:
         nonlocal first
         if not first:
@@ -202,7 +210,7 @@ def fetch_oddspapi_tennis_odds_for_books(
                 )
                 requests_used += 1
                 stats["batch_requests"] += 1
-                rows.extend(chunk_rows)
+                _record_receipt(chunk_rows, book, received_at)
                 continue
             except TransportError as exc:
                 requests_used += 1
@@ -233,7 +241,7 @@ def fetch_oddspapi_tennis_odds_for_books(
                         ledger=ledger,
                     )
                     stats["fallback_ok"] += 1
-                    rows.extend(chunk_rows)
+                    _record_receipt(chunk_rows, book, received_at)
                 except TransportError as inner:
                     if inner.kind == "HTTP_404":
                         stats["fallback_404"] += 1
@@ -336,19 +344,39 @@ def merge_oddspapi_odds_books(
             or any(value != states[0] for value in states[1:])
         )
         by_book: dict[str, list[Any]] = {}
+        receipts_by_book: dict[str, list[datetime | None]] = {}
+        tagged = any("_brazzy365_request_receipts" in row for row in rows)
         for row in rows:
             for key, value in row.items():
-                if key != "bookmakerOdds" and key not in identity_keys:
+                if key not in ("bookmakerOdds", "_brazzy365_request_receipts",
+                               "_brazzy365_book_receipts") and key not in identity_keys:
                     target[key] = value
             books = row.get("bookmakerOdds")
             if isinstance(books, Mapping):
                 for slug, payload in books.items():
-                    by_book.setdefault(str(slug), []).append(payload)
+                    slug = str(slug)
+                    by_book.setdefault(slug, []).append(payload)
+                    if tagged:
+                        clocks = row.get("_brazzy365_request_receipts")
+                        receipt = None
+                        if isinstance(clocks, Mapping) and isinstance(clocks.get(slug), str):
+                            try:
+                                receipt = _parse_timestamp(clocks[slug], "invalid local receipt")
+                            except (TypeError, ValueError):
+                                pass
+                        receipts_by_book.setdefault(slug, []).append(receipt)
         result_books = {}
+        merged_receipts = {}
         # Preserve existing discovery books only when actually repeated in
         # board rows: do not relabel discovery-only odds as a fresh board.
         for slug, payloads in by_book.items():
-            if binding_bad:
+            clocks = receipts_by_book.get(slug, [])
+            receipt_bad = tagged and (not clocks or any(c is None for c in clocks))
+            if tagged and not receipt_bad:
+                merged_receipts[slug] = min(clocks).isoformat()
+            if receipt_bad:
+                result_books[slug] = _hold_book("REQUEST_RECEIPT_UNPROVEN", payloads)
+            elif binding_bad:
                 result_books[slug] = _hold_book("IDENTITY_CONFLICT", payloads)
             elif state_bad:
                 result_books[slug] = _hold_book("FIXTURE_STATE_CONFLICT", payloads)
@@ -364,6 +392,10 @@ def merge_oddspapi_odds_books(
         if state_bad:
             target["_brazzy365_conflicting_fixture_states"] = states
             target.pop("statusId", None)
+        target.pop("_brazzy365_request_receipts", None)
+        target.pop("_brazzy365_book_receipts", None)
+        if tagged:
+            target["_brazzy365_book_receipts"] = merged_receipts
         target["bookmakerOdds"] = result_books
         merged.append(target)
     return merged
