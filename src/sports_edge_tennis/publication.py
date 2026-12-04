@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from collections.abc import Callable
 
 import psycopg
 
@@ -20,6 +21,7 @@ def publish_new_bet_decision(
     *,
     decision_id: int,
     published_at: datetime,
+    pending_review_fence: Callable[..., bool] | None = None,
 ) -> datetime:
     """Stamp a newly persisted final BET as client-published exactly once.
 
@@ -98,6 +100,31 @@ def publish_new_bet_decision(
     ):
         raise PublicationError("BET decision is missing publication price lineage")
 
+    reference_rows = conn.execute(
+        """SELECT l.snapshot_role::text, o.odds_snapshot_id, o.source_system,
+                  o.bookmaker_code, o.selection_type::text, o.source_snapshot_id
+           FROM decision_odds_snapshots l
+           JOIN odds_snapshots o ON o.odds_snapshot_id=l.odds_snapshot_id
+           WHERE l.decision_id=%s AND l.snapshot_role IN
+               ('REFERENCE_PLAYER_1','REFERENCE_PLAYER_2')""",
+        (decision_id,),
+    ).fetchall()
+
+    # Explicit isolated review dependency only. Use the exact source/book
+    # identities from persisted lineage; do not guess provider aliases.
+    # The callback must keep both scope locks in this transaction through commit.
+    if pending_review_fence is not None:
+        by_role = {r[0]: r for r in reference_rows}
+        if len(reference_rows) != 2 or set(by_role) != {"REFERENCE_PLAYER_1","REFERENCE_PLAYER_2"}:
+            raise PublicationError("pending review reference lineage missing")
+        a,b = by_role["REFERENCE_PLAYER_1"],by_role["REFERENCE_PLAYER_2"]
+        if a[2:4] != b[2:4] or a[5] != b[5] or (a[4],b[4]) != ("PLAYER_1","PLAYER_2"):
+            raise PublicationError("pending review reference lineage inconsistent")
+        if not pending_review_fence(conn, match_id=match_id,
+                offered_identity=(price_source_system,price_bookmaker_code),
+                reference_identity=(a[2],a[3])):
+            raise PublicationError("pending review market pair unavailable")
+
     # Market already validated snapshots for which BOTH source_observed_at and
     # as_of were <= decision_as_of. A snapshot is newly visible before publication
     # when either timestamp crossed that decision boundary and both are now within
@@ -158,15 +185,6 @@ def publish_new_bet_decision(
     # The decision's reference pair is also part of the commercial evidence.
     # A new reference generation requires reassessment, even at equal prices:
     # never publish against a mixed or withdrawn pair.
-    reference_rows = conn.execute(
-        """SELECT l.snapshot_role::text, o.odds_snapshot_id, o.source_system,
-                  o.bookmaker_code, o.selection_type::text, o.source_snapshot_id
-           FROM decision_odds_snapshots l
-           JOIN odds_snapshots o ON o.odds_snapshot_id=l.odds_snapshot_id
-           WHERE l.decision_id=%s AND l.snapshot_role IN
-               ('REFERENCE_PLAYER_1','REFERENCE_PLAYER_2')""",
-        (decision_id,),
-    ).fetchall()
     validate_reference_at_publication(reference_rows, load_match_winner_odds(
         conn, match_id=match_id, decision_as_of=published_at))
 
