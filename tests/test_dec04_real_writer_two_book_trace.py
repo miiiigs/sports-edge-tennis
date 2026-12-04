@@ -5,6 +5,8 @@ not acceptance of customer protection while an observation is uncommitted.
 No supplier, production database or graphical browser is used.
 """
 from copy import deepcopy
+from pathlib import Path
+from sports_edge_tennis.live.pending_acquisition_review import begin_broad_many, lock_verified_pair
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 import psycopg
@@ -22,8 +24,20 @@ from test_dec02_runner_dashboard_trace import _seed_trace_run, _seed_trace_manag
 from test_dashboard_issued_picks_postgres import _seed_configs, SHARP
 from test_oddspapi_tennis_provider import _event
 
+@pytest.fixture
+def review_tables(db):
+    sql = Path(__file__).resolve().parents[1] / "ops/validation/proposals/pending_market_gate.sql"
+    db.execute(sql.read_text(encoding="utf-8"))
+    try:
+        yield
+    finally:
+        db.execute("DROP TABLE pending_market_gate_prototype")
+        db.execute("DROP TABLE pending_book_scope_prototype")
+
+
 @pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
-def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withdrawn):
+@pytest.mark.parametrize("protected",[False,True])
+def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withdrawn,protected,review_tables):
     start=datetime.now(UTC)+timedelta(hours=3)
     mid,_,_=_canonical_match(db,start=start,observed_at=datetime.now(UTC)-timedelta(minutes=1))
     configs=_seed_configs(db)
@@ -73,6 +87,25 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     day=start.date()
     decision=get_issued_market_decisions(db,day,current_at=datetime.now(UTC))[mid]
     assert current_offer_available(db,decision,now=datetime.now(UTC))
+    # Map the exact source/code identities for this isolated fixture only.
+    # Production provider-identity binding is not inferred from this control.
+    def fence(conn, *, match_id, offered_identity, reference_identity):
+        assert offered_identity[1] == "BET365"
+        assert reference_identity[1] == "PINNACLE"
+        return lock_verified_pair(conn,match_id=match_id,
+            offered_book="bet365",reference_book="pinnacle+30")
+    def guarded():
+        with db.transaction():
+            return current_offer_available(db,decision,now=datetime.now(UTC),
+                                           pending_review_fence=fence)
+    if protected:
+        for slug in ("bet365","pinnacle+30"):
+            db.execute("""INSERT INTO pending_book_scope_prototype
+                (bookmaker,generation,state) VALUES (%s,1,'IDLE')""",(slug,))
+            db.execute("""INSERT INTO pending_market_gate_prototype
+                (match_id,bookmaker,generation,state,evidence_ref)
+                VALUES (%s,%s,1,'VERIFIED','synthetic-control')""",(mid,slug))
+        assert guarded()
     negative=deepcopy(payload)
     book=negative["bookmakerOdds"][withdrawn]
     book["suspended"]=True
@@ -80,13 +113,20 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     book["markets"]={}
     negative["bookmakerOdds"]={withdrawn:book}
     with psycopg.connect(postgres_dsn,autocommit=True) as writer:
+        if protected:
+            begin_broad_many(writer,[withdrawn])
+            assert not guarded()
         with writer.transaction():
             result=ingest(writer,[negative],"negative")
             assert result.normalized_quotes==0
             # MVCC cannot see uncommitted raw rows. This is a known failure
             # of the current acceptance requirement, not a passing safety test.
-            assert current_offer_available(db,decision,now=datetime.now(UTC)), "pending gap changed: reassess acceptance"
+            assert current_offer_available(db,decision,now=datetime.now(UTC)), "unfenced control changed"
+            if protected:
+                assert not guarded()
         assert not current_offer_available(db,decision,now=datetime.now(UTC))
+        if protected:
+            assert not guarded()
     state=load_match_winner_odds(db,match_id=mid,decision_as_of=datetime.now(UTC))
     target="BET365" if withdrawn=="bet365" else "PINNACLE"
     target_quotes=[q for q in state if q.bookmaker_code==target]
