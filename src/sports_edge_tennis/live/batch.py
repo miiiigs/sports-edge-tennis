@@ -640,6 +640,9 @@ def _run_batch(
     else:
         circuit_decision = provider_decision
     provider_authority = circuit_decision.authority
+    if pending_review_before_attempt is not None and provider_authority.odds_mode != TARGET_ODDS_MODE:
+        _log("BLOCKED_PENDING_REVIEW_UNSUPPORTED_ODDS_AUTHORITY")
+        return 2
     provider_env = circuit_decision.apply_env(os.environ)
     # API_TENNIS + ODDSPAPI_TENNIS is admitted only by load_provider_authority's
     # explicit authorization gate; readiness is asserted below like every pair.
@@ -1173,7 +1176,7 @@ def _run_batch(
 
 
             policy = None
-            if prediction_run_ids or candidate_match_ids:
+            if (prediction_run_ids or candidate_match_ids) and pending_review_before_attempt is None:
                 policy = ensure_market_policy_version_v2(conn)
                 market_as_of = max(market_as_of, datetime.now(timezone.utc))
 
