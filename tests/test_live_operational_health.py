@@ -23,6 +23,8 @@ class _Cursor:
 class _Conn:
     def __init__(self, row=None):
         self.row = (*row, None) if row is not None and len(row) == 3 else row
+        if self.row is not None and len(self.row) == 4:
+            self.row = (*self.row, self.row[1])
         self.calls = []
 
     def execute(self, sql, params=()):
@@ -256,3 +258,22 @@ def test_exact_reported_run_ids_replace_window_and_missing_ids_warn():
             require_exact_attribution=True)
         assert health.status == "WARNING"
         assert "RUN_ATTRIBUTION_UNVERIFIED" in health.notes
+
+
+def test_unique_fixture_accounting_on_every_terminal_path():
+    for live_status,failed_slates,action in ((0,0,"ENABLE"),(0,1,"ENABLE"),
+                                              (0,0,"HALT"),(2,1,"HALT")):
+        conn = _Conn((7,114,NOW,action,37))
+        health = evaluate_live_operational_health(
+            conn,cycle_started_at=CYCLE_START,live_status=live_status,
+            failed_slates=failed_slates,prediction_run_ids=tuple(range(2968,2975)))
+        assert health.target_count == 114
+        assert "unique_fixtures=37 repeated_evaluations=77" in health.notes
+        assert "count(DISTINCT prt.match_id)" in conn.calls[0][0]
+        assert "run_attribution=EXACT_REPORTED_IDS" in health.notes
+
+def test_invalid_distinct_fixture_count_is_not_silently_accepted():
+    import pytest
+    with pytest.raises(RuntimeError,match="invalid fixture accounting"):
+        evaluate_live_operational_health(_Conn((1,3,NOW,"HALT",4)),
+            cycle_started_at=CYCLE_START,live_status=0)
