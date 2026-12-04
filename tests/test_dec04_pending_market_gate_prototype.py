@@ -15,6 +15,10 @@ def gate(db, postgres_dsn):
     try:
         yield db,postgres_dsn
     finally:
+        # The shared db fixture does not reset the request ledger. Remove only
+        # this isolated fixture's synthetic rows, even on assertion failure.
+        db.execute("DELETE FROM oddspapi_request_ledger WHERE correlation_id = %s",
+                   ("synthetic-pending-transport",))
         db.execute("DROP TABLE pending_market_gate_prototype")
         db.execute("DROP TABLE pending_book_scope_prototype")
 
