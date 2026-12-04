@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Mapping, Sequence
 
@@ -141,7 +141,17 @@ def ingest_oddspapi_tennis_odds(
                 allowed_bookmakers=(bookmaker,),
             )
             if not observation.markets:
-                continue
+                # An explicitly returned book can convey negative or unknown
+                # state even without a normalized pair. Never invent a book
+                # observation for an absent/unrequested book.
+                books = observation.payload.get("bookmakerOdds")
+                if not isinstance(books, dict) or bookmaker not in books:
+                    continue
+                book = dict(books[bookmaker])
+                book.setdefault("_brazzy365_market_hold", "INCOMPLETE_OR_UNUSABLE_PAIR")
+                observation = replace(observation, payload={
+                    **observation.payload, "bookmakerOdds": {bookmaker: book},
+                })
             result = ingest_provider_observation(conn, observation)
             normalized_quotes += (
                 result.normalized_inserted + result.normalized_existing

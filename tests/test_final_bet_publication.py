@@ -456,3 +456,21 @@ def test_later_publication_halt_does_not_rewrite_already_published_bet(
         "SELECT published_at FROM decisions WHERE prediction_run_id = %s",
         (run_id,),
     ).fetchone()[0] == _utc(10, 46)
+
+
+@pytest.mark.parametrize("price", ["2.00", "1.90"])
+def test_reference_new_leg_before_publication_requires_fresh_decision(db, price):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    moved_at = _utc(10,45) + timedelta(seconds=30)
+    db.execute(
+        """INSERT INTO odds_snapshots
+           (match_id,source_system,bookmaker_code,market_type,selection_type,
+            decimal_price,market_status,source_snapshot_id,source_record_hash,
+            source_observed_at,as_of,ingested_at)
+           VALUES (%s,'SHARP','PINNACLE','MATCH_WINNER','PLAYER_1',%s,
+                   'OPEN','reference-new-leg','reference-new-leg-p1',%s,%s,%s)""",
+        (match_id,Decimal(price),moved_at,moved_at,moved_at))
+    with pytest.raises(PublicationError, match="reference observation changed"):
+        _run_market(db,run_id)
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0]==0
