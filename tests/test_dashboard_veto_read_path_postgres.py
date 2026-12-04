@@ -304,9 +304,12 @@ def test_real_vetoed_decision_reaches_dashboard_without_becoming_a_bet(
     assert len(by_match) == len(picks.picks) == 5
 
     assert by_match[m2_value].kind == VALUE_BET
-    assert by_match[m2_value].is_actionable_bet is True
-    assert by_match[m2_value].guide_odds_price == Decimal("2.05")
-    assert by_match[m2_value].guide_bookmaker == "UNIBET"
+    assert by_match[m2_value].is_actionable_bet is False
+    assert by_match[m2_value].guide_odds_price is None
+    assert by_match[m2_value].offered_price is None
+    assert by_match[m2_value].stake_text is None
+    assert by_match[m2_value].issued_price == Decimal("2.05")
+    assert by_match[m2_value].issued_bookmaker == "UNIBET"
 
     blocked = by_match[m3_veto]
     assert blocked.kind == BLOCKED
