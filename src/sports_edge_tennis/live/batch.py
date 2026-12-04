@@ -612,7 +612,11 @@ def _run_batch(
     summary_sink: Callable[[dict[str, int | tuple[int, ...]]], None] | None,
     *,
     provider_decision: provider_circuit.CircuitDecision | None = None,
+    pending_review_before_attempt: Callable[[], None] | None = None,
 ) -> int:
+    # Explicit isolated review dependency only. No CLI or environment activation.
+    # Until publication/delivery share this barrier, never evaluate commercial
+    # decisions in this review mode. The normal runner remains unchanged.
     try:
         configured_authority = load_provider_authority(os.environ)
     except ValueError as exc:
@@ -967,6 +971,10 @@ def _run_batch(
                         cycle_attempt_cap = OddspapiAttemptCap(
                             int(budget_policy.per_cycle_limit)
                         )
+                        review_kwargs = (
+                            {"before_attempt": pending_review_before_attempt}
+                            if pending_review_before_attempt is not None else {}
+                        )
                         discovery_ledger = OddspapiLedgerBinding(
                             conn=conn,
                             config=ledger_config,
@@ -974,6 +982,7 @@ def _run_batch(
                             classification="PRODUCTION",
                             correlation_id=correlation_id,
                             attempt_cap=cycle_attempt_cap,
+                            **review_kwargs,
                         )
                         qualification_ledger = OddspapiLedgerBinding(
                             conn=conn,
@@ -982,6 +991,7 @@ def _run_batch(
                             classification="PRODUCTION",
                             correlation_id=correlation_id,
                             attempt_cap=cycle_attempt_cap,
+                            **review_kwargs,
                         )
                         try:
                             now = market_as_of
@@ -1167,7 +1177,9 @@ def _run_batch(
                 policy = ensure_market_policy_version_v2(conn)
                 market_as_of = max(market_as_of, datetime.now(timezone.utc))
 
-            if prediction_run_ids and policy is not None:
+            if pending_review_before_attempt is not None:
+                _log("PENDING_REVIEW_COMMERCIAL_STAGES_SKIPPED")
+            if prediction_run_ids and policy is not None and pending_review_before_attempt is None:
                 for prediction_run_id in prediction_run_ids:
                     outcome = evaluate_and_persist_market_slate(
                         conn,
@@ -1230,7 +1242,7 @@ def _run_batch(
                                 f"latest_offered_at={latest_offered_at.isoformat() if latest_offered_at else '-'}"
                             )
 
-            if candidate_match_ids and policy is not None:
+            if candidate_match_ids and policy is not None and pending_review_before_attempt is None:
                 type_b_signals = scan_type_b_value_signals(
                     conn,
                     match_ids=candidate_match_ids,
