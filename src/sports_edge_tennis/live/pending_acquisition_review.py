@@ -73,3 +73,34 @@ class ReviewPendingAcquisition:
         actual = {book: (generation,state) for book,generation,state in rows}
         if actual != {book:(token,"PENDING") for book,token in self._tokens.items()}:
             raise PendingScopeBusy("pending acquisition ownership lost")
+
+
+def lock_verified_pair(conn, *, match_id, offered_book, reference_book):
+    """Review-only transaction fence for a two-book verified pair.
+
+    Caller owns the outer READ COMMITTED transaction through its protected
+    operation/commit. All review writers must acquire book scope locks first.
+    Missing rows, missing evidence or pending/held states reject. The lock
+    does not assert supplier generation, quote TTL, or delivery after commit.
+    """
+    if conn.info.transaction_status.name != "INTRANS":
+        raise PendingScopeBusy("pair fence requires an active transaction")
+    if conn.execute("SHOW transaction_isolation").fetchone()[0] != "read committed":
+        raise PendingScopeBusy("pair fence requires read committed isolation")
+    if not offered_book or not reference_book or offered_book == reference_book:
+        return False
+    books = sorted((offered_book, reference_book))
+    # Never create a missing scope during a read. Lock existing scope rows in
+    # the same order as acquisition. No new hold can commit through this fence.
+    for book in books:
+        row = conn.execute("""SELECT state FROM pending_book_scope_prototype
+            WHERE bookmaker=%s FOR UPDATE""", (book,)).fetchone()
+        if row != ("IDLE",):
+            return False
+    for book in books:
+        row = conn.execute("""SELECT state,evidence_ref FROM pending_market_gate_prototype
+            WHERE match_id=%s AND bookmaker=%s FOR UPDATE""",
+            (match_id,book)).fetchone()
+        if row is None or row[0] != "VERIFIED" or not row[1] or not row[1].strip():
+            return False
+    return True
