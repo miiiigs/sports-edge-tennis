@@ -49,7 +49,8 @@ def evaluate_live_operational_health(
             max(cr.prediction_finalized_at),
             (SELECT action::text FROM publication_control_events
              ORDER BY created_at DESC, publication_control_event_id DESC
-             LIMIT 1)
+             LIMIT 1),
+            count(DISTINCT prt.match_id)::INTEGER
         FROM cycle_runs cr
         LEFT JOIN prediction_run_targets prt
           ON prt.prediction_run_id = cr.prediction_run_id
@@ -66,6 +67,11 @@ def evaluate_live_operational_health(
     target_count = int(row[1])
     latest_finalized_at = row[2]
     publication_action = row[3]
+    unique_fixtures = int(row[4])
+    if not 0 <= unique_fixtures <= target_count:
+        raise RuntimeError("invalid fixture accounting")
+    fixture_note = (f"unique_fixtures={unique_fixtures} "
+                    f"repeated_evaluations={target_count - unique_fixtures}")
     # A successful forecast cycle can encounter no BET and never reach the
     # publication guard. Read the authoritative control in the same snapshot
     # as health evidence; do not equate normal return with commercial readiness.
@@ -76,7 +82,7 @@ def evaluate_live_operational_health(
         attribution = "RECONCILIATION_REQUIRED"
         if live_status == 0:
             terminal_reason = "RUN_ATTRIBUTION_UNVERIFIED"
-    attribution_note = f"run_attribution={attribution} reported_run_ids={prediction_run_ids}"
+    attribution_note = f"run_attribution={attribution} reported_run_ids={prediction_run_ids} {fixture_note}"
 
     # A downstream failure does not erase production runs committed earlier
     # in this cycle. Query persisted evidence for both success and failure.
@@ -120,7 +126,7 @@ def evaluate_live_operational_health(
             target_count=0,
             latest_finalized_at=None,
             error_count=0,
-            notes="live_batch_status=0 but no completed production run was found in cycle",
+            notes=f"live_batch_status=0 but no completed production run was found in cycle {attribution_note}",
         )
 
     if failed_slates > 0:
@@ -134,7 +140,7 @@ def evaluate_live_operational_health(
             notes=(
                 f"completed_runs={completed_runs} failed_slates={failed_slates} "
                 f"partial_slate_failure=1 target_count={target_count} "
-                f"zero_volume={int(target_count == 0)}"
+                f"zero_volume={int(target_count == 0)} {attribution_note}"
             ),
         )
 
@@ -146,7 +152,7 @@ def evaluate_live_operational_health(
             target_count=0,
             latest_finalized_at=latest_finalized_at,
             error_count=0,
-            notes=f"completed_runs={completed_runs} target_count=0 zero_volume=1",
+            notes=f"completed_runs={completed_runs} target_count=0 zero_volume=1 {attribution_note}",
         )
 
     return LiveOperationalHealth(
