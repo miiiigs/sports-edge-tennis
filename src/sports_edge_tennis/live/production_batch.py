@@ -1036,8 +1036,31 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
     shadow_cycle_started_at = datetime.now(timezone.utc)
 
     try:
+        configured_authority = load_provider_authority(os.environ)
+    except (ValueError, RuntimeError) as exc:
+        _log(f"PROVIDER_AUTHORITY_BLOCKED error_type={type(exc).__name__}")
+        return 2
+
+    # Check the configured primary prerequisites before resolving the circuit:
+    # recovery probes can contact a provider. Conservative if fallback might
+    # otherwise be usable; schema repair must be an explicit operation.
+    try:
         with psycopg.connect(dsn, autocommit=True) as conn:
-            configured_authority = load_provider_authority(os.environ)
+            report = _verify_existing_runner_schema(
+                conn, require_oddspapi=configured_authority.odds_mode == TARGET_ODDS_MODE
+            )
+    except (psycopg.Error, OSError, RuntimeError, ValueError) as exc:
+        _log(f"SCHEMA_BOOTSTRAP_FAILED error_type={type(exc).__name__} mode=VERIFY_ONLY")
+        return 2
+    missing = sorted(name for name, ready in report["checks"].items() if not ready)
+    if not report["sentinels_ready"] or missing:
+        _log("SCHEMA_BOOTSTRAP_FAILED mode=VERIFY_ONLY missing=" + ",".join(missing))
+        return 2
+    _log("SCHEMA_PREFLIGHT status=EXISTING mode=VERIFY_ONLY "
+         f"publication_control={report['publication_control']}")
+
+    try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
             provider_decision = _resolve_provider_decision(
                 conn, configured_authority, env=os.environ
             )
@@ -1049,29 +1072,15 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
         return 2
 
     provider_authority = provider_decision.authority
+    if (provider_authority.odds_mode == TARGET_ODDS_MODE
+            and configured_authority.odds_mode != TARGET_ODDS_MODE):
+        _log("PROVIDER_AUTHORITY_BLOCKED reason=UNVERIFIED_ODDS_SCOPE")
+        return 2
     _log(
         "PROVIDER_AUTHORITY "
         f"data={provider_authority.data_mode} odds={provider_authority.odds_mode} "
         f"circuit={provider_decision.state} reason={provider_decision.reason}"
     )
-
-    try:
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            # This release path must never execute migration bootstrap SQL.
-            # Existing bootstrap helpers remain available for explicit,
-            # separately authorized schema administration.
-            report = _verify_existing_runner_schema(
-                conn, require_oddspapi=provider_authority.odds_mode == TARGET_ODDS_MODE
-            )
-    except (psycopg.Error, OSError, RuntimeError, ValueError) as exc:
-        _log(f"SCHEMA_BOOTSTRAP_FAILED error_type={type(exc).__name__} mode=VERIFY_ONLY")
-        return 2
-    missing = sorted(name for name, ready in report["checks"].items() if not ready)
-    if not report["sentinels_ready"] or missing:
-        _log("SCHEMA_BOOTSTRAP_FAILED mode=VERIFY_ONLY missing=" + ",".join(missing))
-        return 2
-    _log("SCHEMA_PREFLIGHT status=EXISTING mode=VERIFY_ONLY "
-         f"publication_control={report['publication_control']}")
 
     _live_batch_gap_cycle(
         dsn,

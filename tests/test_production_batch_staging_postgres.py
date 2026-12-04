@@ -149,6 +149,11 @@ def test_staging_production_batch_failover_then_recovery(
 
     with psycopg.connect(dsn, autocommit=True) as conn:
         _seed(conn)
+        # Explicit isolated setup; production must not bootstrap a missing policy.
+        production_batch._ensure_strict_manager_v2_schema(conn)
+        from sports_edge_tennis.validation.runner_release_preflight import inspect_runner_schema
+        report = inspect_runner_schema(conn)
+        assert report['sentinels_ready'], report
 
     monkeypatch.setattr(production_batch, "_live_batch_gap_cycle", lambda *a, **k: None)
     monkeypatch.setattr(production_batch, "_live_operational_health_cycle", lambda *a, **k: None)

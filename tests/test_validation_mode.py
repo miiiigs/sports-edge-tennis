@@ -308,7 +308,7 @@ def test_runner_schema_preflight_blocks_missing_schema_without_bootstrap(monkeyp
                  "_ensure_prediction_abstention_reason_schema",
                  "_ensure_tournament_identity_corrections_schema",
                  "_ensure_provider_fixture_metadata_schema","_ensure_a3_support_diagnostics_schema",
-                 "_ensure_oddspapi_ledger_schema","live_batch_main"):
+                 "_ensure_oddspapi_ledger_schema","live_batch_main","_resolve_provider_decision"):
         monkeypatch.setattr(production_batch,name,forbidden)
     monkeypatch.setattr(production_batch,"_verify_existing_runner_schema",
         lambda conn, **kwargs: {"checks":{"oddspapi_ledger":False},
