@@ -15,3 +15,9 @@ Before approval:
 After authorized release only: observe natural scheduled execution, exact deployed SHA, actual lock/start/end, run IDs and DB counts, unique/repeated targets, settlement/observer status, global HALT and zero new publications. Record partial failures, compare to prior evidence. If integrity or release scope fails, stop and use separately approved pinned rollback under HALT. Do not ENABLE or issue offers. No manual rerun.
 
 Known limits: upstream provider failure root cause unclassified; Chisinau original surface absent and completed; durable crash-before-return run ownership and exact scheduler ledger not established; observer receipt not independent; no pending-market runtime protection or genuine reopening. This package is a proposal, not operational acceptance or release authorization.
+
+## Read-only preflight and remaining startup DDL finding
+
+Added validation.runner_release_preflight.inspect_runner_schema: one bounded read-only repeatable-read transaction, existing bootstrap sentinel checks plus ledger column/index presence, explicit HALT state. It never invokes any bootstrap function. The isolated tests cover missing policy and missing index. No actual production run of the checker yet. These are necessary sentinels, not complete catalog/constraint/trigger equivalence or authorization.
+
+Important confirmed existing behavior: production_batch._ensure_oddspapi_ledger_schema executes the 0015 CREATE TABLE/INDEX IF NOT EXISTS SQL on every target-odds startup, even on a complete schema. Therefore unchanged migration files do NOT establish a DDL-free release. A separately reviewed startup guard must avoid this DDL (and fail closed on any missing bootstrap prerequisites), or Brian must explicitly approve the existing bootstrap behavior. Do not deploy until this and schema preflight, pinned rollback and exact-build acceptance are addressed. No runtime or migration changes in this amendment.
