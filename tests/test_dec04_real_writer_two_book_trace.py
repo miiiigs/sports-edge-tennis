@@ -25,7 +25,7 @@ from test_oddspapi_tennis_provider import _event
 @pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
 def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withdrawn):
     start=datetime.now(UTC)+timedelta(hours=3)
-    mid,_,_=_canonical_match(db,start=start)
+    mid,_,_=_canonical_match(db,start=start,observed_at=datetime.now(UTC)-timedelta(minutes=1))
     configs=_seed_configs(db)
     policy=ensure_market_policy_version_v1(db)
     payload=_event()
@@ -58,13 +58,17 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     evaluate_and_persist_market_slate(db,prediction_run_id=run,
         market_policy_version_id=policy.market_policy_version_id,decision_as_of=cutoff,
         market_execution_now=datetime.now(UTC),sharp_reference=SHARP)
-    # V1 evaluates and persists but does not publish; exercise the existing
-    # explicit publication boundary rather than changing frozen eligibility.
+    # The public Market entrypoint applies real Veto and publication. A
+    # fresh synthetic fixture is necessary; never bypass the kill-only guard.
     decision_row=db.execute("SELECT decision_id,decision_status::text,reason_code::text FROM decisions WHERE prediction_run_id=%s",(run,)).fetchone()
-    assert decision_row[1]=="BET", decision_row[2]
-    publish_new_bet_decision(db,decision_id=decision_row[0],published_at=datetime.now(UTC))
+    veto=db.execute("SELECT vetoed,triggered_codes FROM decision_veto_audits WHERE decision_id=%s",(decision_row[0],)).fetchone()
+    assert veto is not None
+    assert decision_row[1]=="BET", (decision_row[2],veto)
+    assert veto==(False,[])
     issued=db.execute("SELECT decision_id,published_at FROM decisions WHERE prediction_run_id=%s",(run,)).fetchone()
     assert issued[1] is not None
+    # Repeating the publication boundary is an immutable no-op.
+    assert publish_new_bet_decision(db,decision_id=issued[0],published_at=datetime.now(UTC))==issued[1]
     # Use exact issued row and its current read model, not an injected UI flag.
     day=start.date()
     decision=get_issued_market_decisions(db,day,current_at=datetime.now(UTC))[mid]
@@ -85,8 +89,11 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
         assert not current_offer_available(db,decision,now=datetime.now(UTC))
     state=load_match_winner_odds(db,match_id=mid,decision_as_of=datetime.now(UTC))
     target="BET365" if withdrawn=="bet365" else "PINNACLE"
-    assert all(q.market_status=="SUSPENDED" for q in state if q.bookmaker_code==target)
-    assert all(q.market_status=="OPEN" for q in state if q.bookmaker_code!=target)
+    target_quotes=[q for q in state if q.bookmaker_code==target]
+    other_quotes=[q for q in state if q.bookmaker_code!=target]
+    assert len(target_quotes)==len(other_quotes)==2
+    assert all(q.market_status=="SUSPENDED" for q in target_quotes)
+    assert all(q.market_status=="OPEN" for q in other_quotes)
     # Replaying an exact duplicate must not create another quote.
     duplicate=ingest(db,[payload],"initial",first_receipt)
     assert duplicate.normalized_quotes==4
