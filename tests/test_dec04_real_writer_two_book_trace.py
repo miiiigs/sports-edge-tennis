@@ -16,7 +16,8 @@ from sports_edge_tennis.live.oddspapi import merge_oddspapi_odds_books
 from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
 from sports_edge_tennis.market import ensure_market_policy_version_v1, evaluate_and_persist_market_slate
 from sports_edge_tennis.market.persistence import load_match_winner_odds
-from sports_edge_tennis.publication import publish_new_bet_decision
+from sports_edge_tennis.publication import PublicationError, publish_new_bet_decision
+from sports_edge_tennis.veto import integration
 from sports_edge_tennis.dashboard.read_model import get_issued_market_decisions
 from sports_edge_tennis.dashboard.current_offer import current_offer_available
 from test_api_tennis_oddspapi_pairing import _canonical_match
@@ -37,7 +38,7 @@ def review_tables(db):
 
 @pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
 @pytest.mark.parametrize("protected",[False,True])
-def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withdrawn,protected,review_tables):
+def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withdrawn,protected,review_tables,monkeypatch):
     start=datetime.now(UTC)+timedelta(hours=3)
     mid,_,_=_canonical_match(db,start=start,observed_at=datetime.now(UTC)-timedelta(minutes=1))
     configs=_seed_configs(db)
@@ -67,6 +68,27 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     cutoff=datetime.now(UTC)
     quotes=load_match_winner_odds(db,match_id=mid,decision_as_of=cutoff)
     assert len(quotes)==4 and all(q.market_status=="OPEN" for q in quotes)
+    # Map the exact source/code identities for this isolated fixture only.
+    # Production provider-identity binding is not inferred from this control.
+    def fence(conn, *, match_id, offered_identity, reference_identity):
+        assert offered_identity[1] == "BET365"
+        assert reference_identity[1] == "PINNACLE"
+        return lock_verified_pair(conn,match_id=match_id,
+            offered_book="bet365",reference_book="pinnacle+30")
+    def guarded():
+        with db.transaction():
+            return current_offer_available(db,decision,now=datetime.now(UTC),
+                                           pending_review_fence=fence)
+    if protected:
+        def guarded_publish(conn, **kwargs):
+            return publish_new_bet_decision(conn,pending_review_fence=fence,**kwargs)
+        monkeypatch.setattr(integration,"publish_new_bet_decision",guarded_publish)
+        for slug in ("bet365","pinnacle+30"):
+            db.execute("""INSERT INTO pending_book_scope_prototype
+                (bookmaker,generation,state) VALUES (%s,1,'IDLE')""",(slug,))
+            db.execute("""INSERT INTO pending_market_gate_prototype
+                (match_id,bookmaker,generation,state,evidence_ref)
+                VALUES (%s,%s,1,'VERIFIED','synthetic-control')""",(mid,slug))
     run=_seed_trace_run(db,cutoff,[(mid,2,"0.72",2,"0.70")],configs)
     _seed_trace_manager(db,run,mid,cutoff,status="CONSENSUS",side=2,prob="0.71")
     evaluate_and_persist_market_slate(db,prediction_run_id=run,
@@ -87,24 +109,7 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     day=start.date()
     decision=get_issued_market_decisions(db,day,current_at=datetime.now(UTC))[mid]
     assert current_offer_available(db,decision,now=datetime.now(UTC))
-    # Map the exact source/code identities for this isolated fixture only.
-    # Production provider-identity binding is not inferred from this control.
-    def fence(conn, *, match_id, offered_identity, reference_identity):
-        assert offered_identity[1] == "BET365"
-        assert reference_identity[1] == "PINNACLE"
-        return lock_verified_pair(conn,match_id=match_id,
-            offered_book="bet365",reference_book="pinnacle+30")
-    def guarded():
-        with db.transaction():
-            return current_offer_available(db,decision,now=datetime.now(UTC),
-                                           pending_review_fence=fence)
     if protected:
-        for slug in ("bet365","pinnacle+30"):
-            db.execute("""INSERT INTO pending_book_scope_prototype
-                (bookmaker,generation,state) VALUES (%s,1,'IDLE')""",(slug,))
-            db.execute("""INSERT INTO pending_market_gate_prototype
-                (match_id,bookmaker,generation,state,evidence_ref)
-                VALUES (%s,%s,1,'VERIFIED','synthetic-control')""",(mid,slug))
         assert guarded()
     negative=deepcopy(payload)
     book=negative["bookmakerOdds"][withdrawn]
@@ -116,6 +121,17 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
         if protected:
             begin_broad_many(writer,[withdrawn])
             assert not guarded()
+            # At this point the raw odds are unchanged. The actual market
+            # transaction must still refuse a new publication and roll back.
+            second_cutoff=datetime.now(UTC)
+            second_run=_seed_trace_run(db,second_cutoff,[(mid,2,"0.72",2,"0.70")],configs)
+            _seed_trace_manager(db,second_run,mid,second_cutoff,status="CONSENSUS",side=2,prob="0.71")
+            with pytest.raises(PublicationError,match="pending review market pair unavailable"):
+                evaluate_and_persist_market_slate(db,prediction_run_id=second_run,
+                    market_policy_version_id=policy.market_policy_version_id,decision_as_of=second_cutoff,
+                    market_execution_now=datetime.now(UTC),sharp_reference=SHARP)
+            assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(second_run,)).fetchone()[0]==0
+            assert db.execute("SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(second_run,)).fetchone()[0]>0
         with writer.transaction():
             result=ingest(writer,[negative],"negative")
             assert result.normalized_quotes==0
