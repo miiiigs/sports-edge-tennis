@@ -377,3 +377,51 @@ def test_review_guard_blocks_missing_schema_before_reservation(db,postgres_dsn):
             ledger.reserve(endpoint="oddspapi fixtures")
         assert db.execute("""SELECT count(*) FROM oddspapi_request_ledger
             WHERE correlation_id='synthetic-missing-pending-schema'""").fetchone()[0]==0
+
+
+@pytest.mark.parametrize("book",["offered","reference"])
+def test_verified_pair_fence_serializes_pending_writer(gate,book):
+    from sports_edge_tennis.live.pending_acquisition_review import lock_verified_pair
+    reader,dsn=gate
+    seed(reader)
+    def check(conn):
+        return lock_verified_pair(conn,match_id=1,offered_book="offered",
+                                  reference_book="reference")
+    with psycopg.connect(dsn,autocommit=True) as writer:
+        writer.execute("SET lock_timeout = '200ms'")
+        with reader.transaction():
+            assert check(reader)
+            # A real independent writer cannot commit its new pending state
+            # between the reader's verification and protected transaction end.
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                begin_broad(writer,book)
+            assert check(reader)
+        token=begin_broad(writer,book)
+        with reader.transaction():
+            assert not check(reader)
+        assert dispose_broad(writer,book,token)
+        with reader.transaction():
+            assert not check(reader)
+        assert finish(writer,1,book,begin(writer,1,book),verified=True,ref="synthetic-new")
+        with reader.transaction():
+            assert check(reader)
+
+
+def test_verified_pair_fence_refuses_missing_and_stale_transaction(gate):
+    from sports_edge_tennis.live.pending_acquisition_review import lock_verified_pair
+    reader,_dsn=gate
+    def check():
+        return lock_verified_pair(reader,match_id=1,offered_book="offered",
+                                  reference_book="reference")
+    with pytest.raises(PendingScopeBusy,match="active transaction"):
+        check()
+    with reader.transaction():
+        assert not check()
+    seed(reader)
+    with reader.transaction():
+        reader.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        with pytest.raises(PendingScopeBusy,match="read committed"):
+            check()
+    with reader.transaction():
+        assert not lock_verified_pair(reader,match_id=1,offered_book="offered",
+                                      reference_book="offered")
