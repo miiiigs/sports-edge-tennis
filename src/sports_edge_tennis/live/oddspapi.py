@@ -285,11 +285,14 @@ def merge_oddspapi_odds_books(
     Rows without a trusted identity are dropped (fail closed).
     """
     discovery: dict[str, dict[str, Any]] = {}
+    discovery_states: dict[str, list[Any]] = {}
     disputed = set()
     for row in fixture_rows:
         fixture_id = str(row.get("fixtureId") or "").strip()
         if not fixture_id:
             continue
+        if "statusId" in row:
+            discovery_states.setdefault(fixture_id, []).append(row["statusId"])
         if fixture_id in discovery:
             if _board_binding_conflicts(discovery[fixture_id], row):
                 disputed.add(fixture_id)
@@ -322,6 +325,16 @@ def merge_oddspapi_odds_books(
             _board_binding_conflicts(left, right)
             for i, left in enumerate(rows) for right in rows[i+1:]
         )
+        # Explicit state disagreement is not resolved by arrival order. A
+        # sparse board can omit status, but conflicting/invalid supplied
+        # values cannot be silently replaced by another bookmaker's state.
+        states = discovery_states.get(fixture_id, []) + [
+            row["statusId"] for row in rows if "statusId" in row
+        ]
+        state_bad = bool(states) and (
+            any(type(value) is not int for value in states)
+            or any(value != states[0] for value in states[1:])
+        )
         by_book: dict[str, list[Any]] = {}
         for row in rows:
             for key, value in row.items():
@@ -337,6 +350,8 @@ def merge_oddspapi_odds_books(
         for slug, payloads in by_book.items():
             if binding_bad:
                 result_books[slug] = _hold_book("IDENTITY_CONFLICT", payloads)
+            elif state_bad:
+                result_books[slug] = _hold_book("FIXTURE_STATE_CONFLICT", payloads)
             elif any(p != payloads[0] for p in payloads[1:]):
                 result_books[slug] = _hold_book("UNORDERED_BOOK_CONFLICT", payloads)
             else:
@@ -346,6 +361,9 @@ def merge_oddspapi_odds_books(
                 {k: row[k] for k in sorted(identity_keys) if k in row}
                 for row in rows
             ]
+        if state_bad:
+            target["_brazzy365_conflicting_fixture_states"] = states
+            target.pop("statusId", None)
         target["bookmakerOdds"] = result_books
         merged.append(target)
     return merged

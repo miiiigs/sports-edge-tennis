@@ -211,3 +211,33 @@ def test_hourly_refresh_advances_market_observation(monkeypatch):
             market=second_observations[0].markets[0],
         )
     )
+
+
+def test_conflicting_fixture_states_cannot_be_overwritten_by_last_book():
+    from itertools import product
+    from sports_edge_tennis.odds.providers.oddspapi_tennis import extract_oddspapi_match_winner_prices
+    base = _board_payload()
+    base["statusId"] = 0
+    discovery = {k:v for k,v in base.items() if k != "bookmakerOdds"}
+    for a,b in product((0,1,2,3,None),repeat=2):
+        rows = [dict(discovery,statusId=a,bookmakerOdds={"pinnacle+30":base["bookmakerOdds"]["pinnacle+30"]}),
+                dict(discovery,statusId=b,bookmakerOdds={"bet365":base["bookmakerOdds"]["bet365"]})]
+        for ordered in (rows,rows[::-1]):
+            merged, = merge_oddspapi_odds_books([discovery],ordered)
+            for book in ("pinnacle+30","bet365"):
+                if a == b == 0:
+                    assert extract_oddspapi_match_winner_prices(merged,bookmaker=book)
+                else:
+                    assert merged["bookmakerOdds"][book]["_brazzy365_market_hold"]=="FIXTURE_STATE_CONFLICT"
+                    assert extract_oddspapi_match_winner_prices(merged,bookmaker=book) is None
+                    assert "statusId" not in merged
+
+
+def test_cached_fixture_state_conflicts_also_hold_both_books():
+    base = _board_payload()
+    rows=[dict(base,statusId=1,bookmakerOdds={"pinnacle+30":base["bookmakerOdds"]["pinnacle+30"]}),
+          dict(base,statusId=0,bookmakerOdds={"bet365":base["bookmakerOdds"]["bet365"]})]
+    for ordered in (rows,rows[::-1]):
+        merged,=merge_oddspapi_odds_books([],ordered,trusted_fixture_ids=(FIXTURE_ID,))
+        assert all(p["_brazzy365_market_hold"]=="FIXTURE_STATE_CONFLICT"
+                   for p in merged["bookmakerOdds"].values())
