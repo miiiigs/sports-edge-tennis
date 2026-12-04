@@ -29,19 +29,30 @@ def lock_book_scope(conn, book):
         WHERE bookmaker=%s FOR UPDATE""",(book,)).fetchone()
 
 
-def begin_broad(conn, book):
-    """Durable conservative hold when the request membership is not known."""
+def begin_broad_many(conn, books):
+    """Acquire the entire conservative book scope atomically before acquisition."""
     assert conn.autocommit and conn.info.transaction_status.name=="IDLE"
+    books=list(books)
+    if not books or len(set(books))!=len(books):
+        raise ValueError("nonempty unique book scope required")
+    tokens={}
     with conn.transaction():
-        generation,state=lock_book_scope(conn,book)
-        if state=="PENDING" or conn.execute("""SELECT 1 FROM pending_market_gate_prototype
-                WHERE bookmaker=%s AND state='PENDING' LIMIT 1""",(book,)).fetchone():
-            raise PendingScopeBusy("book scope already pending")
-        conn.execute("""UPDATE pending_market_gate_prototype
-            SET state='HELD',evidence_ref=NULL WHERE bookmaker=%s""",(book,))
-        row=conn.execute("""UPDATE pending_book_scope_prototype SET generation=generation+1,
-            state='PENDING' WHERE bookmaker=%s RETURNING generation""",(book,)).fetchone()
-    return row[0]
+        for book in sorted(books):
+            _generation,state=lock_book_scope(conn,book)
+            if state=="PENDING" or conn.execute("""SELECT 1 FROM pending_market_gate_prototype
+                    WHERE bookmaker=%s AND state='PENDING' LIMIT 1""",(book,)).fetchone():
+                raise PendingScopeBusy("book scope already pending")
+        for book in sorted(books):
+            conn.execute("""UPDATE pending_market_gate_prototype
+                SET state='HELD',evidence_ref=NULL WHERE bookmaker=%s""",(book,))
+            row=conn.execute("""UPDATE pending_book_scope_prototype SET generation=generation+1,
+                state='PENDING' WHERE bookmaker=%s RETURNING generation""",(book,)).fetchone()
+            tokens[book]=row[0]
+    return tokens
+
+
+def begin_broad(conn, book):
+    return begin_broad_many(conn,[book])[book]
 
 
 def dispose_broad(conn, book, generation):
@@ -265,3 +276,101 @@ with psycopg.connect(os.environ["PENDING_TEST_DSN"],autocommit=True) as conn:
         assert finish(restarted,1,book,generation,verified=False)
         assert not allowed(restarted,keys)
         assert not finish(restarted,1,book,generation,verified=True,ref="late")
+
+
+@pytest.mark.parametrize("outcome",["success","retry","fallback","timeout","collision"])
+def test_real_acquisition_transport_requires_committed_broad_hold(gate,monkeypatch,outcome):
+    """Actual discovery/board helpers and ledger; HTTP transport is synthetic.
+
+    Explicit test-only ledger adapter, not yet wired to the production runner.
+    All three books are held across discovery, chunks, retries and fallback.
+    Transport outcomes alone never verify or reopen any fixture.
+    """
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+    import requests
+    from sports_edge_tennis.live import oddspapi
+    from sports_edge_tennis.live.oddspapi_ledger import (
+        OddspapiLedgerBinding, OddspapiLedgerConfig,
+    )
+    from sports_edge_tennis.live.transport import TransportError
+
+    reader,dsn=gate
+    books=oddspapi.ODDSPAPI_PLAN_BOOKMAKERS
+    assert set(books)=={"pinnacle+30","1xbet","bet365"}
+    pairs=[[(mid,"bet365"),(mid,"pinnacle+30")] for mid in (1,2)]
+    for mid in (1,2):
+        for book in books:
+            assert finish(reader,mid,book,begin(reader,mid,book),
+                          verified=True,ref="synthetic-prior")
+    assert all(allowed(reader,pair) for pair in pairs)
+    if outcome=="collision":
+        # Scope lock conflict on last sorted book; no partial invalidation.
+        begin(reader,1,"pinnacle+30")
+
+    seen=[]
+    tokens={}
+    now=datetime(2026,12,4,9,tzinfo=UTC)
+    with psycopg.connect(dsn,autocommit=True) as writer, psycopg.connect(dsn,autocommit=True) as guard:
+        class ReviewLedger(OddspapiLedgerBinding):
+            def reserve(self,**kwargs):
+                if not tokens:
+                    tokens.update(begin_broad_many(guard,books))
+                assert guard.info.transaction_status.name=="IDLE"
+                return super().reserve(**kwargs)
+
+        def fake_get(url,*,params,timeout):
+            # The independent reader observes the committed hold BEFORE
+            # every physical HTTP attempt (not merely after parsing).
+            assert not any(allowed(reader,pair) for pair in pairs)
+            states=reader.execute("""SELECT bookmaker,generation,state
+                FROM pending_book_scope_prototype ORDER BY bookmaker""").fetchall()
+            assert states==[(book,tokens[book],"PENDING") for book in sorted(books)]
+            seen.append((url.rsplit("/",1)[-1],params.get("bookmaker"),params.get("tournamentIds")))
+            if outcome=="timeout":
+                raise requests.exceptions.Timeout("synthetic")
+            if outcome=="retry" and len(seen)==1:
+                return SimpleNamespace(status_code=500)
+            if outcome=="fallback" and len(seen)==2:
+                return SimpleNamespace(status_code=404)
+            return SimpleNamespace(status_code=200,json=lambda: [])
+
+        monkeypatch.setattr(oddspapi.requests,"get",fake_get)
+        monkeypatch.setattr(oddspapi.time,"sleep",lambda _seconds: None)
+        def ledger(purpose):
+            return ReviewLedger(conn=writer,config=OddspapiLedgerConfig(),
+                request_purpose=purpose,classification="DIAGNOSTIC",
+                correlation_id="synthetic-pending-transport")
+        def acquire():
+            oddspapi.fetch_oddspapi_tennis_fixtures("synthetic",
+                from_at=now,to_at=now+timedelta(days=1),clock=lambda:now,
+                ledger=ledger("DISCOVERY"))
+            oddspapi.fetch_oddspapi_tennis_odds_for_books("synthetic",
+                tournament_ids=(11,12),bookmakers=books,clock=lambda:now,
+                ledger=ledger("QUALIFICATION"),fallback_budget=2)
+        if outcome=="collision":
+            with pytest.raises(PendingScopeBusy):
+                acquire()
+            assert not seen and not tokens
+            assert reader.execute("""SELECT count(*) FROM oddspapi_request_ledger
+                WHERE correlation_id='synthetic-pending-transport'""").fetchone()[0]==0
+            assert allowed(reader,pairs[1])
+            assert reader.execute("""SELECT count(*) FROM pending_book_scope_prototype
+                WHERE state='PENDING'""").fetchone()[0]==0
+            return
+        if outcome=="timeout":
+            with pytest.raises(TransportError) as exc:
+                acquire()
+            assert exc.value.kind=="TIMEOUT"
+        else:
+            acquire()
+        assert len(seen)=={"success":4,"retry":5,"fallback":6,"timeout":1}[outcome]
+        assert reader.execute("""SELECT count(*) FROM oddspapi_request_ledger
+            WHERE correlation_id='synthetic-pending-transport'""").fetchone()[0]==len(seen)
+    # Closing both connections or obtaining HTTP 200 never clears the hold.
+    with psycopg.connect(dsn,autocommit=True) as restarted:
+        assert not any(allowed(restarted,pair) for pair in pairs)
+        with pytest.raises(PendingScopeBusy):
+            begin_broad_many(restarted,books)
+        assert restarted.execute("""SELECT count(*) FROM pending_book_scope_prototype
+            WHERE state='PENDING'""").fetchone()[0]==len(books)
