@@ -16,9 +16,40 @@ def gate(db, postgres_dsn):
         yield db,postgres_dsn
     finally:
         db.execute("DROP TABLE pending_market_gate_prototype")
+        db.execute("DROP TABLE pending_book_scope_prototype")
 
 class PendingScopeBusy(RuntimeError):
     pass
+
+
+def lock_book_scope(conn, book):
+    conn.execute("""INSERT INTO pending_book_scope_prototype(bookmaker,generation,state)
+        VALUES (%s,0,'IDLE') ON CONFLICT (bookmaker) DO NOTHING""",(book,))
+    return conn.execute("""SELECT generation,state FROM pending_book_scope_prototype
+        WHERE bookmaker=%s FOR UPDATE""",(book,)).fetchone()
+
+
+def begin_broad(conn, book):
+    """Durable conservative hold when the request membership is not known."""
+    assert conn.autocommit and conn.info.transaction_status.name=="IDLE"
+    with conn.transaction():
+        generation,state=lock_book_scope(conn,book)
+        if state=="PENDING" or conn.execute("""SELECT 1 FROM pending_market_gate_prototype
+                WHERE bookmaker=%s AND state='PENDING' LIMIT 1""",(book,)).fetchone():
+            raise PendingScopeBusy("book scope already pending")
+        conn.execute("""UPDATE pending_market_gate_prototype
+            SET state='HELD',evidence_ref=NULL WHERE bookmaker=%s""",(book,))
+        row=conn.execute("""UPDATE pending_book_scope_prototype SET generation=generation+1,
+            state='PENDING' WHERE bookmaker=%s RETURNING generation""",(book,)).fetchone()
+    return row[0]
+
+
+def dispose_broad(conn, book, generation):
+    # Call only after independently establishing the request is no longer in
+    # flight. This disposition never verifies or reopens a fixture.
+    return conn.execute("""UPDATE pending_book_scope_prototype SET state='IDLE'
+        WHERE bookmaker=%s AND generation=%s AND state='PENDING'
+        RETURNING generation""",(book,generation)).fetchone() is not None
 
 
 def begin_many(conn, keys):
@@ -30,6 +61,11 @@ def begin_many(conn, keys):
         raise ValueError("nonempty unique market scope required")
     tokens={}
     with conn.transaction():
+        # Common lock order with broad requests; serialize the whole book scope
+        # before touching per-match state (all-or-nothing on any collision).
+        for book in sorted({book for _,book in keys}):
+            if lock_book_scope(conn,book)[1]!="IDLE":
+                raise PendingScopeBusy("broad book scope pending")
         for match_id,book in sorted(keys):
             row=conn.execute("""INSERT INTO pending_market_gate_prototype
               (match_id,bookmaker,generation,state) VALUES (%s,%s,1,'PENDING')
@@ -59,9 +95,10 @@ def allowed(conn, keys):
     # Both offered and reference keys are mandatory. Missing rows fail closed.
     if len(keys)!=2 or len(set(keys))!=2 or keys[0][0]!=keys[1][0]:
         return False
-    rows=conn.execute("""SELECT state FROM pending_market_gate_prototype
-      WHERE (match_id,bookmaker) IN ((%s,%s),(%s,%s))""",(*keys[0],*keys[1])).fetchall()
-    return len(rows)==2 and all(r[0]=="VERIFIED" for r in rows)
+    rows=conn.execute("""SELECT g.state,b.state FROM pending_market_gate_prototype g
+      JOIN pending_book_scope_prototype b USING(bookmaker)
+      WHERE (g.match_id,g.bookmaker) IN ((%s,%s),(%s,%s))""",(*keys[0],*keys[1])).fetchall()
+    return len(rows)==2 and all(r==("VERIFIED","IDLE") for r in rows)
 
 def seed(conn):
     for book in ("offered","reference"):
@@ -126,3 +163,50 @@ def test_complete_scope_hold_is_atomic_when_one_key_already_pending(gate):
         tokens=begin_many(reader,[(1,"offered"),(1,"reference")])
         assert tokens=={(1,"offered"):2,(1,"reference"):3}
         assert not allowed(writer,[(1,"offered"),(1,"reference")])
+
+
+@pytest.mark.parametrize("book",["offered","reference"])
+def test_unknown_scope_invalidates_all_existing_pairs_and_blocks_new_work(gate,book):
+    reader,dsn=gate
+    seed(reader)
+    for b in ("offered","reference"):
+        assert finish(reader,2,b,begin(reader,2,b),verified=True,ref="synthetic")
+    keys=lambda mid:[(mid,"offered"),(mid,"reference")]
+    assert allowed(reader,keys(1)) and allowed(reader,keys(2))
+    with psycopg.connect(dsn,autocommit=True) as writer:
+        generation=begin_broad(writer,book)
+        assert not allowed(reader,keys(1)) and not allowed(reader,keys(2))
+        with pytest.raises(PendingScopeBusy):
+            begin_many(reader,[(3,"offered"),(3,"reference")])
+        with pytest.raises(PendingScopeBusy):
+            begin_broad(reader,book)
+        # Completion rollback must leave the independently committed hold.
+        with pytest.raises(RuntimeError):
+            with writer.transaction():
+                assert dispose_broad(writer,book,generation)
+                assert not allowed(reader,keys(1))
+                raise RuntimeError("interrupted broad response")
+        assert not allowed(reader,keys(1))
+    # Connection loss cannot implicitly release the book.
+    with pytest.raises(PendingScopeBusy):
+        begin(reader,3,book)
+    assert dispose_broad(reader,book,generation)
+    assert not allowed(reader,keys(1)) and not allowed(reader,keys(2))
+    newer=begin_broad(reader,book)
+    assert newer>generation and not dispose_broad(reader,book,generation)
+    assert dispose_broad(reader,book,newer)
+    # Only independently verified NEW narrow evidence can restore a pair.
+    assert finish(reader,1,book,begin(reader,1,book),verified=True,ref="synthetic-new")
+    assert allowed(reader,keys(1)) and not allowed(reader,keys(2))
+
+
+def test_broad_scope_cannot_bypass_outstanding_narrow_request(gate):
+    reader,dsn=gate
+    seed(reader)
+    with psycopg.connect(dsn,autocommit=True) as writer:
+        token=begin(writer,1,"offered")
+        with pytest.raises(PendingScopeBusy):
+            begin_broad(reader,"offered")
+        assert not allowed(reader,[(1,"offered"),(1,"reference")])
+        assert finish(writer,1,"offered",token,verified=False)
+        assert begin_broad(reader,"offered")>0
