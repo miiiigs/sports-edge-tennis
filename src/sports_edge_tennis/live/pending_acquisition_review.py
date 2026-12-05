@@ -4,7 +4,7 @@ Uses the isolated proposal tables, never creates them. No normal runner
 activation, no provider-generation assertion and no automatic disposition.
 Caller must supply an independent autocommit connection to a test database.
 """
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 
 class PendingScopeBusy(RuntimeError):
@@ -77,6 +77,43 @@ class ReviewPendingAcquisition:
         if actual != {book:(token,"PENDING") for book,token in self._tokens.items()}:
             raise PendingScopeBusy("pending acquisition ownership lost")
 
+
+    def persist_held_observations(self, *, payload_rows, received_at,
+                                  candidate_match_ids, response_id):
+        """Review-only writer: bind persistence to the committed owner token.
+
+        No provider-generation inference, positive completion, or reopening.
+        The entire represented scope must belong to the current owner. Locks
+        stay held through the actual ingestion commit, so terminal disposition
+        cannot race persistence. Missing/unknown evidence remains held.
+        """
+        from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
+
+        require_idle(self._conn)
+        if self._closed or not self._tokens:
+            raise PendingScopeBusy("no active review ownership")
+        rows = tuple(payload_rows)
+        if not isinstance(response_id, str) or not response_id.strip():
+            raise ValueError("explicit response identity required")
+        if received_at.tzinfo is None or received_at.utcoffset() is None:
+            raise ValueError("aware receipt required")
+        for row in rows:
+            books = row.get("bookmakerOdds") if isinstance(row, Mapping) else None
+            if not isinstance(books, Mapping) or not set(books).issubset(self._tokens):
+                raise PendingScopeBusy("response contains unowned bookmaker scope")
+        with self._conn.transaction():
+            for book in sorted(self._tokens):
+                actual = self._conn.execute("""SELECT generation,state
+                    FROM pending_book_scope_prototype WHERE bookmaker=%s FOR UPDATE""",
+                    (book,)).fetchone()
+                if actual != (self._tokens[book], "PENDING"):
+                    raise PendingScopeBusy("pending acquisition ownership lost")
+                if self._conn.execute("""SELECT 1 FROM pending_market_gate_prototype
+                    WHERE bookmaker=%s AND state <> 'HELD' LIMIT 1""",(book,)).fetchone():
+                    raise PendingScopeBusy("unexpected market state during persistence")
+            return ingest_oddspapi_tennis_odds(self._conn, payload_rows=rows,
+                received_at=received_at, candidate_match_ids=tuple(candidate_match_ids),
+                response_id=response_id)
 
     def close_as_held(self, *, transport_joined: bool, evidence_ref: str):
         """Explicit review disposition after the owner has joined ALL work.
