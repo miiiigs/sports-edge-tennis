@@ -29,10 +29,20 @@
       conceal();
       return;
     }
+    // The server budget is bounded by both books and scheduled start.
+    // Deduct the entire navigation duration, including server processing,
+    // transport and parsing, rather than starting a new lease on receipt.
+    const rawBudget = content.getAttribute("data-offer-budget-ms");
+    const budget = rawBudget === null || rawBudget.trim() === "" ? 0 : Number(rawBudget);
+    const remaining = Math.min(LEASE_MS, budget) - window.performance.now();
+    if (!Number.isFinite(remaining) || remaining <= 0) {
+      conceal();
+      return;
+    }
     content.hidden = false;
     content.removeAttribute("inert");
     notice.hidden = true;
-    timer = window.setTimeout(reloadFresh, LEASE_MS);
+    timer = window.setTimeout(reloadFresh, remaining);
   }
   window.addEventListener("pageshow", function (event) {
     if (event.persisted || initialized) {

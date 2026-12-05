@@ -57,6 +57,7 @@ def _canonical_match(
     p1_name="N. Djokovic",
     p2_name="D. Medvedev",
     start=START,
+    observed_at=AS_OF - timedelta(hours=1),
     players: tuple[int, int] | None = None,
 ) -> tuple[int, int, int]:
     """API-Tennis-style canonical match (abbreviated names, no Sportradar id)."""
@@ -87,7 +88,7 @@ def _canonical_match(
         VALUES (%s, %s, %s, %s, 'ATP_MAIN', 'MASTERS_1000', 'HARD', 'R16', 3, FALSE,
                 'SCHEDULED', %s, %s)
         """,
-        (match_id, p1, p2, start, AS_OF - timedelta(hours=1), AS_OF - timedelta(hours=1)),
+        (match_id, p1, p2, start, observed_at, observed_at),
     )
     conn.execute(
         "INSERT INTO match_source_ids (match_id, source_system, source_match_id) "

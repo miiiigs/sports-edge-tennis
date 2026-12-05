@@ -27,6 +27,7 @@ class MarketDecisionView:
     consensus_probability: Decimal | None = None
     price_source_system: str | None = None
     current_offer_available: bool | None = None
+    current_offer_deadline: datetime | None = None
     issued_player: str | None = None
     issued_opponent: str | None = None
 

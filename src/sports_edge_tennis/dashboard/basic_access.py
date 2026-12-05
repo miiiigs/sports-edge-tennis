@@ -85,9 +85,17 @@ def install_production_basic_auth(app: FastAPI) -> None:
                 headers={"WWW-Authenticate": _CHALLENGE, "Cache-Control": "no-store"},
             )
 
-        if _is_railway() and not offer_routes_allowed(request.url.path):
+        production = _is_railway()
+        if production and not offer_routes_allowed(request.url.path):
             return blocked_offer_response(request.url.path)
-        return await call_next(request)
+        response = await call_next(request)
+        # Recheck after the route has constructed its response, before the
+        # middleware returns it to the server. HALT can change during rendering.
+        # This is not a guarantee against a change after this check or data
+        # already in transit; retain the separate client withdrawal controls.
+        if production and not offer_routes_allowed(request.url.path):
+            return blocked_offer_response(request.url.path)
+        return response
 
 
 __all__ = ["install_production_basic_auth"]

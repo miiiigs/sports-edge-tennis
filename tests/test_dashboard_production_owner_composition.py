@@ -119,7 +119,15 @@ with TestClient(app, follow_redirects=False) as client:
     unavailable = client.get("/today", auth=good)
     assert unavailable.status_code == 503
     assert "no-store" in unavailable.headers["cache-control"]
+    for path in ("/", "/today", "/value", "/api/dashboard/today", "/api/dashboard/value",
+                 "/api/dashboard/pick-lifecycle", "/api/dashboard/opportunity-evidence"):
+        blocked = client.get(path, auth=good)
+        assert blocked.status_code == 503, (path, blocked.status_code)
+        assert "no-store" in blocked.headers["cache-control"]
+        if path.startswith("/api/"):
+            assert blocked.json()["actionable"] is False
     assert client.get("/model-pick-results", auth=good).status_code == 200
+    assert client.get("/bet-history", auth=good).status_code == 200
     assert client.get("/login", auth=good).status_code == 404
     assert client.get("/signup", auth=good).status_code == 404
     assert client.get("/api/unknown", auth=good).status_code == 404

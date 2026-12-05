@@ -134,6 +134,10 @@ def test_historical_bet_survives_either_veto_order(
     cards = build_today_picks(state.matches, overlay)
     match_card = next(p for p in cards.picks if p.match_id == match_id)
     assert match_card.kind == VALUE_BET
-    assert match_card.is_actionable_bet
+    # A historical ledger lookup has no affirmative current-offer evidence.
+    assert not match_card.is_actionable_bet
+    assert match_card.offered_price is None and match_card.stake_text is None
+    assert match_card.issued_price == overlay[match_id].market_decimal_price
+    assert match_card.published_at == overlay[match_id].published_at
     assert cards.blocked_count == 0
     assert cards.value_bet_count == 1

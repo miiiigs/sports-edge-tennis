@@ -474,3 +474,26 @@ def test_reference_new_leg_before_publication_requires_fresh_decision(db, price)
     with pytest.raises(PublicationError, match="reference observation changed"):
         _run_market(db,run_id)
     assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0]==0
+
+
+def test_halt_committed_during_final_reference_validation_blocks_publication(db, postgres_dsn, monkeypatch):
+    """Real independent control transaction, not a mocked control result."""
+    from sports_edge_tennis import publication
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    original = publication.validate_reference_at_publication
+    observed = []
+    def validate_then_halt(rows, quotes):
+        original(rows, quotes)
+        with psycopg.connect(postgres_dsn, autocommit=True) as controller:
+            state = halt_publication(controller, source="SYSTEM",
+                reason="isolated final verification stop drill",
+                created_at=_utc(10, 45) + timedelta(seconds=30))
+            assert not state.enabled
+        observed.append(True)
+    monkeypatch.setattr(publication, "validate_reference_at_publication", validate_then_halt)
+    with pytest.raises(PublicationError, match="publication halted by control state during final verification"):
+        _run_market(db, run_id, execution_at=_utc(10, 46))
+    assert observed == [True]
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] > 0
