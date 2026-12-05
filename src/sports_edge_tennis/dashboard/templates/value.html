@@ -50,6 +50,9 @@
     <div class="pick-meta" style="align-items: flex-start;">
       <span class="badge badge-value">{{ pick.kind_label }}</span>
       <p class="pick-summary">{{ pick.kind_summary }}</p>
+      {% if isolated_offer_review and pick.issued_price is not none %}
+      <p class="pick-context">Original issued price (historical): {{ pick.issued_price }} · {{ pick.issued_bookmaker or 'Bookmaker unverified' }} · Issued {{ tz_datetime(pick.published_at) }}</p>
+      {% endif %}
     </div>
 
     <div class="metric-row">
