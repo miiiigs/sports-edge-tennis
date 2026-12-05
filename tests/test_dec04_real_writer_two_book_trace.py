@@ -147,6 +147,23 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
                 assert pick["offered_price"] is None and pick["stake"] is None
                 assert historical["offered_price"] is None and historical["stake"] is None
         check_routes(True)
+        # The actual HTML templates must also suppress withdrawn action fields.
+        monkeypatch.setattr(dashboard,"_latest_activity",lambda:None)
+        def check_html(available):
+            params={"date":day.isoformat()}
+            today=client.get("/today",params=params)
+            value=client.get("/value",params=params)
+            assert today.status_code==value.status_code==200
+            assert "no-store" in today.headers["cache-control"]
+            assert "Original issued price" in today.text
+            if available:
+                assert "Offered odds" in value.text
+                assert 'metric-label">Stake' in value.text
+            else:
+                assert "Historical only, no current offer" in today.text
+                assert 'metric-label">Offered odds' not in value.text
+                assert 'metric-label">Stake' not in value.text
+        check_html(True)
     negative=deepcopy(payload)
     book=negative["bookmakerOdds"][withdrawn]
     book["suspended"]=True
@@ -158,6 +175,7 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
             begin_broad_many(writer,[withdrawn])
             assert not guarded()
             check_routes(False)
+            check_html(False)
             # At this point the raw odds are unchanged. The actual market
             # transaction must still refuse a new publication and roll back.
             second_cutoff=datetime.now(UTC)
@@ -169,6 +187,27 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
                     market_execution_now=datetime.now(UTC),sharp_reference=SHARP)
             assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(second_run,)).fetchone()[0]==0
             assert db.execute("SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(second_run,)).fetchone()[0]>0
+        if protected:
+            # Simulate interrupted ingestion: commit the pending barrier, then
+            # roll back the actual writer transaction and close that session.
+            # This is not a process-kill test; that remains a separate gate.
+            class InterruptedWrite(Exception):
+                pass
+            with pytest.raises(InterruptedWrite):
+                with writer.transaction():
+                    assert ingest(writer,[negative],"interrupted-negative").normalized_quotes==0
+                    check_routes(False)
+                    raise InterruptedWrite()
+            assert current_offer_available(db,decision,now=datetime.now(UTC))
+            assert not guarded()
+            check_routes(False)
+            check_html(False)
+            with psycopg.connect(postgres_dsn,autocommit=True) as restarted:
+                assert restarted.execute("""SELECT state FROM pending_book_scope_prototype
+                    WHERE bookmaker=%s""",(withdrawn,)).fetchone()==("PENDING",)
+                with restarted.transaction():
+                    assert not current_offer_available(restarted,decision,now=datetime.now(UTC),
+                        pending_review_fence=fence)
         with writer.transaction():
             result=ingest(writer,[negative],"negative")
             assert result.normalized_quotes==0
