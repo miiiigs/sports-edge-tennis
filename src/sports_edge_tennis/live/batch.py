@@ -53,6 +53,8 @@ from sports_edge_tennis.live.oddspapi_identity_cache import (
     upsert_cached_identity,
 )
 from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
+from sports_edge_tennis.live.pending_acquisition_review import ReviewPendingAcquisition
+from sports_edge_tennis.odds.providers.oddspapi_tennis import new_oddspapi_response_id
 from sports_edge_tennis.live.prospective_manager_capture import (
     capture_heartbeat,
     observe_first_issued_runs,
@@ -613,7 +615,19 @@ def _run_batch(
     *,
     provider_decision: provider_circuit.CircuitDecision | None = None,
     pending_review_before_attempt: Callable[[], None] | None = None,
+    pending_review_owner: ReviewPendingAcquisition | None = None,
 ) -> int:
+    if pending_review_before_attempt is not None:
+        # A callback alone cannot prove the eventual writer owns the same
+        # generation. Reject old review invocation rather than bypass ownership.
+        _log("BLOCKED_PENDING_REVIEW_OWNER_REQUIRED")
+        return 2
+    if pending_review_owner is not None:
+        if (not isinstance(pending_review_owner, ReviewPendingAcquisition)
+                or pending_review_owner.books != ODDSPAPI_PLAN_BOOKMAKERS):
+            _log("BLOCKED_PENDING_REVIEW_SCOPE")
+            return 2
+        pending_review_before_attempt = pending_review_owner.before_attempt
     # Explicit isolated review dependency only. No CLI or environment activation.
     # Until publication/delivery share this barrier, never evaluate commercial
     # decisions in this review mode. The normal runner remains unchanged.
@@ -1114,19 +1128,28 @@ def _run_batch(
                                     trusted_fixture_ids=trusted_fixture_ids,
                                 )
 
-                            oddspapi = ingest_oddspapi_tennis_odds(
-                                conn,
+                            ingest_kwargs = dict(
                                 payload_rows=odds_rows,
                                 received_at=odds_received_at,
                                 candidate_match_ids=candidate_match_ids,
-                                # Same identity window as cold discovery: API-Tennis
-                                # fixtures have no Betradar id to fall back on.
+                                # Preserve the normal identity window.
                                 max_start_delta_minutes=(
                                     ODDSPAPI_DISCOVERY_MAX_START_DELTA_MINUTES
                                     if provider_authority.data_mode == LEGACY_DATA_MODE
                                     else None
                                 ),
                             )
+                            if pending_review_owner is None:
+                                oddspapi = ingest_oddspapi_tennis_odds(conn, **ingest_kwargs)
+                            else:
+                                # Warm-cache no-request cycles have no owner
+                                # token: never manufacture one to write odds.
+                                if not pending_review_owner.tokens:
+                                    raise RuntimeError("review ingestion requires prior acquisition")
+                                oddspapi = pending_review_owner.persist_held_observations(
+                                    **ingest_kwargs,
+                                    response_id=new_oddspapi_response_id(received_at=odds_received_at),
+                                )
                             totals["offered_quotes"] = oddspapi.normalized_quotes
                             totals["oddspapi_events"] = oddspapi.provider_events_seen
                             totals["oddspapi_exact"] = (
