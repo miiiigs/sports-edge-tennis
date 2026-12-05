@@ -80,6 +80,9 @@
       <span class="badge badge-weak" title="{{ pick.weak_reason or 'Weak confidence' }}">WEAK</span>
       {% endif %}
       <p class="pick-summary">{{ pick.kind_summary }}</p>
+      {% if isolated_offer_review and pick.issued_price is not none %}
+      <p class="pick-context">Original issued price (historical): {{ pick.issued_price }} · {{ pick.issued_bookmaker or 'Bookmaker unverified' }} · Issued {{ tz_datetime(pick.published_at) }}</p>
+      {% endif %}
     </div>
 
     {% if pick.is_wide_spread %}
