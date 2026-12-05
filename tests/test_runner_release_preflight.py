@@ -25,3 +25,45 @@ def test_existing_schema_sentinels_and_missing_index(db):
         assert report["ledger"]["missing_indexes"]==["idx_oddspapi_request_ledger_month"]
     finally:
         db.execute("CREATE INDEX idx_oddspapi_request_ledger_month ON oddspapi_request_ledger (billing_month)")
+
+
+def test_reference_preflight_detects_missing_policy_without_seeding(db):
+    from sports_edge_tennis.market.persistence import ensure_market_policy_version_v2
+    from sports_edge_tennis.market.contracts import MARKET_POLICY_KEY, MARKET_POLICY_CURRENT_VERSION
+    count_sql="SELECT count(*) FROM market_policy_versions WHERE policy_key=%s AND policy_version=%s"
+    args=(MARKET_POLICY_KEY,MARKET_POLICY_CURRENT_VERSION)
+    before=db.execute(count_sql,args).fetchone()[0]
+    report=inspect_runner_schema(db,require_oddspapi=False)
+    assert report["reference_data"]["policy"]["present"] is bool(before)
+    assert db.execute(count_sql,args).fetchone()[0]==before
+    ensure_market_policy_version_v2(db)
+    report=inspect_runner_schema(db,require_oddspapi=False)
+    assert report["reference_data_ready"],report
+    assert not report["release_authorized"]
+
+
+def test_reference_preflight_rejects_future_mapping_and_duplicate_offered_identity(db):
+    from sports_edge_tennis.market.persistence import ensure_market_policy_version_v2
+    ensure_market_policy_version_v2(db)
+    # Fresh test fixture; do not update immutable registry rows.
+    for key,code,klass in (("pinnacle+30","PINNACLE","SHARP"),("1xbet","TEST_OFFER","OFFERED"),
+                           ("bet365","TEST_OFFER","OFFERED")):
+        db.execute("""INSERT INTO provider_bookmaker_mappings
+            (provider_code,provider_bookmaker_key,mapping_version,bookmaker_code,normalization_class,effective_from)
+            VALUES ('ODDSPAPI',%s,1,%s,%s,now()-interval '1 day')
+            ON CONFLICT DO NOTHING""",(key,code,klass))
+    # Use the actual existing rows if the base test schema seeded mappings.
+    before=inspect_runner_schema(db)["reference_data"]
+    assert set(before["mappings"])=={"ODDSPAPI:pinnacle+30","ODDSPAPI:1xbet","ODDSPAPI:bet365"}
+    if before["mappings"]["ODDSPAPI:1xbet"]["identity"] == before["mappings"]["ODDSPAPI:bet365"]["identity"]:
+        assert not before["distinct_offered_books"]
+        assert not before["ready"]
+    db.execute("""INSERT INTO provider_bookmaker_mappings
+        (provider_code,provider_bookmaker_key,mapping_version,bookmaker_code,normalization_class,effective_from)
+        SELECT 'ODDSPAPI','pinnacle+30',coalesce(max(mapping_version),0)+1,'PINNACLE','SHARP',
+               greatest(now(),coalesce(max(effective_from),now()))+interval '1 day'
+        FROM provider_bookmaker_mappings WHERE provider_code='ODDSPAPI' AND provider_bookmaker_key='pinnacle+30'""")
+    report=inspect_runner_schema(db)
+    assert not report["reference_data"]["mappings"]["ODDSPAPI:pinnacle+30"]["effective"]
+    assert not report["reference_data_ready"]
+    assert not report["release_authorized"]
