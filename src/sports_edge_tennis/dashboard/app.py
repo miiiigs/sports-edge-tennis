@@ -515,7 +515,8 @@ def value(
                 "selected_date": requested_date,
                 "latest_activity": _latest_activity(),
                 "demo_mode": DEMO_MODE,
-                "value_picks": [p for p in today_picks.picks if p.kind == VALUE_BET],
+                "value_picks": [p for p in today_picks.picks if p.kind == VALUE_BET and (not review or p.is_actionable_bet)],
+                "issued_history": [p for p in today_picks.picks if review and p.kind == VALUE_BET and not p.is_actionable_bet],
                 "blocked_picks": [p for p in today_picks.picks if p.kind == BLOCKED],
                 "model_only_picks": model_rows,
                 "model_pagination": model_pagination,
@@ -724,8 +725,10 @@ def api_value(request: Request, date: str | None = Query(default=None)):
                     "label": tz.display_label,
                 },
                 "value_bets": [
-                    _pick_payload(p) for p in today_picks.picks if p.kind == VALUE_BET
+                    _pick_payload(p) for p in today_picks.picks if p.kind == VALUE_BET and (not review or p.is_actionable_bet)
                 ],
+                **({"issued_history": [_pick_payload(p) for p in today_picks.picks
+                    if p.kind == VALUE_BET and not p.is_actionable_bet]} if review else {}),
                 "blocked": [
                     _pick_payload(p) for p in today_picks.picks if p.kind == BLOCKED
                 ],
