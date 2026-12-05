@@ -5,6 +5,7 @@ activation, no provider-generation assertion and no automatic disposition.
 Caller must supply an independent autocommit connection to a test database.
 """
 from collections.abc import Mapping, Sequence
+from contextlib import contextmanager
 
 
 class PendingScopeBusy(RuntimeError):
@@ -105,6 +106,21 @@ class ReviewPendingAcquisition:
             books = row.get("bookmakerOdds") if isinstance(row, Mapping) else None
             if not isinstance(books, Mapping) or not set(books).issubset(self._tokens):
                 raise PendingScopeBusy("response contains unowned bookmaker scope")
+        with self.locked_writer() as conn:
+            return ingest_oddspapi_tennis_odds(conn, payload_rows=rows,
+                received_at=received_at, candidate_match_ids=tuple(candidate_match_ids),
+                response_id=response_id, max_start_delta_minutes=max_start_delta_minutes)
+
+    @contextmanager
+    def locked_writer(self):
+        """Hold the exact review generation for synchronous database work.
+
+        Used for identity-cache writes and odds ingestion. No network calls
+        or positive market verification may be made inside this boundary.
+        """
+        require_idle(self._conn)
+        if self._closed or not self._tokens:
+            raise PendingScopeBusy("no active review ownership")
         with self._conn.transaction():
             for book in sorted(self._tokens):
                 actual = self._conn.execute("""SELECT generation,state
@@ -115,9 +131,7 @@ class ReviewPendingAcquisition:
                 if self._conn.execute("""SELECT 1 FROM pending_market_gate_prototype
                     WHERE bookmaker=%s AND state <> 'HELD' LIMIT 1""",(book,)).fetchone():
                     raise PendingScopeBusy("unexpected market state during persistence")
-            return ingest_oddspapi_tennis_odds(self._conn, payload_rows=rows,
-                received_at=received_at, candidate_match_ids=tuple(candidate_match_ids),
-                response_id=response_id, max_start_delta_minutes=max_start_delta_minutes)
+            yield self._conn
 
     def close_as_held(self, *, transport_joined: bool, evidence_ref: str):
         """Explicit review disposition after the owner has joined ALL work.
