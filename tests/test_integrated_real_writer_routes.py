@@ -85,6 +85,7 @@ def review_tables(db):
     try:
         yield
     finally:
+        db.execute("DELETE FROM oddspapi_request_ledger WHERE correlation_id=%s",("synthetic-combined-writer-routes",))
         db.execute("DROP TABLE pending_market_gate_prototype")
         db.execute("DROP TABLE pending_book_scope_prototype")
 
@@ -218,8 +219,39 @@ def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,
     b=negative["bookmakerOdds"][withdrawn]
     b.update(suspended=True,bookmakerIsActive=False,markets={})
     negative["bookmakerOdds"]={withdrawn:b}
-    with psycopg.connect(postgres_dsn,autocommit=True) as writer:
-        begin_broad_many(writer,[withdrawn])
+    # Exercise the actual ledger and transport entrypoints before the
+    # negative observation exists. Only the HTTP response is synthetic.
+    from types import SimpleNamespace
+    from sports_edge_tennis.live import oddspapi
+    from sports_edge_tennis.live.oddspapi_ledger import OddspapiLedgerBinding,OddspapiLedgerConfig
+    from sports_edge_tennis.live.pending_acquisition_review import ReviewPendingAcquisition
+    physical=[]
+    with psycopg.connect(postgres_dsn,autocommit=True) as writer, psycopg.connect(postgres_dsn,autocommit=True) as owner:
+        review=ReviewPendingAcquisition(owner,ODDSPAPI_PLAN_BOOKMAKERS)
+        def fake_get(url,*,params,timeout):
+            check_routes(False)
+            assert len(review.tokens)==3
+            assert db.execute("SELECT count(*) FROM pending_book_scope_prototype WHERE state='PENDING'").fetchone()[0]==3
+            physical.append((url.rsplit("/",1)[-1],params.get("bookmaker")))
+            if url.endswith("/fixtures"):
+                return SimpleNamespace(status_code=200,json=lambda:[discovery])
+            return SimpleNamespace(status_code=200,json=lambda:[negative] if params.get("bookmaker")==withdrawn else [])
+        def binding(purpose):
+            return OddspapiLedgerBinding(conn=writer,config=OddspapiLedgerConfig(),
+                before_attempt=review.before_attempt,request_purpose=purpose,classification="DIAGNOSTIC",
+                correlation_id="synthetic-combined-writer-routes")
+        with monkeypatch.context() as patch:
+            patch.setattr(oddspapi.requests,"get",fake_get)
+            patch.setattr(oddspapi.time,"sleep",lambda _:None)
+            now=datetime.now(UTC)
+            _,discovered=oddspapi.fetch_oddspapi_tennis_fixtures("synthetic",from_at=now,
+                to_at=now+timedelta(days=1),ledger=binding("DISCOVERY"))
+            _,board_rows,attempts=oddspapi.fetch_oddspapi_tennis_odds_for_books("synthetic",
+                tournament_ids=(303,),bookmakers=ODDSPAPI_PLAN_BOOKMAKERS,ledger=binding("QUALIFICATION"))
+        assert len(physical)==4 and attempts==3 and len(discovered)==len(board_rows)==1
+        assert db.execute("SELECT count(*) FROM oddspapi_request_ledger WHERE correlation_id=%s",
+            ("synthetic-combined-writer-routes",)).fetchone()[0]==4
+        negative=board_rows[0]
     check_routes(False)
     # A second real evaluation must not publish while acquisition is pending.
     later=datetime.now(UTC)
