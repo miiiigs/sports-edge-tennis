@@ -88,3 +88,32 @@ def test_reference_preflight_rejects_swapped_offered_codes(db):
     assert not ref["mappings"]["ODDSPAPI:1xbet"]["ready"]
     assert not ref["mappings"]["ODDSPAPI:bet365"]["ready"]
     assert not ref["ready"]
+
+
+def test_preflight_continuous_halt_requires_exact_event_and_no_enable(db):
+    from datetime import datetime, UTC, timedelta
+    from sports_edge_tennis.publication_control import halt_publication, enable_publication
+    since=datetime.now(UTC)-timedelta(minutes=1)
+    halt_publication(db,source="SYSTEM",reason="synthetic release review",created_at=since)
+    report=inspect_runner_schema(db,require_oddspapi=False,expected_halt_since=since)
+    assert report["halt_window"]["ready"]
+    assert report["halt_window"]["publications_at_or_after_halt"]==0
+    assert not inspect_runner_schema(db,require_oddspapi=False,
+        expected_halt_since=since-timedelta(seconds=1))["halt_window"]["ready"]
+    enable_publication(db,actor="synthetic-test",reason="isolated only",
+                       created_at=since+timedelta(seconds=1))
+    halt_publication(db,source="SYSTEM",reason="synthetic second halt",
+                     created_at=since+timedelta(seconds=2))
+    report=inspect_runner_schema(db,require_oddspapi=False,expected_halt_since=since)
+    assert report["halt_confirmed"]
+    assert report["halt_window"]["enable_events"]==1
+    assert not report["halt_window"]["ready"]
+
+
+def test_operator_cli_missing_dsn_fails_without_connection(monkeypatch,capsys):
+    import json
+    from sports_edge_tennis.validation.runner_release_preflight import main
+    monkeypatch.delenv("TENNIS_DATABASE_URL",raising=False)
+    assert main(["--odds-mode","ODDSPAPI_TENNIS","--halt-since","2026-12-02T12:51:06.838234Z"])==2
+    report=json.loads(capsys.readouterr().out)
+    assert report=={"review_prerequisites_ready":False,"release_authorized":False,"error_type":"ValueError"}
