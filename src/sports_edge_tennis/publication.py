@@ -184,6 +184,16 @@ def publish_new_bet_decision(
     validate_reference_at_publication(reference_rows, load_match_winner_odds(
         conn, match_id=match_id, decision_as_of=published_at))
 
+    # HALT may have committed while price/reference validation was underway.
+    # Recheck at the write boundary. This narrows but does not eliminate the
+    # race with an event committed after the check; full control-writer
+    # serialization is a separate acceptance requirement.
+    control = load_publication_control_state(conn)
+    if not control.enabled:
+        raise PublicationError(
+            "publication halted by control state during final verification"
+        )
+
     row = conn.execute(
         """
         UPDATE decisions
