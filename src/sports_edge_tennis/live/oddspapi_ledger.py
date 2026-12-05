@@ -15,6 +15,7 @@ contents.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
 
 LEDGER_LOCK_KEY = "oddspapi_request_ledger_v1"
 LEDGER_TABLE = "oddspapi_request_ledger"
@@ -209,6 +210,7 @@ class OddspapiLedgerBinding:
         classification: str,
         correlation_id: str,
         attempt_cap: OddspapiAttemptCap | None = None,
+        before_attempt: Callable[[], None] | None = None,
     ) -> None:
         if request_purpose not in REQUEST_PURPOSES:
             raise ValueError(f"unsupported request_purpose {request_purpose!r}")
@@ -220,6 +222,7 @@ class OddspapiLedgerBinding:
         self.classification = classification
         self.correlation_id = correlation_id
         self.attempt_cap = attempt_cap
+        self.before_attempt = before_attempt
 
     def reserve(
         self,
@@ -230,6 +233,9 @@ class OddspapiLedgerBinding:
         retry_sequence: int = 0,
         now: datetime | None = None,
     ) -> int:
+        # Optional explicit review guard; a failure prevents even reservation.
+        if self.before_attempt is not None:
+            self.before_attempt()
         if self.attempt_cap is not None:
             self.attempt_cap.take()
         return reserve_attempt(

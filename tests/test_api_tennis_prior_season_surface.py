@@ -253,3 +253,25 @@ def test_explicit_indoor_hard_aliases_in_draw_and_fixture_parser(db):
     assert _normalize_surface("Indoor") is None
     assert _normalize_surface("Hard or Clay") is None
     assert _normalize_surface("Synthetic") is None
+
+
+def test_mixed_event_prior_fallback_is_per_fixture_not_cache_order(db):
+    _seed_tournament(db, tournament_key="mixed-scope", surfaces_by_year={2025:"HARD"})
+    ordinary = dict(_fixture("mixed-scope"), event_key="ordinary")
+    team = dict(_fixture("mixed-scope", tournament_name="ATP Davis Cup - World Group I",
+                         event_type_type="Atp Davis Cup Singles"), event_key="team")
+    for fixtures in ([ordinary,team],[team,ordinary]):
+        calls=[]
+        def draw(*args):
+            calls.append(args)
+            return datetime(2026,9,17,10,tzinfo=UTC), {"tournament":{}}
+        result=enrich_api_tennis_fixture_surfaces(db,fixtures,api_key="synthetic",fetch_draw=draw)
+        by_id={r["event_key"]:r for r in result}
+        assert by_id["ordinary"]["surface"]=="Hard"
+        assert by_id["team"].get("surface") is None
+        assert len(calls)==1
+        no_key=enrich_api_tennis_fixture_surfaces(db,fixtures,api_key=None,fetch_draw=draw)
+        by_id={r["event_key"]:r for r in no_key}
+        assert by_id["ordinary"]["surface"]=="Hard"
+        assert by_id["team"].get("surface") is None
+        assert len(calls)==1

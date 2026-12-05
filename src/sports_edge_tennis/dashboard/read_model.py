@@ -6,7 +6,7 @@ runs the Manager, or mutates any table.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -445,6 +445,65 @@ def get_issued_market_decisions(
         )
         for row in rows
     }
+
+
+def get_current_offer_review(
+    conn: psycopg.Connection,
+    run_date: date,
+    timezone_name: str = "UTC",
+    *,
+    current_at: datetime,
+    pending_review_fence,
+) -> dict[int, MarketDecisionView]:
+    """Isolated review reader, not wired to production routes.
+
+    Keep the old historical reader untouched. No current offer without an
+    explicit pending fence and a caller-owned transaction; do not fall back
+    to a previous issued price when the latest one fails verification.
+    """
+    from sports_edge_tennis.dashboard.current_offer import current_offer_deadline
+    if current_at.tzinfo is None or current_at.utcoffset() is None:
+        raise ValueError("aware current_at required")
+    if pending_review_fence is None or conn.info.transaction_status.name != "INTRANS":
+        raise ValueError("explicit pending fence and active transaction required")
+    runs = completed_day_run_rows(conn, run_date, timezone_name)
+    if not runs:
+        return {}
+    rows = conn.execute("""
+        SELECT DISTINCT ON (d.match_id)
+            d.match_id,d.decision_status::text,d.reason_code::text,d.selection_side,
+            d.market_decimal_price,d.sharp_reference_price,d.price_bookmaker_code,
+            d.edge_pct,d.min_acceptable_odds,d.suggested_stake_fraction,d.published_at,
+            d.decision_id,d.prediction_run_id,d.consensus_probability,d.price_source_system,
+            CASE d.selection_side WHEN 1 THEN p1.canonical_name WHEN 2 THEN p2.canonical_name END,
+            CASE d.selection_side WHEN 1 THEN p2.canonical_name WHEN 2 THEN p1.canonical_name END
+        FROM decisions d
+        LEFT JOIN LATERAL (
+            SELECT player_1_id,player_2_id FROM match_versions
+            WHERE match_id=d.match_id AND as_of<=d.as_of AND source_observed_at<=d.as_of
+              AND ingested_at<=d.as_of AND created_at<=d.as_of
+            ORDER BY as_of DESC,source_observed_at DESC,match_version_id DESC LIMIT 1
+        ) issued_mv ON TRUE
+        LEFT JOIN players p1 ON p1.player_id=issued_mv.player_1_id
+        LEFT JOIN players p2 ON p2.player_id=issued_mv.player_2_id
+        WHERE d.prediction_run_id=ANY(%s) AND d.decision_status='BET'
+          AND d.manager_consensus_result_id IS NOT NULL AND d.published_at<=%s
+        ORDER BY d.match_id,d.published_at DESC,d.decision_id DESC
+        """,([run_id for run_id,_ in runs],current_at)).fetchall()
+    result={}
+    for row in rows:
+        decision=MarketDecisionView(
+            match_id=row[0],decision_status=row[1],reason_code=row[2],selected_side=row[3],
+            market_decimal_price=row[4],sharp_reference_price=row[5],price_bookmaker_code=row[6],
+            edge_pct=row[7],min_acceptable_odds=row[8],suggested_stake_fraction=row[9],
+            published_at=row[10],decision_id=row[11],prediction_run_id=row[12],
+            consensus_probability=row[13],price_source_system=row[14],
+            issued_player=row[15],issued_opponent=row[16])
+        deadline=current_offer_deadline(conn,decision,now=current_at,
+                                        pending_review_fence=pending_review_fence)
+        result[decision.match_id]=replace(decision,current_offer_available=deadline is not None,
+                                           current_offer_deadline=deadline)
+    return result
 
 
 def load_run_matches(conn: psycopg.Connection, prediction_run_id: int) -> list[MatchView]:

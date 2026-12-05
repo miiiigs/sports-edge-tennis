@@ -456,3 +456,104 @@ def test_later_publication_halt_does_not_rewrite_already_published_bet(
         "SELECT published_at FROM decisions WHERE prediction_run_id = %s",
         (run_id,),
     ).fetchone()[0] == _utc(10, 46)
+
+
+@pytest.mark.parametrize("price", ["2.00", "1.90"])
+def test_reference_new_leg_before_publication_requires_fresh_decision(db, price):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    moved_at = _utc(10,45) + timedelta(seconds=30)
+    db.execute(
+        """INSERT INTO odds_snapshots
+           (match_id,source_system,bookmaker_code,market_type,selection_type,
+            decimal_price,market_status,source_snapshot_id,source_record_hash,
+            source_observed_at,as_of,ingested_at)
+           VALUES (%s,'SHARP','PINNACLE','MATCH_WINNER','PLAYER_1',%s,
+                   'OPEN','reference-new-leg','reference-new-leg-p1',%s,%s,%s)""",
+        (match_id,Decimal(price),moved_at,moved_at,moved_at))
+    with pytest.raises(PublicationError, match="reference observation changed"):
+        _run_market(db,run_id)
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0]==0
+
+
+@pytest.mark.parametrize("pending_book", ["BOOK_A", "PINNACLE", None])
+def test_review_pair_fence_on_real_publication_transaction(db, postgres_dsn, monkeypatch, pending_book):
+    """Synthetic isolated PostgreSQL only; no normal runtime activation."""
+    from pathlib import Path
+    from sports_edge_tennis.live.pending_acquisition_review import (
+        begin_broad_many, lock_verified_pair,
+    )
+    from sports_edge_tennis.publication import publish_new_bet_decision
+    from sports_edge_tennis.veto import integration
+
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    sql = Path(__file__).resolve().parents[1] / "ops/validation/proposals/pending_market_gate.sql"
+    db.execute(sql.read_text(encoding="utf-8"))
+    try:
+        for book in ("BOOK_A", "PINNACLE"):
+            db.execute("""INSERT INTO pending_book_scope_prototype
+                (bookmaker,generation,state) VALUES (%s,1,'IDLE')""", (book,))
+            db.execute("""INSERT INTO pending_market_gate_prototype
+                (match_id,bookmaker,generation,state,evidence_ref)
+                VALUES (%s,%s,1,'VERIFIED','synthetic-control')""", (match_id,book))
+        with psycopg.connect(postgres_dsn, autocommit=True) as writer:
+            writer.execute("SET lock_timeout = '200ms'")
+            if pending_book:
+                begin_broad_many(writer,[pending_book])
+            calls = []
+            def fence(conn, *, decision_id, cutoff, match_id, offered_identity, reference_identity):
+                assert decision_id > 0 and cutoff == _utc(10,46)
+                assert offered_identity == ("SOFT","BOOK_A")
+                assert reference_identity == ("SHARP","PINNACLE")
+                calls.append(match_id)
+                ok = lock_verified_pair(conn,match_id=match_id,
+                    offered_book=offered_identity[1],reference_book=reference_identity[1])
+                if ok:
+                    # A concurrent pending transition cannot commit while the
+                    # actual publication transaction holds both scope locks.
+                    for book in ("BOOK_A","PINNACLE"):
+                        with pytest.raises(psycopg.errors.LockNotAvailable):
+                            begin_broad_many(writer,[book])
+                return ok
+            def guarded(conn, **kwargs):
+                return publish_new_bet_decision(conn, pending_review_fence=fence, **kwargs)
+            monkeypatch.setattr(integration,"publish_new_bet_decision",guarded)
+            if pending_book:
+                with pytest.raises(PublicationError,match="pending review market pair unavailable"):
+                    _run_market(db,run_id)
+                assert _fetchval(db,"SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)) == 0
+            else:
+                assert _run_market(db,run_id).qualified_bet_count == 1
+                assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == _utc(10,46)
+                begin_broad_many(writer,["PINNACLE"])
+                # A prior publication is historical, not a renewed permission.
+                assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == _utc(10,46)
+            assert calls == [match_id]
+            assert _fetchval(db,"SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,)) == 3
+    finally:
+        db.execute("DROP TABLE pending_market_gate_prototype")
+        db.execute("DROP TABLE pending_book_scope_prototype")
+
+def test_halt_committed_during_final_reference_validation_blocks_publication(db, postgres_dsn, monkeypatch):
+    """Real independent control transaction, not a mocked control result."""
+    from sports_edge_tennis import publication
+    from sports_edge_tennis.publication import PublicationHalted
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    original = publication.validate_reference_at_publication
+    observed = []
+    def validate_then_halt(rows, quotes):
+        original(rows, quotes)
+        with psycopg.connect(postgres_dsn, autocommit=True) as controller:
+            state = halt_publication(controller, source="SYSTEM",
+                reason="isolated final verification stop drill",
+                created_at=_utc(10, 45) + timedelta(seconds=30))
+            assert not state.enabled
+        observed.append(True)
+    monkeypatch.setattr(publication, "validate_reference_at_publication", validate_then_halt)
+    with pytest.raises(PublicationHalted, match="publication halted by control state during final verification"):
+        _run_market(db, run_id, execution_at=_utc(10, 46))
+    assert observed == [True]
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] > 0

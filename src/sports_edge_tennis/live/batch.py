@@ -16,6 +16,7 @@ import os
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from contextlib import nullcontext
 from typing import Any, Callable
 
 import psycopg
@@ -53,6 +54,8 @@ from sports_edge_tennis.live.oddspapi_identity_cache import (
     upsert_cached_identity,
 )
 from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
+from sports_edge_tennis.live.pending_acquisition_review import ReviewPendingAcquisition
+from sports_edge_tennis.odds.providers.oddspapi_tennis import new_oddspapi_response_id
 from sports_edge_tennis.live.prospective_manager_capture import (
     capture_heartbeat,
     observe_first_issued_runs,
@@ -612,7 +615,26 @@ def _run_batch(
     summary_sink: Callable[[dict[str, int | tuple[int, ...]]], None] | None,
     *,
     provider_decision: provider_circuit.CircuitDecision | None = None,
+    pending_review_before_attempt: Callable[[], None] | None = None,
+    pending_review_owner: ReviewPendingAcquisition | None = None,
 ) -> int:
+    if pending_review_before_attempt is not None:
+        # A callback alone cannot prove the eventual writer owns the same
+        # generation. Reject old review invocation rather than bypass ownership.
+        _log("BLOCKED_PENDING_REVIEW_OWNER_REQUIRED")
+        return 2
+    if pending_review_owner is not None:
+        if os.environ.get("RAILWAY_PROJECT_ID") or os.getenv("RAILWAY_ENVIRONMENT_NAME","").lower()=="production":
+            _log("BLOCKED_PENDING_REVIEW_PRODUCTION")
+            return 2
+        if (not isinstance(pending_review_owner, ReviewPendingAcquisition)
+                or pending_review_owner.books != ODDSPAPI_PLAN_BOOKMAKERS):
+            _log("BLOCKED_PENDING_REVIEW_SCOPE")
+            return 2
+        pending_review_before_attempt = pending_review_owner.before_attempt
+    # Explicit isolated review dependency only. No CLI or environment activation.
+    # Until publication/delivery share this barrier, never evaluate commercial
+    # decisions in this review mode. The normal runner remains unchanged.
     try:
         configured_authority = load_provider_authority(os.environ)
     except ValueError as exc:
@@ -636,6 +658,9 @@ def _run_batch(
     else:
         circuit_decision = provider_decision
     provider_authority = circuit_decision.authority
+    if pending_review_before_attempt is not None and provider_authority.odds_mode != TARGET_ODDS_MODE:
+        _log("BLOCKED_PENDING_REVIEW_UNSUPPORTED_ODDS_AUTHORITY")
+        return 2
     provider_env = circuit_decision.apply_env(os.environ)
     # API_TENNIS + ODDSPAPI_TENNIS is admitted only by load_provider_authority's
     # explicit authorization gate; readiness is asserted below like every pair.
@@ -967,6 +992,10 @@ def _run_batch(
                         cycle_attempt_cap = OddspapiAttemptCap(
                             int(budget_policy.per_cycle_limit)
                         )
+                        review_kwargs = (
+                            {"before_attempt": pending_review_before_attempt}
+                            if pending_review_before_attempt is not None else {}
+                        )
                         discovery_ledger = OddspapiLedgerBinding(
                             conn=conn,
                             config=ledger_config,
@@ -974,6 +1003,7 @@ def _run_batch(
                             classification="PRODUCTION",
                             correlation_id=correlation_id,
                             attempt_cap=cycle_attempt_cap,
+                            **review_kwargs,
                         )
                         qualification_ledger = OddspapiLedgerBinding(
                             conn=conn,
@@ -982,6 +1012,7 @@ def _run_batch(
                             classification="PRODUCTION",
                             correlation_id=correlation_id,
                             attempt_cap=cycle_attempt_cap,
+                            **review_kwargs,
                         )
                         try:
                             now = market_as_of
@@ -1034,16 +1065,21 @@ def _run_batch(
                                 )
                                 discovery_performed = True
                                 totals["offered_requests"] += 1
-                                (
-                                    discovered_tournaments,
-                                    cold_cached,
-                                    cold_rejected,
-                                ) = _resolve_cold_oddspapi_identities(
-                                    conn,
-                                    discovery_rows=discovery_rows,
-                                    cold_context=cold_context,
-                                    now=now,
+                                identity_writer = (
+                                    nullcontext(conn) if pending_review_owner is None
+                                    else pending_review_owner.locked_writer()
                                 )
+                                with identity_writer as identity_conn:
+                                    (
+                                        discovered_tournaments,
+                                        cold_cached,
+                                        cold_rejected,
+                                    ) = _resolve_cold_oddspapi_identities(
+                                        identity_conn,
+                                        discovery_rows=discovery_rows,
+                                        cold_context=cold_context,
+                                        now=now,
+                                    )
                                 tournament_ids.extend(discovered_tournaments)
                             _log(
                                 "ODDSPAPI_IDENTITY_CACHE "
@@ -1101,19 +1137,28 @@ def _run_batch(
                                     trusted_fixture_ids=trusted_fixture_ids,
                                 )
 
-                            oddspapi = ingest_oddspapi_tennis_odds(
-                                conn,
+                            ingest_kwargs = dict(
                                 payload_rows=odds_rows,
                                 received_at=odds_received_at,
                                 candidate_match_ids=candidate_match_ids,
-                                # Same identity window as cold discovery: API-Tennis
-                                # fixtures have no Betradar id to fall back on.
+                                # Preserve the normal identity window.
                                 max_start_delta_minutes=(
                                     ODDSPAPI_DISCOVERY_MAX_START_DELTA_MINUTES
                                     if provider_authority.data_mode == LEGACY_DATA_MODE
                                     else None
                                 ),
                             )
+                            if pending_review_owner is None:
+                                oddspapi = ingest_oddspapi_tennis_odds(conn, **ingest_kwargs)
+                            else:
+                                # Warm-cache no-request cycles have no owner
+                                # token: never manufacture one to write odds.
+                                if not pending_review_owner.tokens:
+                                    raise RuntimeError("review ingestion requires prior acquisition")
+                                oddspapi = pending_review_owner.persist_held_observations(
+                                    **ingest_kwargs,
+                                    response_id=new_oddspapi_response_id(received_at=odds_received_at),
+                                )
                             totals["offered_quotes"] = oddspapi.normalized_quotes
                             totals["oddspapi_events"] = oddspapi.provider_events_seen
                             totals["oddspapi_exact"] = (
@@ -1163,11 +1208,13 @@ def _run_batch(
 
 
             policy = None
-            if prediction_run_ids or candidate_match_ids:
+            if (prediction_run_ids or candidate_match_ids) and pending_review_before_attempt is None:
                 policy = ensure_market_policy_version_v2(conn)
                 market_as_of = max(market_as_of, datetime.now(timezone.utc))
 
-            if prediction_run_ids and policy is not None:
+            if pending_review_before_attempt is not None:
+                _log("PENDING_REVIEW_COMMERCIAL_STAGES_SKIPPED")
+            if prediction_run_ids and policy is not None and pending_review_before_attempt is None:
                 for prediction_run_id in prediction_run_ids:
                     outcome = evaluate_and_persist_market_slate(
                         conn,
@@ -1230,7 +1277,7 @@ def _run_batch(
                                 f"latest_offered_at={latest_offered_at.isoformat() if latest_offered_at else '-'}"
                             )
 
-            if candidate_match_ids and policy is not None:
+            if candidate_match_ids and policy is not None and pending_review_before_attempt is None:
                 type_b_signals = scan_type_b_value_signals(
                     conn,
                     match_ids=candidate_match_ids,
