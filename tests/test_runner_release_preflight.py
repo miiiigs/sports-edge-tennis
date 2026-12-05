@@ -69,3 +69,22 @@ def test_reference_preflight_rejects_future_mapping_and_duplicate_offered_identi
     assert not report["reference_data"]["mappings"]["ODDSPAPI:pinnacle+30"]["effective"]
     assert not report["reference_data_ready"]
     assert not report["release_authorized"]
+
+
+def test_reference_preflight_rejects_swapped_offered_codes(db):
+    from sports_edge_tennis.market.persistence import ensure_market_policy_version_v2
+    ensure_market_policy_version_v2(db)
+    for key,code,klass in (("pinnacle+30","PINNACLE","SHARP"),("1xbet","BET365","OFFERED"),
+                           ("bet365","1XBET","OFFERED")):
+        db.execute("""INSERT INTO provider_bookmaker_mappings
+            (provider_code,provider_bookmaker_key,mapping_version,bookmaker_code,normalization_class,effective_from)
+            SELECT 'ODDSPAPI',%s,coalesce(max(mapping_version),0)+1,%s,%s,
+                greatest(now(),coalesce(max(effective_from),now()))+interval '1 microsecond'
+            FROM provider_bookmaker_mappings
+            WHERE provider_code='ODDSPAPI' AND provider_bookmaker_key=%s""",(key,code,klass,key))
+    ref=inspect_runner_schema(db)["reference_data"]
+    assert ref["distinct_offered_books"]
+    assert ref["mappings"]["ODDSPAPI:pinnacle+30"]["ready"]
+    assert not ref["mappings"]["ODDSPAPI:1xbet"]["ready"]
+    assert not ref["mappings"]["ODDSPAPI:bet365"]["ready"]
+    assert not ref["ready"]
