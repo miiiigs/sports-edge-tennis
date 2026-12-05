@@ -93,7 +93,7 @@ def review_tables(db):
 @pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
 def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,monkeypatch,tmp_path,withdrawn):
     start=datetime.now(UTC)+timedelta(hours=3)
-    mid,_,_=_canonical_match(db,start=start)
+    mid,_,_=_canonical_match(db,start=start,observed_at=datetime.now(UTC)-timedelta(minutes=1))
     configs=_seed_configs(db)
     policy=ensure_market_policy_version_v1(db)
     payload=_event()
@@ -155,7 +155,9 @@ def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,
         market_execution_now=datetime.now(UTC),sharp_reference=SHARP)
     issued=db.execute("""SELECT decision_id,published_at,decision_status::text,reason_code::text
         FROM decisions WHERE prediction_run_id=%s""",(run,)).fetchone()
-    assert issued and issued[1] is not None and issued[2]=="BET",issued
+    veto=db.execute("SELECT vetoed,triggered_codes FROM decision_veto_audits WHERE decision_id=%s",(issued[0],)).fetchone()
+    assert issued and issued[1] is not None and issued[2]=="BET",(issued,veto)
+    assert veto==(False,[])
     assert publish_new_bet_decision(db,decision_id=issued[0],published_at=datetime.now(UTC))==issued[1]
     day=start.date()
     with db.transaction():
