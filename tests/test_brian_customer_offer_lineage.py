@@ -159,3 +159,56 @@ def test_page_budget_uses_earliest_deadline_and_fails_closed():
     assert offer_budget_ms([card(60)],now=NOW)==30000
     assert offer_budget_ms([card(0)],now=NOW)==0
     assert offer_budget_ms([card(None)],now=NOW)==0
+
+
+def test_api_route_expiry_preserves_original_and_withdraws_current(monkeypatch):
+    from datetime import timedelta
+    from fastapi.testclient import TestClient
+    from sports_edge_tennis.dashboard import app as dashboard
+    from sports_edge_tennis.dashboard.read_model import RunState
+    # Exercise both real JSON routes with an offer valid at the initial read
+    # but already expired by the final payload preparation clock.
+    issued = replace(bet(), selected_side=1, issued_player="Alex",
+        issued_opponent="Daniel", current_offer_deadline=NOW+timedelta(seconds=2))
+    state = RunState(kind="POPULATED",run_date=NOW.date(),as_of=NOW,
+        prediction_run_id=30,run_status="COMPLETED",matches=[match()])
+    monkeypatch.setattr(dashboard,"DEMO_MODE",False)
+    monkeypatch.setattr(dashboard,"_load_state",lambda *a:state)
+    monkeypatch.setattr(dashboard,"_load_issued_market_overlay",lambda *a:{10:issued})
+    monkeypatch.setattr(dashboard,"_load_upcoming",lambda:[])
+    monkeypatch.setattr(dashboard,"_load_live_health",lambda:None)
+    monkeypatch.setattr(dashboard,"_load_guide_odds",lambda *a:{})
+    monkeypatch.setattr(dashboard,"_load_issued_model_pick_results",lambda *a:{})
+    monkeypatch.setattr(dashboard,"_load_aligned_day_summary",lambda *a:None)
+    monkeypatch.setattr(dashboard,"_now_utc",lambda:NOW+timedelta(seconds=2))
+    client=TestClient(dashboard.app)
+    today=client.get("/api/dashboard/today",params={"date":NOW.date().isoformat()})
+    assert today.status_code==200
+    assert "no-store" in today.headers["cache-control"]
+    pick=today.json()["picks"][0]
+    assert not pick["is_actionable_bet"]
+    assert pick["offered_price"] is None and pick["stake"] is None
+    assert pick["issued_price"]=="1.90" and pick["issued_at"]==NOW.isoformat()
+    assert today.json()["matches"][0]["offered_price"] is None
+    value=client.get("/api/dashboard/value",params={"date":NOW.date().isoformat()})
+    assert value.status_code==200
+    assert value.json()["value_bets"]==[]
+    historical=value.json()["issued_history"][0]
+    assert historical["issued_price"]=="1.90"
+    assert historical["offered_price"] is None and historical["stake"] is None
+
+
+def test_overlay_expiry_is_strict_and_does_not_modify_input(monkeypatch):
+    from datetime import timedelta
+    from sports_edge_tennis.dashboard import app as dashboard
+    monkeypatch.setattr(dashboard,"DEMO_MODE",False)
+    for deadline in (None,NOW,NOW-timedelta(seconds=1),NOW.replace(tzinfo=None)):
+        issued=replace(bet(),current_offer_deadline=deadline)
+        result=dashboard._expire_current_overlays({10:issued},now=NOW)[10]
+        assert result.current_offer_available is False
+        assert result.current_offer_deadline is None
+        assert result.market_decimal_price==issued.market_decimal_price
+        assert result.published_at==issued.published_at
+        assert issued.current_offer_available is True
+    fresh=replace(bet(),current_offer_deadline=NOW+timedelta(seconds=1))
+    assert dashboard._expire_current_overlays({10:fresh},now=NOW)[10] is fresh
