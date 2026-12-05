@@ -111,14 +111,17 @@ jobs:
           python -m venv "$RUNNER_TEMP/candidate-venv"
           # Railway uses pip install .; its historic resolved dependency set
           # and image digest are NOT established by this reconstruction.
-          (cd rollback && "$RUNNER_TEMP/rollback-venv/bin/python" -m pip install .)
-          "$RUNNER_TEMP/rollback-venv/bin/python" -m pip freeze | grep -vi '^sports.edge.tennis' > "$RUNNER_TEMP/review-constraints.txt"
-          (cd candidate && "$RUNNER_TEMP/candidate-venv/bin/python" -m pip install -c "$RUNNER_TEMP/review-constraints.txt" .)
+          constraints="$GITHUB_WORKSPACE/candidate/ops/validation/runner_release_review_constraints.txt"
+          grep -v '^#' "$constraints" | sort > "$RUNNER_TEMP/expected-pins.txt"
+          (cd rollback && "$RUNNER_TEMP/rollback-venv/bin/python" -m pip install -c "$constraints" .)
+          (cd candidate && "$RUNNER_TEMP/candidate-venv/bin/python" -m pip install -c "$constraints" .)
           for lane in rollback candidate; do
             py="$RUNNER_TEMP/$lane-venv/bin/python"
             echo "REBUILD_LANE=$lane"
             "$py" -m pip check
             "$py" -m pip freeze
+            "$py" -m pip freeze | grep -vi '^sports.edge.tennis' | sort > "$RUNNER_TEMP/$lane-pins.txt"
+            diff -u "$RUNNER_TEMP/expected-pins.txt" "$RUNNER_TEMP/$lane-pins.txt"
             # Import only, no main(), provider request or runner execution.
             env -u DATABASE_URL -u TENNIS_DATABASE_URL -u API_TENNIS_API_KEY -u ODDSPAPI_API_KEY -u PINNAPI_KEY -u SPORTRADAR_TENNIS_API_KEY "$py" -I -c 'from sports_edge_tennis.live import production_batch; assert callable(production_batch.main); print("runner import OK")'
           done
