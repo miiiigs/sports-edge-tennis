@@ -9,6 +9,8 @@ reuses production Market, Veto, settlement, staking, and close-price semantics.
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -306,8 +308,54 @@ def _aware(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+_VERIFY_EXISTING_SHADOW = ContextVar("verify_existing_shadow", default=False)
+_SHADOW_TABLES = (
+    "shadow_strategy_registry", "shadow_strategy_runs", "shadow_strategy_observations",
+    "shadow_strategy_observation_odds", "shadow_strategy_positions",
+    "shadow_strategy_settlements", "shadow_strategy_clv",
+)
+_SHADOW_INDEXES = (
+    "idx_shadow_strategy_runs_observed", "idx_shadow_strategy_observations_match",
+    "idx_shadow_strategy_positions_opened",
+)
+
+
+@contextmanager
+def existing_shadow_schema_only():
+    """Scoped production runner guard; does not change explicit setup tools."""
+    token = _VERIFY_EXISTING_SHADOW.set(True)
+    try:
+        yield
+    finally:
+        _VERIFY_EXISTING_SHADOW.reset(token)
+
+
 def ensure_shadow_strategy_schema(conn: psycopg.Connection) -> None:
-    conn.execute(_SCHEMA_DDL)
+    if not _VERIFY_EXISTING_SHADOW.get():
+        conn.execute(_SCHEMA_DDL)
+        return
+    # Presence checks are necessary only; full schema parity remains a release
+    # prerequisite. Never repair or activate missing research infrastructure.
+    tables = {r[0] for r in conn.execute(
+        """SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+           WHERE n.nspname='public' AND c.relkind='r' AND c.relname=ANY(%s)""",
+        (list(_SHADOW_TABLES),)).fetchall()}
+    indexes = {r[0] for r in conn.execute(
+        """SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+           JOIN pg_index i ON i.indexrelid=c.oid
+           WHERE n.nspname='public' AND c.relname=ANY(%s)
+             AND i.indisvalid AND i.indisready""",
+        (list(_SHADOW_INDEXES),)).fetchall()}
+    triggers = {r[0] for r in conn.execute(
+        """SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+           JOIN pg_namespace n ON n.oid=c.relnamespace
+           WHERE n.nspname='public' AND c.relname=ANY(%s)
+             AND t.tgname='trg_' || c.relname || '_append_only'
+             AND NOT t.tgisinternal AND t.tgenabled IN ('O','A')""",
+        (list(_SHADOW_TABLES),)).fetchall()}
+    if (tables != set(_SHADOW_TABLES) or indexes != set(_SHADOW_INDEXES)
+            or triggers != set(_SHADOW_TABLES)):
+        raise ShadowStrategyError("existing shadow schema prerequisites unavailable")
 
 
 def activate_shadow_strategy(
@@ -318,6 +366,14 @@ def activate_shadow_strategy(
     """Prospectively activate once; never move the activation timestamp backward."""
     activated = _aware(activated_at)
     ensure_shadow_strategy_schema(conn)
+    if _VERIFY_EXISTING_SHADOW.get():
+        row = conn.execute(
+            "SELECT activated_at, schema_version FROM shadow_strategy_registry WHERE strategy_code=%s",
+            (STRATEGY_CODE,),
+        ).fetchone()
+        if row is None or row[1] != SHADOW_SCHEMA_VERSION:
+            raise ShadowStrategyError("existing shadow activation unavailable or incompatible")
+        return row[0]
     conn.execute(
         """
         INSERT INTO shadow_strategy_registry (strategy_code, schema_version, activated_at)

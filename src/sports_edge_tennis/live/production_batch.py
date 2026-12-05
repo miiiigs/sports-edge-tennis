@@ -145,6 +145,8 @@ def _live_operational_health_cycle(
     cycle_started_at: datetime,
     live_status: int,
     failed_slates: int = 0,
+    terminal_reason: str | None = None,
+    prediction_run_ids: tuple[int, ...] | None = None,
 ) -> None:
     checked_at = datetime.now(timezone.utc)
     try:
@@ -154,6 +156,9 @@ def _live_operational_health_cycle(
                 cycle_started_at=cycle_started_at,
                 live_status=live_status,
                 failed_slates=failed_slates,
+                **({"terminal_reason": terminal_reason} if terminal_reason else {}),
+                prediction_run_ids=prediction_run_ids,
+                require_exact_attribution=True,
             )
             persist_live_operational_health(
                 conn,
@@ -679,12 +684,8 @@ def _shadow_cycle(
     )
 
 
-def _pending_result_refresh_cycle(dsn: str) -> None:
-    """Resolve same-day pending Model Pick results without affecting batch health.
-
-    Additive result-ingestion only. Never raises: a provider or persistence problem
-    is reported and the prediction batch continues.
-    """
+def _pending_result_refresh_cycle(dsn: str) -> bool:
+    """Return recovery availability; do not suppress immutable settlement."""
     try:
         from sports_edge_tennis.live.credentials import (
             MissingCredentialError,
@@ -700,7 +701,7 @@ def _pending_result_refresh_cycle(dsn: str) -> None:
             api_key = None
         if not api_key:
             _log("PENDING_RESULT_REFRESH_SKIPPED reason=MISSING_API_TENNIS_KEY")
-            return
+            return False
 
         with psycopg.connect(dsn, autocommit=True) as conn:
             summary = refresh_pending_results(
@@ -710,9 +711,12 @@ def _pending_result_refresh_cycle(dsn: str) -> None:
             )
         _log(summary.log_line())
         _log(summary.detail_line())
+        refresh_ok = summary.provider_errors == 0 and summary.unsafe == 0
     except Exception as exc:  # noqa: BLE001 - fail-isolated operational lane
         _log(f"PENDING_RESULT_REFRESH_FAILED error_type={type(exc).__name__}")
+        refresh_ok = False
     _pending_result_diagnostics_cycle(dsn)
+    return refresh_ok
 
 
 # Only reasons an operator must act on are itemized in the hourly log; routine
@@ -922,6 +926,7 @@ def main(argv: list[str] | None = None) -> int:
     dsn = _db_dsn()
     if not dsn:
         _log("SCHEMA_BLOCKED reason=NO_DATABASE")
+        _log("PRODUCTION_CYCLE_OUTCOME status=FAILED stage=DATABASE_CONFIG exit=2")
         return 2
 
     # Same ownership rule as the scheduled cron entrypoint: acquire the single
@@ -931,6 +936,7 @@ def main(argv: list[str] | None = None) -> int:
         lock_info = production_lock.acquire_production_batch_lock(dsn)
     except psycopg.Error as exc:
         _log(f"PRODUCTION_LOCK_UNAVAILABLE error_type={type(exc).__name__}")
+        _log("PRODUCTION_CYCLE_OUTCOME status=FAILED stage=LOCK exit=2")
         return 2
     if lock_info is None:
         _log(
@@ -939,6 +945,7 @@ def main(argv: list[str] | None = None) -> int:
             f"environment={production_lock.default_environment()} "
             f"owner={production_lock.default_owner()}"
         )
+        _log("PRODUCTION_CYCLE_OUTCOME status=SKIPPED_LOCK exit=0")
         return 0
     _log(
         "PRODUCTION_LOCK_ACQUIRED "
@@ -946,7 +953,21 @@ def main(argv: list[str] | None = None) -> int:
         f"owner={lock_info.owner} reentrant={int(lock_info.reentrant)}"
     )
     try:
-        return _run_batch(dsn, argv)
+        from sports_edge_tennis.performance.shadow_strategy import existing_shadow_schema_only
+
+        with existing_shadow_schema_only():
+            status = _run_batch(dsn, argv)
+    except Exception as exc:
+        _log(
+            "PRODUCTION_CYCLE_OUTCOME status=EXCEPTION "
+            f"error_type={type(exc).__name__}"
+        )
+        raise
+    else:
+        # Exit zero is not evidence of nonempty forecasting or full slate coverage.
+        outcome = "RETURNED_ZERO" if status == 0 else "FAILED"
+        _log(f"PRODUCTION_CYCLE_OUTCOME status={outcome} exit={status}")
+        return status
     finally:
         production_lock.release_production_batch_lock(lock_info)
         _log(
@@ -1007,12 +1028,47 @@ def _settlement_cycle(dsn: str, *, settled_at: datetime) -> bool:
     return True
 
 
+def _verify_existing_runner_schema(conn, *, require_oddspapi: bool):
+    # Lazy import avoids a module cycle with the reused read-only sentinels.
+    from sports_edge_tennis.validation.runner_release_preflight import inspect_runner_schema
+
+    return inspect_runner_schema(conn, require_oddspapi=require_oddspapi)
+
+
 def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
     shadow_cycle_started_at = datetime.now(timezone.utc)
 
     try:
+        configured_authority = load_provider_authority(os.environ)
+    except (ValueError, RuntimeError) as exc:
+        # Preserve the established cutover diagnostic without logging arbitrary
+        # configuration values (which may contain sensitive data).
+        reason = ("TARGET_RUNTIME_NOT_ACTIVATABLE"
+                  if "TARGET_RUNTIME_NOT_ACTIVATABLE" in str(exc)
+                  else "CONFIGURATION_REJECTED")
+        _log(f"PROVIDER_AUTHORITY_BLOCKED error_type={type(exc).__name__} reason={reason}")
+        return 2
+
+    # Check the configured primary prerequisites before resolving the circuit:
+    # recovery probes can contact a provider. Conservative if fallback might
+    # otherwise be usable; schema repair must be an explicit operation.
+    try:
         with psycopg.connect(dsn, autocommit=True) as conn:
-            configured_authority = load_provider_authority(os.environ)
+            report = _verify_existing_runner_schema(
+                conn, require_oddspapi=configured_authority.odds_mode == TARGET_ODDS_MODE
+            )
+    except (psycopg.Error, OSError, RuntimeError, ValueError) as exc:
+        _log(f"SCHEMA_BOOTSTRAP_FAILED error_type={type(exc).__name__} mode=VERIFY_ONLY")
+        return 2
+    missing = sorted(name for name, ready in report["checks"].items() if not ready)
+    if not report["sentinels_ready"] or missing:
+        _log("SCHEMA_BOOTSTRAP_FAILED mode=VERIFY_ONLY missing=" + ",".join(missing))
+        return 2
+    _log("SCHEMA_PREFLIGHT status=EXISTING mode=VERIFY_ONLY "
+         f"publication_control={report['publication_control']}")
+
+    try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
             provider_decision = _resolve_provider_decision(
                 conn, configured_authority, env=os.environ
             )
@@ -1024,65 +1080,15 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
         return 2
 
     provider_authority = provider_decision.authority
+    if (provider_authority.odds_mode == TARGET_ODDS_MODE
+            and configured_authority.odds_mode != TARGET_ODDS_MODE):
+        _log("PROVIDER_AUTHORITY_BLOCKED reason=UNVERIFIED_ODDS_SCOPE")
+        return 2
     _log(
         "PROVIDER_AUTHORITY "
         f"data={provider_authority.data_mode} odds={provider_authority.odds_mode} "
         f"circuit={provider_decision.state} reason={provider_decision.reason}"
     )
-
-    try:
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            schema_status = _ensure_quarter_kelly_schema(conn)
-            publication_control_status = _ensure_publication_control_schema(conn)
-            model_identity_bridge_status = ensure_model_identity_bridge_schema(conn)
-            strict_manager_v2_status = _ensure_strict_manager_v2_schema(conn)
-            prediction_abstention_status = _ensure_prediction_abstention_reason_schema(conn)
-            tournament_identity_corrections_status = (
-                _ensure_tournament_identity_corrections_schema(conn)
-            )
-            provider_fixture_metadata_status = (
-                _ensure_provider_fixture_metadata_schema(conn)
-            )
-            a3_support_diagnostics_status = (
-                _ensure_a3_support_diagnostics_schema(conn)
-            )
-            oddspapi_ledger_status = "SKIPPED_LEGACY_ODDS"
-            if provider_authority.odds_mode == TARGET_ODDS_MODE:
-                oddspapi_ledger_status = _ensure_oddspapi_ledger_schema(conn)
-    except (psycopg.Error, OSError, RuntimeError) as exc:
-        _log(f"SCHEMA_BOOTSTRAP_FAILED error_type={type(exc).__name__}")
-        return 2
-
-    _log(f"SCHEMA_QUARTER_KELLY status={schema_status} migration=0010")
-    _log(
-        "SCHEMA_PUBLICATION_CONTROL "
-        f"status={publication_control_status} migration=0012"
-    )
-    _log(
-        "SCHEMA_MODEL_IDENTITY_BRIDGE "
-        f"status={model_identity_bridge_status} migration=0013"
-    )
-    _log(
-        "SCHEMA_STRICT_MANAGER_V2 "
-        f"status={strict_manager_v2_status} migration=0014 selected={os.environ.get('TENNIS_MANAGER_POLICY_VERSION', 'v1')}"
-    )
-    _log(
-        "SCHEMA_PREDICTION_ABSTENTION "
-        f"status={prediction_abstention_status} migration=0017"
-    )
-    _log(
-        "SCHEMA_TOURNAMENT_IDENTITY_CORRECTIONS "
-        f"status={tournament_identity_corrections_status} migration=0018"
-    )
-    _log(
-        "SCHEMA_PROVIDER_FIXTURE_METADATA "
-        f"status={provider_fixture_metadata_status} migration=0019"
-    )
-    _log(
-        "SCHEMA_A3_SUPPORT_DIAGNOSTICS "
-        f"status={a3_support_diagnostics_status} migration=0020"
-    )
-    _log(f"SCHEMA_ODDSPAPI_LEDGER status={oddspapi_ledger_status} migration=0015")
 
     _live_batch_gap_cycle(
         dsn,
@@ -1107,9 +1113,9 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
             f"strategy={SHADOW_STRATEGY_CODE} error_type={type(exc).__name__}"
         )
 
-    live_summary: dict[str, int] = {}
+    live_summary: dict[str, int | tuple[int, ...]] = {}
 
-    def capture_live_summary(summary: dict[str, int]) -> None:
+    def capture_live_summary(summary: dict[str, int | tuple[int, ...]]) -> None:
         live_summary.update(summary)
 
     live_status = live_batch_main(
@@ -1117,65 +1123,94 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
         summary_sink=capture_live_summary,
         provider_decision=provider_decision,
     )
-    _live_operational_health_cycle(
-        dsn,
-        cycle_started_at=shadow_cycle_started_at,
-        live_status=live_status,
-        failed_slates=int(live_summary.get("failed_slates", 0)),
-    )
-    _source_attendance_cycle(dsn)
-    if live_status != 0:
-        # Odds/fixture failures must not suppress bounded result recovery for
-        # already-issued production picks. This cannot issue new picks or wagers.
-        # In validation mode do not fetch or persist terminal results.
+    publication_halted = bool(live_summary.get("publication_halted", 0))
+    terminal_status = 2
+    terminal_reason = "POST_LIVE_EXCEPTION"
+    pending_refresh_ok = True
+    try:
+        _source_attendance_cycle(dsn)
+        if live_status != 0 or publication_halted:
+            # Odds/fixture failures must not suppress bounded result recovery for
+            # already-issued production picks. This cannot issue new picks or wagers.
+            # In validation mode do not fetch or persist terminal results.
+            if validation_mode_enabled():
+                _log(f"SETTLEMENT_SKIPPED reason=VALIDATION_MODE live_batch_status={live_status}")
+            else:
+                _log(f"PENDING_RESULT_REFRESH_AFTER_LIVE_FAILURE live_batch_status={live_status}")
+                pending_refresh_ok = _pending_result_refresh_cycle(dsn)
+                _log(f"SETTLEMENT_DB_ONLY_AFTER_LIVE_FAILURE live_batch_status={live_status}")
+                settlement_ok = _settlement_cycle(dsn, settled_at=datetime.now(timezone.utc))
+                _manager_daily_evidence_cycle(dsn)
+                _aligned_replay_evidence_cycle(dsn)
+                _aligned_five_day_evidence_cycle(dsn)
+                _qualified_shadow_evidence_cycle(dsn)
+            # Preserve real failures. Intentional HALT takes only the existing
+            # recovery path, never the normal shadow/publication continuation.
+            if publication_halted and live_status == 0:
+                _log("PRODUCTION_PUBLICATION_HALTED recovery_only=1")
+                if not validation_mode_enabled() and not settlement_ok:
+                    _log("PRODUCTION_CYCLE_STAGE_FAILURE stage=SETTLEMENT publication_halted=1")
+                    terminal_reason = "HALTED_SETTLEMENT_FAILED"
+                    return 2
+            terminal_status = live_status
+            terminal_reason = "HALTED_RECOVERY_ONLY" if publication_halted and live_status == 0 else "LIVE_FAILURE"
+            if terminal_status == 0 and pending_refresh_ok is not True:
+                terminal_reason = "HALTED_PENDING_REFRESH_UNAVAILABLE"
+            return terminal_status
+
         if validation_mode_enabled():
-            _log(f"SETTLEMENT_SKIPPED reason=VALIDATION_MODE live_batch_status={live_status}")
-        else:
-            _log(f"PENDING_RESULT_REFRESH_AFTER_LIVE_FAILURE live_batch_status={live_status}")
-            _pending_result_refresh_cycle(dsn)
-            _log(f"SETTLEMENT_DB_ONLY_AFTER_LIVE_FAILURE live_batch_status={live_status}")
-            _settlement_cycle(dsn, settled_at=datetime.now(timezone.utc))
+            # Validation runs collect real evidence and rebuild model state but must
+            # never mutate settlement truth, publish shadow positions, or notify.
+            _log(
+                "VALIDATION_MODE "
+                "publication=blocked settlement=blocked shadow=blocked notifications=blocked"
+            )
+            terminal_status = 0
+            terminal_reason = "VALIDATION_ONLY"
+            return 0
+
+        # Same-day pending Model Pick result refresh. Runs before settlement so newly
+        # persisted terminal results are visible to this cycle's settlement pass.
+        pending_refresh_ok = _pending_result_refresh_cycle(dsn)
+
+        settled_at = datetime.now(timezone.utc)
+        _pncl_concordance_cycle(dsn, captured_at=settled_at)
+
+        if not _settlement_cycle(dsn, settled_at=settled_at):
+            _log("PRODUCTION_CYCLE_STAGE_FAILURE stage=SETTLEMENT live_batch_status=0")
             _manager_daily_evidence_cycle(dsn)
             _aligned_replay_evidence_cycle(dsn)
             _aligned_five_day_evidence_cycle(dsn)
             _qualified_shadow_evidence_cycle(dsn)
-        # Preserve the original live failure status, no shadow/publication work.
-        return live_status
-
-    if validation_mode_enabled():
-        # Validation runs collect real evidence and rebuild model state but must
-        # never mutate settlement truth, publish shadow positions, or notify.
-        _log(
-            "VALIDATION_MODE "
-            "publication=blocked settlement=blocked shadow=blocked notifications=blocked"
-        )
-        return 0
-
-    # Same-day pending Model Pick result refresh. Runs before settlement so newly
-    # persisted terminal results are visible to this cycle's settlement pass.
-    _pending_result_refresh_cycle(dsn)
-
-    settled_at = datetime.now(timezone.utc)
-    _pncl_concordance_cycle(dsn, captured_at=settled_at)
-
-    if not _settlement_cycle(dsn, settled_at=settled_at):
+            terminal_reason = "SETTLEMENT_FAILED"
+            return 2
         _manager_daily_evidence_cycle(dsn)
         _aligned_replay_evidence_cycle(dsn)
         _aligned_five_day_evidence_cycle(dsn)
         _qualified_shadow_evidence_cycle(dsn)
-        return 2
-    _manager_daily_evidence_cycle(dsn)
-    _aligned_replay_evidence_cycle(dsn)
-    _aligned_five_day_evidence_cycle(dsn)
-    _qualified_shadow_evidence_cycle(dsn)
 
-    _shadow_cycle(
-        dsn,
-        cycle_started_at=shadow_cycle_started_at,
-        captured_at=datetime.now(timezone.utc),
-    )
-    _a1_evidence_cycle(dsn)
-    return 0
+        _shadow_cycle(
+            dsn,
+            cycle_started_at=shadow_cycle_started_at,
+            captured_at=datetime.now(timezone.utc),
+        )
+        _a1_evidence_cycle(dsn)
+        terminal_status = 0
+        terminal_reason = ("NORMAL_RETURN" if pending_refresh_ok is True
+                           else "PENDING_REFRESH_UNAVAILABLE")
+        return 0
+
+    finally:
+        # Authoritative cycle health follows the downstream result, not the
+        # forecast stage alone. Preserve the committed run/target evidence.
+        _live_operational_health_cycle(
+            dsn, cycle_started_at=shadow_cycle_started_at,
+            live_status=terminal_status,
+            failed_slates=int(live_summary.get("failed_slates", 0)),
+            terminal_reason=terminal_reason,
+            prediction_run_ids=live_summary.get("prediction_run_ids"),
+        )
+        _log(f"PRODUCTION_TERMINAL_HEALTH reason={terminal_reason} exit={terminal_status}")
 
 
 if __name__ == "__main__":
