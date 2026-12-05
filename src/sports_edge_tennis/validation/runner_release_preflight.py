@@ -6,6 +6,7 @@ sentinels is necessary, not a complete schema equivalence or release check.
 from decimal import Decimal
 from sports_edge_tennis.market.contracts import MARKET_POLICY_KEY, MARKET_POLICY_CURRENT_VERSION
 from sports_edge_tennis.live.oddspapi import ODDSPAPI_PLAN_BOOKMAKERS
+from sports_edge_tennis.live.oddspapi_bootstrap import MAPPINGS
 from sports_edge_tennis.live import production_batch as pb
 from sports_edge_tennis.data.model_identity_bridge import schema_state as bridge_state
 
@@ -57,26 +58,27 @@ def reference_data_sentinels(conn, *, require_oddspapi, require_pinnapi=False):
     policy={"present":row is not None,"equivalent":row is not None and tuple(row[1:])==expected,
             "policy_id":row[0] if row else None}
     mappings={}
+    expected_mappings={("ODDSPAPI",key):(code,klass) for key,code,klass in MAPPINGS}
     keys=[]
     if require_oddspapi:
         keys.extend(("ODDSPAPI",key) for key in ODDSPAPI_PLAN_BOOKMAKERS)
     if require_pinnapi:
         from sports_edge_tennis.live.bootstrap import PINNAPI_PROVIDER_CODE,PINNAPI_BOOKMAKER_KEY
         keys.append((PINNAPI_PROVIDER_CODE,PINNAPI_BOOKMAKER_KEY))
+        expected_mappings[keys[-1]]=("PINNACLE","SHARP")
     for provider,key in keys:
         mapping=conn.execute("""SELECT bookmaker_code,normalization_class::text,
             effective_from<=transaction_timestamp(),created_at<=transaction_timestamp()
             FROM provider_bookmaker_mappings WHERE provider_code=%s AND provider_bookmaker_key=%s
             ORDER BY effective_from DESC,mapping_version DESC,provider_bookmaker_mapping_id DESC LIMIT 1
             """,(provider,key)).fetchone()
-        expected_identity=("PINNACLE","SHARP") if key in ("pinnacle+30","pinnacle") else None
-        ready=bool(mapping and mapping[2] and mapping[3] and (
-            tuple(mapping[:2])==expected_identity if expected_identity else
-            mapping[1]=="OFFERED" and mapping[0]!="PINNACLE" and bool(mapping[0].strip())))
+        expected_identity=expected_mappings.get((provider,key))
+        ready=bool(mapping and mapping[2] and mapping[3] and
+                   expected_identity is not None and tuple(mapping[:2])==expected_identity)
         mappings[f"{provider}:{key}"]={"present":mapping is not None,"ready":ready,
             "identity":list(mapping[:2]) if mapping else None,
             "effective":bool(mapping and mapping[2] and mapping[3])}
-    offered=[m["identity"][0] for m in mappings.values() if m["ready"] and m["identity"][1]=="OFFERED"]
+    offered=[m["identity"][0] for m in mappings.values() if m["present"] and m["identity"][1]=="OFFERED"]
     distinct=len(offered)==len(set(offered))
     return {"policy":policy,"mappings":mappings,"distinct_offered_books":distinct,
             "ready":policy["equivalent"] and distinct and all(m["ready"] for m in mappings.values())}
