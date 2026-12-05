@@ -16,6 +16,7 @@ import os
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from contextlib import nullcontext
 from typing import Any, Callable
 
 import psycopg
@@ -623,6 +624,9 @@ def _run_batch(
         _log("BLOCKED_PENDING_REVIEW_OWNER_REQUIRED")
         return 2
     if pending_review_owner is not None:
+        if os.environ.get("RAILWAY_PROJECT_ID") or os.getenv("RAILWAY_ENVIRONMENT_NAME","").lower()=="production":
+            _log("BLOCKED_PENDING_REVIEW_PRODUCTION")
+            return 2
         if (not isinstance(pending_review_owner, ReviewPendingAcquisition)
                 or pending_review_owner.books != ODDSPAPI_PLAN_BOOKMAKERS):
             _log("BLOCKED_PENDING_REVIEW_SCOPE")
@@ -1061,16 +1065,21 @@ def _run_batch(
                                 )
                                 discovery_performed = True
                                 totals["offered_requests"] += 1
-                                (
-                                    discovered_tournaments,
-                                    cold_cached,
-                                    cold_rejected,
-                                ) = _resolve_cold_oddspapi_identities(
-                                    conn,
-                                    discovery_rows=discovery_rows,
-                                    cold_context=cold_context,
-                                    now=now,
+                                identity_writer = (
+                                    nullcontext(conn) if pending_review_owner is None
+                                    else pending_review_owner.locked_writer()
                                 )
+                                with identity_writer as identity_conn:
+                                    (
+                                        discovered_tournaments,
+                                        cold_cached,
+                                        cold_rejected,
+                                    ) = _resolve_cold_oddspapi_identities(
+                                        identity_conn,
+                                        discovery_rows=discovery_rows,
+                                        cold_context=cold_context,
+                                        now=now,
+                                    )
                                 tournament_ids.extend(discovered_tournaments)
                             _log(
                                 "ODDSPAPI_IDENTITY_CACHE "
