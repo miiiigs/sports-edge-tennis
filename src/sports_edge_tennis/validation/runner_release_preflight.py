@@ -3,6 +3,9 @@
 Never invokes bootstrap, runner, provider or publication operations. Passing
 sentinels is necessary, not a complete schema equivalence or release check.
 """
+from decimal import Decimal
+from sports_edge_tennis.market.contracts import MARKET_POLICY_KEY, MARKET_POLICY_CURRENT_VERSION
+from sports_edge_tennis.live.oddspapi import ODDSPAPI_PLAN_BOOKMAKERS
 from sports_edge_tennis.live import production_batch as pb
 from sports_edge_tennis.data.model_identity_bridge import schema_state as bridge_state
 
@@ -36,7 +39,50 @@ def ledger_sentinels(conn):
     return {"present":not missing and not missing_indexes,"missing_columns":missing,
             "missing_indexes":missing_indexes}
 
-def inspect_runner_schema(conn, *, require_oddspapi=True):
+def reference_data_sentinels(conn, *, require_oddspapi, require_pinnapi=False):
+    """Inspect exact frozen policy and currently effective mappings, without seeding.
+
+    Missing or contradictory data blocks release review. A future-dated latest
+    mapping is separately rejected because startup and normalization may select
+    different versions. These are not claims of full schema equivalence.
+    """
+    row=conn.execute("""SELECT market_policy_version_id,atp_main_min_edge_pct,
+        challenger_min_edge_pct,long_price_threshold,long_price_min_edge_pct,
+        default_devig_method::text,sharp_reference_policy_code::text,
+        odds_max_staleness_minutes,type_b_enabled
+        FROM market_policy_versions WHERE policy_key=%s AND policy_version=%s
+        """,(MARKET_POLICY_KEY,MARKET_POLICY_CURRENT_VERSION)).fetchone()
+    expected=(Decimal("0.05"),Decimal("0.08"),Decimal("4"),Decimal("0.08"),
+              "POWER","PINNACLE_SHARP",15,False)
+    policy={"present":row is not None,"equivalent":row is not None and tuple(row[1:])==expected,
+            "policy_id":row[0] if row else None}
+    mappings={}
+    keys=[]
+    if require_oddspapi:
+        keys.extend(("ODDSPAPI",key) for key in ODDSPAPI_PLAN_BOOKMAKERS)
+    if require_pinnapi:
+        from sports_edge_tennis.live.bootstrap import PINNAPI_PROVIDER_CODE,PINNAPI_BOOKMAKER_KEY
+        keys.append((PINNAPI_PROVIDER_CODE,PINNAPI_BOOKMAKER_KEY))
+    for provider,key in keys:
+        mapping=conn.execute("""SELECT bookmaker_code,normalization_class::text,
+            effective_from<=transaction_timestamp(),created_at<=transaction_timestamp()
+            FROM provider_bookmaker_mappings WHERE provider_code=%s AND provider_bookmaker_key=%s
+            ORDER BY effective_from DESC,mapping_version DESC,provider_bookmaker_mapping_id DESC LIMIT 1
+            """,(provider,key)).fetchone()
+        expected_identity=("PINNACLE","SHARP") if key in ("pinnacle+30","pinnacle") else None
+        ready=bool(mapping and mapping[2] and mapping[3] and (
+            tuple(mapping[:2])==expected_identity if expected_identity else
+            mapping[1]=="OFFERED" and mapping[0]!="PINNACLE" and bool(mapping[0].strip())))
+        mappings[f"{provider}:{key}"]={"present":mapping is not None,"ready":ready,
+            "identity":list(mapping[:2]) if mapping else None,
+            "effective":bool(mapping and mapping[2] and mapping[3])}
+    offered=[m["identity"][0] for m in mappings.values() if m["ready"] and m["identity"][1]=="OFFERED"]
+    distinct=len(offered)==len(set(offered))
+    return {"policy":policy,"mappings":mappings,"distinct_offered_books":distinct,
+            "ready":policy["equivalent"] and distinct and all(m["ready"] for m in mappings.values())}
+
+
+def inspect_runner_schema(conn, *, require_oddspapi=True, require_pinnapi=False):
     if not conn.autocommit or conn.info.transaction_status.name!="IDLE":
         raise ValueError("dedicated idle autocommit connection required")
     with conn.transaction():
@@ -63,8 +109,11 @@ def inspect_runner_schema(conn, *, require_oddspapi=True):
             row=conn.execute("""SELECT action::text FROM publication_control_events
                 ORDER BY created_at DESC,publication_control_event_id DESC LIMIT 1""").fetchone()
             action=row[0] if row else None
+        reference=reference_data_sentinels(conn,require_oddspapi=require_oddspapi,
+                                           require_pinnapi=require_pinnapi)
     return {"checks":checks,"ledger":ledger,"publication_control":action,
             "sentinels_ready":all(checks.values()),"halt_confirmed":action=="HALT",
             "read_only":True,"provider_calls":0,
+            "reference_data":reference,"reference_data_ready":reference["ready"],
             "startup_ddl_free_verified":False,"full_schema_equivalence_verified":False,
             "release_authorized":False}
