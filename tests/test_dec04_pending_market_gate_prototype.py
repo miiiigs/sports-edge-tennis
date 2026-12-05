@@ -425,3 +425,55 @@ def test_verified_pair_fence_refuses_missing_and_stale_transaction(gate):
     with reader.transaction():
         assert not lock_verified_pair(reader,match_id=1,offered_book="offered",
                                       reference_book="offered")
+
+
+def test_explicit_joined_disposition_retains_hold_and_allows_new_generation(gate):
+    reader,dsn=gate
+    seed(reader)
+    books=("offered","reference")
+    keys=[(1,b) for b in books]
+    with psycopg.connect(dsn,autocommit=True) as owner:
+        review=ReviewPendingAcquisition(owner,books)
+        review.before_attempt()
+        tokens=review.tokens
+        with pytest.raises(ValueError,match="joined transport"):
+            review.close_as_held(transport_joined=False,evidence_ref="synthetic-terminal")
+        assert not allowed(reader,keys)
+        result=review.close_as_held(transport_joined=True,evidence_ref="synthetic-terminal")
+        assert result=={"disposition":"HELD","tokens":tokens,
+                        "evidence_ref":"synthetic-terminal","reopened_markets":0}
+        assert reader.execute("""SELECT bookmaker,state,evidence_ref FROM pending_market_gate_prototype
+            ORDER BY bookmaker""").fetchall()==[(b,"HELD","synthetic-terminal") for b in sorted(books)]
+        assert not allowed(reader,keys)
+        with pytest.raises(PendingScopeBusy,match="disposed"):
+            review.before_attempt()
+        new=ReviewPendingAcquisition(owner,books)
+        new.before_attempt()
+        assert new.tokens=={b:g+1 for b,g in tokens.items()}
+        with pytest.raises(PendingScopeBusy,match="no active"):
+            review.close_as_held(transport_joined=True,evidence_ref="stale")
+        assert not allowed(reader,keys)
+
+
+@pytest.mark.parametrize("conflict",["generation","unexpected_market_state"])
+def test_terminal_disposition_is_atomic_on_conflicting_scope(gate,conflict):
+    reader,dsn=gate
+    seed(reader)
+    books=("offered","reference")
+    with psycopg.connect(dsn,autocommit=True) as owner:
+        review=ReviewPendingAcquisition(owner,books)
+        review.before_attempt()
+        if conflict=="generation":
+            reader.execute("""UPDATE pending_book_scope_prototype SET generation=generation+1
+                WHERE bookmaker='reference'""")
+        else:
+            reader.execute("""UPDATE pending_market_gate_prototype SET state='PENDING'
+                WHERE bookmaker='reference'""")
+        before=reader.execute("""SELECT bookmaker,generation,state FROM pending_book_scope_prototype
+            ORDER BY bookmaker""").fetchall()
+        with pytest.raises(PendingScopeBusy):
+            review.close_as_held(transport_joined=True,evidence_ref="synthetic-terminal")
+        assert reader.execute("""SELECT bookmaker,generation,state FROM pending_book_scope_prototype
+            ORDER BY bookmaker""").fetchall()==before
+        assert all(r[2]=="PENDING" for r in before)
+        assert not allowed(reader,[(1,"offered"),(1,"reference")])
