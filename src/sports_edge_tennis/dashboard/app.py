@@ -459,6 +459,27 @@ def _load_regime_context(tz: DashboardTimezone | None = None) -> dict:
         conn.close()
 
 
+def _expire_current_overlays(overlays, *, now):
+    """Suppress persisted offers whose verification expired during route work.
+
+    Keep historical issue fields untouched. Demo fixtures are not real offers.
+    This is a server-side cutoff check, not a guarantee of post-send validity.
+    """
+    from dataclasses import replace
+    if DEMO_MODE:
+        return overlays
+    return {
+        mid: replace(view, current_offer_available=False, current_offer_deadline=None)
+        if view.decision_status == "BET" and (
+            view.current_offer_available is not True
+            or view.current_offer_deadline is None
+            or view.current_offer_deadline.tzinfo is None
+            or view.current_offer_deadline <= now
+        ) else view
+        for mid, view in overlays.items()
+    }
+
+
 def _pick_payload(pick) -> dict:
     """Client-facing pick payload. No internal identifiers are exposed."""
     return {
@@ -711,26 +732,22 @@ def api_today(request: Request, date: str | None = Query(default=None)):
         return JSONResponse({"error": "invalid date"}, status_code=400)
     state = _load_state(requested_date, tz)
     market_by_match = _load_issued_market_overlay(requested_date, tz)
-    # The raw model-match array is not an issued-decision card. Never attach
-    # a later different-side offer to that earlier model selection.
+    upcoming = _load_upcoming()
+    operational_health = _load_live_health()
+    guide_odds = _load_guide_odds(requested_date, tz)
+    issued_results = _load_issued_model_pick_results(requested_date, tz)
+    aligned_day_summary = _load_aligned_day_summary(requested_date, tz)
+    # Slow ancillary lookups cannot extend the earlier price deadline.
+    market_by_match = _expire_current_overlays(market_by_match, now=_now_utc())
+    # The raw model-match array is not an issued-decision card.
     match_sides = {m.match_id:m.selected_side for m in state.matches}
     current_market_by_match = {mid:d for mid,d in market_by_match.items()
         if d.decision_status == 'BET' and d.published_at is not None
         and (d.current_offer_available is True or
              (d.decision_id is None and DEMO_MODE and d.current_offer_available is not False))
         and d.selected_side == match_sides.get(mid)}
-    upcoming = _load_upcoming()
-    operational_health = _load_live_health()
-    today_picks = build_today_picks(
-        state.matches,
-        market_by_match,
-        _load_guide_odds(requested_date, tz),
-        _load_issued_model_pick_results(requested_date, tz),
-    )
-    aligned_day_summary = _load_aligned_day_summary(requested_date, tz)
-    aligned_cards_reconciled = _aligned_cards_reconcile(
-        aligned_day_summary, today_picks.picks
-    )
+    today_picks = build_today_picks(state.matches, market_by_match, guide_odds, issued_results)
+    aligned_cards_reconciled = _aligned_cards_reconcile(aligned_day_summary, today_picks.picks)
     payload = {
         "date": state.run_date.isoformat() if state.run_date else None,
         "original_aligned_day": (
@@ -881,6 +898,7 @@ def api_value(request: Request, date: str | None = Query(default=None)):
         return JSONResponse({"error": "invalid date"}, status_code=400)
     state = _load_state(requested_date, tz)
     market_by_match = _load_issued_market_overlay(requested_date, tz)
+    market_by_match = _expire_current_overlays(market_by_match, now=_now_utc())
     today_picks = build_today_picks(state.matches, market_by_match)
     return JSONResponse(
         {
