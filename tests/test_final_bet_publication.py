@@ -502,7 +502,8 @@ def test_review_pair_fence_on_real_publication_transaction(db, postgres_dsn, mon
             if pending_book:
                 begin_broad_many(writer,[pending_book])
             calls = []
-            def fence(conn, *, match_id, offered_identity, reference_identity):
+            def fence(conn, *, decision_id, cutoff, match_id, offered_identity, reference_identity):
+                assert decision_id > 0 and cutoff == _utc(10,46)
                 assert offered_identity == ("SOFT","BOOK_A")
                 assert reference_identity == ("SHARP","PINNACLE")
                 calls.append(match_id)
@@ -533,3 +534,26 @@ def test_review_pair_fence_on_real_publication_transaction(db, postgres_dsn, mon
     finally:
         db.execute("DROP TABLE pending_market_gate_prototype")
         db.execute("DROP TABLE pending_book_scope_prototype")
+
+def test_halt_committed_during_final_reference_validation_blocks_publication(db, postgres_dsn, monkeypatch):
+    """Real independent control transaction, not a mocked control result."""
+    from sports_edge_tennis import publication
+    from sports_edge_tennis.publication import PublicationHalted
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    original = publication.validate_reference_at_publication
+    observed = []
+    def validate_then_halt(rows, quotes):
+        original(rows, quotes)
+        with psycopg.connect(postgres_dsn, autocommit=True) as controller:
+            state = halt_publication(controller, source="SYSTEM",
+                reason="isolated final verification stop drill",
+                created_at=_utc(10, 45) + timedelta(seconds=30))
+            assert not state.enabled
+        observed.append(True)
+    monkeypatch.setattr(publication, "validate_reference_at_publication", validate_then_halt)
+    with pytest.raises(PublicationHalted, match="publication halted by control state during final verification"):
+        _run_market(db, run_id, execution_at=_utc(10, 46))
+    assert observed == [True]
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] > 0
