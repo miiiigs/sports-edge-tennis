@@ -260,8 +260,12 @@ def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path, pe
         args = SimpleNamespace(start_date=date(2026,9,19), days=1,
                                dsn="postgresql://example", artifacts_dir=str(tmp_path))
         summaries = []
+        from contextlib import contextmanager
         class ReviewOwner:
             books=batch.ODDSPAPI_PLAN_BOOKMAKERS
+            @contextmanager
+            def locked_writer(self):
+                yield None
             tokens={book:1 for book in books}
             def before_attempt(self):
                 guard()
@@ -272,6 +276,10 @@ def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path, pe
         monkeypatch.setattr(batch,'ingest_oddspapi_tennis_odds',forbidden)
         assert batch._run_batch(args, summaries.append,pending_review_before_attempt=guard)==2
         assert not guard_calls and not ingest_calls and not live_calls
+        with monkeypatch.context() as patch:
+            patch.setenv("RAILWAY_ENVIRONMENT_NAME","production")
+            assert batch._run_batch(args, summaries.append,pending_review_owner=ReviewOwner())==2
+        assert not guard_calls and not live_calls
         rc = batch._run_batch(args, summaries.append,pending_review_owner=ReviewOwner())
         assert guard_calls == ["before_attempt", "before_attempt"]
         assert summaries[-1]["targets"] == 1
