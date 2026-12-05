@@ -38,7 +38,7 @@ def review_tables(db):
 
 @pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
 @pytest.mark.parametrize("protected",[False,True])
-def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withdrawn,protected,review_tables,monkeypatch):
+def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withdrawn,protected,review_tables,monkeypatch,tmp_path):
     start=datetime.now(UTC)+timedelta(hours=3)
     mid,_,_=_canonical_match(db,start=start,observed_at=datetime.now(UTC)-timedelta(minutes=1))
     configs=_seed_configs(db)
@@ -218,6 +218,49 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
                     raise InterruptedWrite()
             assert current_offer_available(db,decision,now=datetime.now(UTC))
             assert not guarded()
+            check_routes(False)
+            check_html(False)
+            # Kill a real isolated writer process with its negative observation
+            # still uncommitted. Keep the prior durable broad hold intact.
+            import json, os, subprocess, sys, time
+            ready=tmp_path/"writer-uncommitted"
+            data=tmp_path/"synthetic-input.json"
+            data.write_text(json.dumps({"discovery":discovery,"negative":negative,"mid":mid}))
+            code="""import json, os, time
+from datetime import UTC, datetime
+from pathlib import Path
+import psycopg
+from sports_edge_tennis.live.oddspapi import merge_oddspapi_odds_books
+from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
+d=json.loads(Path(os.environ["TRACE_INPUT"]).read_text())
+with psycopg.connect(os.environ["TRACE_TEST_DSN"],autocommit=True) as c:
+    with c.transaction():
+        out=ingest_oddspapi_tennis_odds(c,
+            payload_rows=merge_oddspapi_odds_books([d["discovery"]],[d["negative"]]),
+            received_at=datetime.now(UTC),candidate_match_ids=(d["mid"],),
+            response_id="killed-negative")
+        assert out.normalized_quotes==0
+        Path(os.environ["TRACE_READY"]).write_text("uncommitted")
+        time.sleep(60)
+"""
+            env={**os.environ,"TRACE_INPUT":str(data),"TRACE_READY":str(ready),
+                 "TRACE_TEST_DSN":postgres_dsn}
+            child=subprocess.Popen([sys.executable,"-c",code],env=env,
+                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            try:
+                deadline=time.monotonic()+15
+                while not ready.exists() and child.poll() is None and time.monotonic()<deadline:
+                    time.sleep(.025)
+                assert ready.exists(), "isolated real writer did not reach uncommitted observation"
+                assert current_offer_available(db,decision,now=datetime.now(UTC))
+                check_routes(False)
+                check_html(False)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=10)
+            assert child.returncode!=0
+            assert current_offer_available(db,decision,now=datetime.now(UTC))
             check_routes(False)
             check_html(False)
             with psycopg.connect(postgres_dsn,autocommit=True) as restarted:
