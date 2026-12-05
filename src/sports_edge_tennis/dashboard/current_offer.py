@@ -47,7 +47,7 @@ def current_offer_deadline(conn, decision, *, now, pending_review_fence=None):
         a, b = by_role["REFERENCE_PLAYER_1"], by_role["REFERENCE_PLAYER_2"]
         if a[2:4] != b[2:4] or a[5] != b[5] or (a[4], b[4]) != ("PLAYER_1", "PLAYER_2"):
             return None
-        if not pending_review_fence(conn, match_id=decision.match_id,
+        if not pending_review_fence(conn, decision_id=decision.decision_id, cutoff=now, match_id=decision.match_id,
                 offered_identity=(decision.price_source_system, decision.price_bookmaker_code),
                 reference_identity=(a[2], a[3])):
             return None
