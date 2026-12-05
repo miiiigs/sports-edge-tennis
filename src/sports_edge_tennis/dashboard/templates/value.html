@@ -92,6 +92,23 @@
 </section>
 {% endif %}
 
+{% if isolated_offer_review and issued_history %}
+<section class="section" aria-label="Previously issued selections">
+  <h2 class="section-title">Previously issued selections — historical only</h2>
+  <p class="section-note">These are records of past publications, not current offers.</p>
+  <div class="pick-list">
+    {% for pick in issued_history %}
+    <article class="pick-card">
+      <h3 class="pick-player">{{ pick.player }}</h3>
+      <p class="pick-opponent">vs {{ pick.opponent }}</p>
+      <p class="pick-summary">{{ pick.kind_summary }}</p>
+      <p class="pick-context">Original issued price (historical): {{ pick.issued_price }} · {{ pick.issued_bookmaker or 'Bookmaker unverified' }} · Issued {{ tz_datetime(pick.published_at) }}</p>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% if blocked_picks %}
 <section class="section" aria-label="Blocked by a safety check">
   <h2 class="section-title">Blocked by a safety check</h2>
