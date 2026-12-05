@@ -516,6 +516,6 @@ def build_review_today_picks(matches, market_by_match, *, now):
         if card is not None:
             cards.append(card)
     cards.sort(key=_sort_key)
-    return TodayPicks(picks=tuple(cards),value_bet_count=sum(c.kind==VALUE_BET for c in cards),
+    return TodayPicks(picks=tuple(cards),value_bet_count=sum(c.is_actionable_bet for c in cards),
         model_pick_count=sum(c.kind==MODEL_PICK for c in cards),
         blocked_count=sum(c.kind==BLOCKED for c in cards),evaluated_count=len(matches))
