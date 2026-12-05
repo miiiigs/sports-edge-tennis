@@ -183,8 +183,14 @@ def integrated_browser():
             browser.close()
 
 
+@pytest.fixture
+def acquisition_owner(postgres_dsn):
+    with psycopg.connect(postgres_dsn,autocommit=True) as conn:
+        yield conn
+
+
 @pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
-def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,monkeypatch,tmp_path,withdrawn,integrated_browser):
+def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,monkeypatch,tmp_path,withdrawn,integrated_browser,acquisition_owner):
     start=datetime.now(UTC)+timedelta(hours=3)
     mid,_,_=_canonical_match(db,start=start,observed_at=datetime.now(UTC)-timedelta(minutes=1))
     configs=_seed_configs(db)
@@ -323,8 +329,8 @@ def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,
     from sports_edge_tennis.live.oddspapi_ledger import OddspapiLedgerBinding,OddspapiLedgerConfig
     from sports_edge_tennis.live.pending_acquisition_review import ReviewPendingAcquisition
     physical=[]
-    with psycopg.connect(postgres_dsn,autocommit=True) as writer, psycopg.connect(postgres_dsn,autocommit=True) as owner:
-        review=ReviewPendingAcquisition(owner,ODDSPAPI_PLAN_BOOKMAKERS)
+    with psycopg.connect(postgres_dsn,autocommit=True) as writer:
+        review=ReviewPendingAcquisition(acquisition_owner,ODDSPAPI_PLAN_BOOKMAKERS)
         def fake_get(url,*,params,timeout):
             check_routes(False)
             assert len(review.tokens)==3
@@ -397,9 +403,16 @@ with psycopg.connect(os.environ["TRACE_DSN"],autocommit=True) as c:
     check_routes(False)
     with psycopg.connect(postgres_dsn,autocommit=True) as restarted:
         assert restarted.execute("SELECT state FROM pending_book_scope_prototype WHERE bookmaker=%s",(withdrawn,)).fetchone()==("PENDING",)
-        with restarted.transaction():
-            assert ingest(restarted,[negative],"combined-negative").normalized_quotes==0
-            check_routes(False)
+    # The joined HTTP owner remains alive after the interrupted writer has
+    # been killed and joined. Persist the response through its exact token.
+    merged=merge_oddspapi_odds_books([discovery],[negative])
+    from sports_edge_tennis.live.pending_acquisition_review import PendingScopeBusy
+    with pytest.raises(PendingScopeBusy,match="unowned bookmaker"):
+        review.persist_held_observations(payload_rows=[{"bookmakerOdds":{"unknown":{}}}],
+            received_at=datetime.now(UTC),candidate_match_ids=(mid,),response_id="unowned")
+    result=review.persist_held_observations(payload_rows=merged,
+        received_at=datetime.now(UTC),candidate_match_ids=(mid,),response_id="combined-negative")
+    assert result.normalized_quotes==0
     check_routes(False)
     quotes=load_match_winner_odds(db,match_id=mid,decision_as_of=datetime.now(UTC))
     target="BET365" if withdrawn=="bet365" else "PINNACLE"
@@ -409,5 +422,17 @@ with psycopg.connect(os.environ["TRACE_DSN"],autocommit=True) as c:
     delayed=deepcopy(payload)
     delayed["bookmakerOdds"]={withdrawn:delayed["bookmakerOdds"][withdrawn]}
     assert ingest(db,[delayed],"combined-delayed").normalized_quotes==2
+    check_routes(False)
+    # Terminal disposition is not a positive completion. A later cycle can
+    # start, but the old owner cannot persist a delayed response.
+    disposition=review.close_as_held(transport_joined=True,evidence_ref="synthetic-joined-negative")
+    assert disposition["reopened_markets"]==0
+    check_routes(False)
+    next_review=ReviewPendingAcquisition(acquisition_owner,ODDSPAPI_PLAN_BOOKMAKERS)
+    next_review.before_attempt()
+    assert next_review.tokens=={book:g+1 for book,g in review.tokens.items()}
+    with pytest.raises(PendingScopeBusy,match="no active review ownership"):
+        review.persist_held_observations(payload_rows=merged,received_at=datetime.now(UTC),
+            candidate_match_ids=(mid,),response_id="stale-owner")
     check_routes(False)
     assert db.execute("SELECT published_at FROM decisions WHERE decision_id=%s",(issued[0],)).fetchone()[0]==issued[1]
