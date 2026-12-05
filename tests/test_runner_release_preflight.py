@@ -50,14 +50,16 @@ def test_reference_preflight_rejects_future_mapping_and_duplicate_offered_identi
                            ("bet365","TEST_OFFER","OFFERED")):
         db.execute("""INSERT INTO provider_bookmaker_mappings
             (provider_code,provider_bookmaker_key,mapping_version,bookmaker_code,normalization_class,effective_from)
-            VALUES ('ODDSPAPI',%s,1,%s,%s,now()-interval '1 day')
-            ON CONFLICT DO NOTHING""",(key,code,klass))
-    # Use the actual existing rows if the base test schema seeded mappings.
+            SELECT 'ODDSPAPI',%s,coalesce(max(mapping_version),0)+1,%s,%s,
+                greatest(now(),coalesce(max(effective_from),now()))+interval '1 microsecond'
+            FROM provider_bookmaker_mappings
+            WHERE provider_code='ODDSPAPI' AND provider_bookmaker_key=%s""",(key,code,klass,key))
+    # A subsequent transaction sees the appended synthetic mapping versions.
     before=inspect_runner_schema(db)["reference_data"]
     assert set(before["mappings"])=={"ODDSPAPI:pinnacle+30","ODDSPAPI:1xbet","ODDSPAPI:bet365"}
-    if before["mappings"]["ODDSPAPI:1xbet"]["identity"] == before["mappings"]["ODDSPAPI:bet365"]["identity"]:
-        assert not before["distinct_offered_books"]
-        assert not before["ready"]
+    assert before["mappings"]["ODDSPAPI:1xbet"]["identity"] == before["mappings"]["ODDSPAPI:bet365"]["identity"]
+    assert not before["distinct_offered_books"]
+    assert not before["ready"]
     db.execute("""INSERT INTO provider_bookmaker_mappings
         (provider_code,provider_bookmaker_key,mapping_version,bookmaker_code,normalization_class,effective_from)
         SELECT 'ODDSPAPI','pinnacle+30',coalesce(max(mapping_version),0)+1,'PINNACLE','SHARP',
