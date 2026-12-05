@@ -120,7 +120,7 @@ def publish_new_bet_decision(
         a,b = by_role["REFERENCE_PLAYER_1"],by_role["REFERENCE_PLAYER_2"]
         if a[2:4] != b[2:4] or a[5] != b[5] or (a[4],b[4]) != ("PLAYER_1","PLAYER_2"):
             raise PublicationError("pending review reference lineage inconsistent")
-        if not pending_review_fence(conn, match_id=match_id,
+        if not pending_review_fence(conn, decision_id=decision_id, cutoff=published_at, match_id=match_id,
                 offered_identity=(price_source_system,price_bookmaker_code),
                 reference_identity=(a[2],a[3])):
             raise PublicationError("pending review market pair unavailable")
@@ -187,6 +187,14 @@ def publish_new_bet_decision(
     # never publish against a mixed or withdrawn pair.
     validate_reference_at_publication(reference_rows, load_match_winner_odds(
         conn, match_id=match_id, decision_as_of=published_at))
+
+    # Preserve the runner's intentional HALT exception contract. A second
+    # check narrows the validation window, but does not serialize all writers.
+    control = load_publication_control_state(conn)
+    if not control.enabled:
+        raise PublicationHalted(
+            "publication halted by control state during final verification"
+        )
 
     row = conn.execute(
         """
