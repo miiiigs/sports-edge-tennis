@@ -6,7 +6,7 @@ No supplier, production database or graphical browser is used.
 """
 from copy import deepcopy
 from pathlib import Path
-from sports_edge_tennis.live.pending_acquisition_review import begin_broad_many, lock_verified_pair
+from sports_edge_tennis.live.pending_acquisition_review import begin_broad_many, lock_issued_pair, resolve_issued_pair
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 import psycopg
@@ -68,13 +68,8 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     cutoff=datetime.now(UTC)
     quotes=load_match_winner_odds(db,match_id=mid,decision_as_of=cutoff)
     assert len(quotes)==4 and all(q.market_status=="OPEN" for q in quotes)
-    # Map the exact source/code identities for this isolated fixture only.
-    # Production provider-identity binding is not inferred from this control.
-    def fence(conn, *, match_id, offered_identity, reference_identity):
-        assert offered_identity[1] == "BET365"
-        assert reference_identity[1] == "PINNACLE"
-        return lock_verified_pair(conn,match_id=match_id,
-            offered_book="bet365",reference_book="pinnacle+30")
+    # Resolve the real persisted source/book and mapping IDs, not fixture aliases.
+    fence = lock_issued_pair
     def guarded():
         with db.transaction():
             return current_offer_available(db,decision,now=datetime.now(UTC),
@@ -111,6 +106,13 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
     assert current_offer_available(db,decision,now=datetime.now(UTC))
     if protected:
         assert guarded()
+        params=dict(decision_id=issued[0],match_id=mid,
+            offered_identity=("OFFERED","BET365"),reference_identity=("SHARP","PINNACLE"),
+            cutoff=datetime.now(UTC))
+        assert resolve_issued_pair(db,**params)==("bet365","pinnacle+30")
+        assert resolve_issued_pair(db,**{**params,"offered_identity":("OFFERED","1XBET")}) is None
+        assert resolve_issued_pair(db,**{**params,"match_id":mid+1000000}) is None
+        assert resolve_issued_pair(db,**{**params,"cutoff":first_receipt-timedelta(seconds=1)}) is None
     negative=deepcopy(payload)
     book=negative["bookmakerOdds"][withdrawn]
     book["suspended"]=True
