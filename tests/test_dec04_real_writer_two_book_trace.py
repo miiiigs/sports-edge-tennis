@@ -113,6 +113,40 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
         assert resolve_issued_pair(db,**{**params,"offered_identity":("OFFERED","1XBET")}) is None
         assert resolve_issued_pair(db,**{**params,"match_id":mid+1000000}) is None
         assert resolve_issued_pair(db,**{**params,"cutoff":first_receipt-timedelta(seconds=1)}) is None
+    if protected:
+        from fastapi.testclient import TestClient
+        from sports_edge_tennis.dashboard import app as dashboard, basic_access
+        from sports_edge_tennis.dashboard.read_model import RunState, load_run_matches
+        model_state=RunState(kind="POPULATED",run_date=day,as_of=cutoff,
+            prediction_run_id=run,run_status="COMPLETED",matches=load_run_matches(db,run))
+        monkeypatch.setattr(dashboard,"DEMO_MODE",False)
+        monkeypatch.setattr(basic_access,"_is_railway",lambda:False)
+        monkeypatch.setattr(dashboard.app.state,"isolated_pending_review_books",
+                           ("bet365","pinnacle+30"),raising=False)
+        monkeypatch.setattr(dashboard,"_connect",lambda:psycopg.connect(postgres_dsn,autocommit=True))
+        monkeypatch.setattr(dashboard,"_load_state",lambda *a:model_state)
+        monkeypatch.setattr(dashboard,"_load_upcoming",lambda:[])
+        monkeypatch.setattr(dashboard,"_load_live_health",lambda:None)
+        monkeypatch.setattr(dashboard,"_load_guide_odds",lambda *a:{})
+        monkeypatch.setattr(dashboard,"_load_issued_model_pick_results",lambda *a:{})
+        monkeypatch.setattr(dashboard,"_load_aligned_day_summary",lambda *a:None)
+        client=TestClient(dashboard.app)
+        def check_routes(available):
+            params={"date":day.isoformat()}
+            today=client.get("/api/dashboard/today",params=params)
+            assert today.status_code==200, today.text
+            pick=today.json()["picks"][0]
+            assert pick["is_actionable_bet"] is available
+            assert Decimal(pick["issued_price"])==Decimal("1.90")
+            assert pick["issued_at"]==issued[1].isoformat()
+            value=client.get("/api/dashboard/value",params=params)
+            assert value.status_code==200, value.text
+            assert bool(value.json()["value_bets"]) is available
+            historical=value.json()["issued_history"][0]
+            if not available:
+                assert pick["offered_price"] is None and pick["stake"] is None
+                assert historical["offered_price"] is None and historical["stake"] is None
+        check_routes(True)
     negative=deepcopy(payload)
     book=negative["bookmakerOdds"][withdrawn]
     book["suspended"]=True
@@ -123,6 +157,7 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
         if protected:
             begin_broad_many(writer,[withdrawn])
             assert not guarded()
+            check_routes(False)
             # At this point the raw odds are unchanged. The actual market
             # transaction must still refuse a new publication and roll back.
             second_cutoff=datetime.now(UTC)
@@ -142,6 +177,7 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
             assert current_offer_available(db,decision,now=datetime.now(UTC)), "unfenced control changed"
             if protected:
                 assert not guarded()
+                check_routes(False)
         assert not current_offer_available(db,decision,now=datetime.now(UTC))
         if protected:
             assert not guarded()
