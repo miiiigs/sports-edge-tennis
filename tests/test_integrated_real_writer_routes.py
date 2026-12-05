@@ -114,10 +114,17 @@ def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,
         return ingest_oddspapi_tennis_odds(conn,payload_rows=merge_oddspapi_odds_books([discovery],rows),
             received_at=received or datetime.now(UTC),candidate_match_ids=(mid,),response_id=response)
     first_receipt=datetime.now(UTC)
+    # Both mapping rows must predate their individual receipts. Use the
+    # earlier observed timestamp from the mapping registry as a bound.
+    earliest=db.execute("SELECT max(created_at) FROM provider_bookmaker_mappings WHERE provider_code='ODDSPAPI'").fetchone()[0]
+    # Local clock separation without fabricating a receipt before registry creation.
+    if first_receipt-earliest<timedelta(milliseconds=10):
+        time.sleep(.02)
+        first_receipt=datetime.now(UTC)
     # Per-request receipt metadata: intentionally distinct clocks, retained by
     # the current three-book merge and actual normalization writer.
     board=[]
-    clocks={"pinnacle+30":first_receipt-timedelta(seconds=2),"bet365":first_receipt}
+    clocks={"pinnacle+30":first_receipt-timedelta(milliseconds=5),"bet365":first_receipt}
     for slug in ("pinnacle+30","bet365"):
         row=deepcopy(payload)
         row["bookmakerOdds"]={slug:row["bookmakerOdds"][slug]}
@@ -172,7 +179,12 @@ def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,
             assert "no-store" in response.headers["cache-control"]
             if path.startswith("/api"):
                 body=response.json()
-                pick=(body["picks"] if "picks" in body else body["value_bets"])[0]
+                if "value_bets" in body:
+                    assert bool(body["value_bets"]) is available
+                    assert bool(body["issued_history"]) is (not available)
+                else:
+                    assert body["pick_counts"]["value_bets"]==int(available)
+                pick=(body["picks"] if "picks" in body else body["value_bets"] if available else body["issued_history"])[0]
                 assert pick["is_actionable_bet"] is available
                 assert D(pick["issued_price"])==D("1.90")
                 assert pick["issued_at"]==issued[1].isoformat()
