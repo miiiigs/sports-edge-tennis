@@ -84,7 +84,7 @@ def reference_data_sentinels(conn, *, require_oddspapi, require_pinnapi=False):
             "ready":policy["equivalent"] and distinct and all(m["ready"] for m in mappings.values())}
 
 
-def inspect_runner_schema(conn, *, require_oddspapi=True, require_pinnapi=False):
+def inspect_runner_schema(conn, *, require_oddspapi=True, require_pinnapi=False, expected_halt_since=None):
     if not conn.autocommit or conn.info.transaction_status.name!="IDLE":
         raise ValueError("dedicated idle autocommit connection required")
     with conn.transaction():
@@ -107,15 +107,71 @@ def inspect_runner_schema(conn, *, require_oddspapi=True, require_pinnapi=False)
             checks["oddspapi_ledger"]=ledger["present"]
         # Missing control event is not equivalent to a confirmed HALT.
         action=None
+        halt_window=None
         if checks["publication_control"]:
-            row=conn.execute("""SELECT action::text FROM publication_control_events
+            row=conn.execute("""SELECT action::text,created_at,
+                created_at<=transaction_timestamp() FROM publication_control_events
                 ORDER BY created_at DESC,publication_control_event_id DESC LIMIT 1""").fetchone()
             action=row[0] if row else None
+            if expected_halt_since is not None:
+                if expected_halt_since.tzinfo is None:
+                    raise ValueError("expected HALT must be timezone-aware")
+                events=conn.execute("""SELECT count(*) FILTER (WHERE action='HALT' AND created_at=%s),
+                    count(*) FILTER (WHERE action='ENABLE' AND created_at >= %s)
+                    FROM publication_control_events WHERE created_at >= %s""",
+                    (expected_halt_since,expected_halt_since,expected_halt_since)).fetchone()
+                publications=conn.execute("""SELECT count(*) FROM decisions
+                    WHERE published_at >= %s""",(expected_halt_since,)).fetchone()[0]
+                halt_window={"expected_since":expected_halt_since.isoformat(),
+                    "exact_halt_events":events[0],"enable_events":events[1],
+                    "publications_at_or_after_halt":publications,
+                    "ready":bool(row and action=="HALT" and row[2] and events==(1,0) and publications==0)}
         reference=reference_data_sentinels(conn,require_oddspapi=require_oddspapi,
                                            require_pinnapi=require_pinnapi)
     return {"checks":checks,"ledger":ledger,"publication_control":action,
             "sentinels_ready":all(checks.values()),"halt_confirmed":action=="HALT",
             "read_only":True,"provider_calls":0,
+            "halt_window":halt_window,
             "reference_data":reference,"reference_data_ready":reference["ready"],
             "startup_ddl_free_verified":False,"full_schema_equivalence_verified":False,
             "release_authorized":False}
+
+
+def main(argv=None):
+    """Operator-only, sanitized JSON; does not invoke the runner or bootstrap."""
+    import argparse
+    import json
+    import os
+    from datetime import datetime, UTC
+    import psycopg
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--odds-mode",choices=("ODDSPAPI_TENNIS","LEGACY_SPLIT"),required=True)
+    parser.add_argument("--halt-since",required=True,
+        help="Exact known HALT event UTC timestamp, not an inferred time.")
+    args=parser.parse_args(argv)
+    try:
+        since=datetime.fromisoformat(args.halt_since.replace("Z","+00:00"))
+        if since.tzinfo is None:
+            raise ValueError("timezone required")
+        dsn=os.environ.get("TENNIS_DATABASE_URL")
+        if not dsn:
+            raise ValueError("explicit authorized read-only DSN required")
+        with psycopg.connect(dsn,autocommit=True,connect_timeout=5,
+                options="-c default_transaction_read_only=on -c statement_timeout=15000") as conn:
+            report=inspect_runner_schema(conn,require_oddspapi=args.odds_mode=="ODDSPAPI_TENNIS",
+                require_pinnapi=args.odds_mode=="LEGACY_SPLIT",expected_halt_since=since)
+        ready=bool(report["sentinels_ready"] and report["reference_data_ready"]
+                   and report["halt_confirmed"] and (report["halt_window"] or {}).get("ready"))
+        report.update({"observed_at":datetime.now(UTC).isoformat(),"odds_mode":args.odds_mode,
+                       "review_prerequisites_ready":ready})
+        print(json.dumps(report,sort_keys=True))
+        return 0 if ready else 2
+    except (psycopg.Error,OSError,ValueError,RuntimeError) as exc:
+        # No DSN, supplier payload, actor, reason or exception message in output.
+        print(json.dumps({"review_prerequisites_ready":False,"release_authorized":False,
+                          "error_type":type(exc).__name__}))
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
