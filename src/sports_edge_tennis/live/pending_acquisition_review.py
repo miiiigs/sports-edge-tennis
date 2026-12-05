@@ -49,8 +49,8 @@ class ReviewPendingAcquisition:
     """One explicit review-cycle scope; verifies ownership before every attempt.
 
     The local token only represents work ownership. An operator must not
-    dispose while any request is in flight. No completion or reopening
-    method is provided here.
+    dispose while any request is in flight. Explicit terminal disposition
+    can release ownership only while keeping all market evidence held.
     """
 
     def __init__(self, conn, books: Sequence[str]):
@@ -58,12 +58,15 @@ class ReviewPendingAcquisition:
         self._conn = conn
         self._books = tuple(books)
         self._tokens = {}
+        self._closed = False
 
     @property
     def tokens(self):
         return dict(self._tokens)
 
     def before_attempt(self):
+        if self._closed:
+            raise PendingScopeBusy("pending acquisition already disposed")
         require_idle(self._conn)
         if not self._tokens:
             self._tokens = begin_broad_many(self._conn, self._books)
@@ -73,6 +76,41 @@ class ReviewPendingAcquisition:
         actual = {book: (generation,state) for book,generation,state in rows}
         if actual != {book:(token,"PENDING") for book,token in self._tokens.items()}:
             raise PendingScopeBusy("pending acquisition ownership lost")
+
+
+    def close_as_held(self, *, transport_joined: bool, evidence_ref: str):
+        """Explicit review disposition after the owner has joined ALL work.
+
+        The caller's assertion is not proof of supplier ordering or worker
+        death. Do not invoke from a timer, HTTP success, or unknown process.
+        Only a matching generation can be disposed; all previously verified
+        markets remain HELD. A subsequent cycle must acquire a new token.
+        """
+        require_idle(self._conn)
+        if self._closed or not self._tokens:
+            raise PendingScopeBusy("no active review ownership")
+        if transport_joined is not True or not isinstance(evidence_ref,str) or not evidence_ref.strip():
+            raise ValueError("joined transport and terminal evidence reference required")
+        with self._conn.transaction():
+            for book in sorted(self._tokens):
+                row=self._conn.execute("""SELECT generation,state FROM pending_book_scope_prototype
+                    WHERE bookmaker=%s FOR UPDATE""",(book,)).fetchone()
+                if row!=(self._tokens[book],"PENDING"):
+                    raise PendingScopeBusy("pending acquisition ownership lost")
+                if self._conn.execute("""SELECT 1 FROM pending_market_gate_prototype
+                    WHERE bookmaker=%s AND state <> 'HELD' LIMIT 1""",(book,)).fetchone():
+                    raise PendingScopeBusy("unexpected market state during disposition")
+            for book in sorted(self._tokens):
+                self._conn.execute("""UPDATE pending_market_gate_prototype
+                    SET evidence_ref=%s WHERE bookmaker=%s AND state='HELD'""",(evidence_ref,book))
+                row=self._conn.execute("""UPDATE pending_book_scope_prototype SET state='IDLE'
+                    WHERE bookmaker=%s AND generation=%s AND state='PENDING'
+                    RETURNING generation""",(book,self._tokens[book])).fetchone()
+                if row!=(self._tokens[book],):
+                    raise PendingScopeBusy("pending acquisition ownership lost")
+        self._closed=True
+        return {"disposition":"HELD","tokens":self.tokens,"evidence_ref":evidence_ref,
+                "reopened_markets":0}
 
 
 def lock_verified_pair(conn, *, match_id, offered_book, reference_book):
