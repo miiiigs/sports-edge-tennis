@@ -477,3 +477,51 @@ def test_terminal_disposition_is_atomic_on_conflicting_scope(gate,conflict):
             ORDER BY bookmaker""").fetchall()==before
         assert all(r[2]=="PENDING" for r in before)
         assert not allowed(reader,[(1,"offered"),(1,"reference")])
+
+
+@pytest.mark.parametrize("failure",["generation","market_state","writer_error"])
+def test_held_writer_rejects_conflict_or_rolls_back(gate,monkeypatch,failure):
+    from datetime import UTC,datetime
+    from sports_edge_tennis.live import oddspapi_odds
+    reader,dsn=gate
+    seed(reader)
+    books=("offered","reference")
+    calls=[]
+    with psycopg.connect(dsn,autocommit=True) as owner:
+        review=ReviewPendingAcquisition(owner,books)
+        review.before_attempt()
+        if failure=="generation":
+            reader.execute("""UPDATE pending_book_scope_prototype SET generation=generation+1
+                WHERE bookmaker='reference'""")
+        elif failure=="market_state":
+            reader.execute("""UPDATE pending_market_gate_prototype SET state='PENDING'
+                WHERE bookmaker='reference'""")
+        def writer(conn,**kwargs):
+            calls.append(kwargs)
+            assert conn.info.transaction_status.name=="INTRANS"
+            # A competing disposition cannot take the owner lock while
+            # persistence is in progress, even from another connection.
+            with psycopg.connect(dsn,autocommit=True) as rival:
+                rival.execute("SET lock_timeout='200ms'")
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    rival.execute("""UPDATE pending_book_scope_prototype SET state='IDLE'
+                        WHERE bookmaker='reference'""")
+            conn.execute("""UPDATE pending_market_gate_prototype
+                SET evidence_ref='uncommitted' WHERE bookmaker='offered'""")
+            raise RuntimeError("synthetic writer failure")
+        monkeypatch.setattr(oddspapi_odds,"ingest_oddspapi_tennis_odds",writer)
+        if failure=="writer_error":
+            with pytest.raises(RuntimeError,match="synthetic writer failure"):
+                review.persist_held_observations(payload_rows=[{"bookmakerOdds":{"offered":{}}}],
+                    received_at=datetime.now(UTC),candidate_match_ids=(1,),response_id="synthetic")
+            assert len(calls)==1
+            assert reader.execute("""SELECT evidence_ref FROM pending_market_gate_prototype
+                WHERE bookmaker='offered'""").fetchone()==(None,)
+        else:
+            with pytest.raises(PendingScopeBusy):
+                review.persist_held_observations(payload_rows=[{"bookmakerOdds":{"offered":{}}}],
+                    received_at=datetime.now(UTC),candidate_match_ids=(1,),response_id="synthetic")
+            assert not calls
+        assert not allowed(reader,[(1,"offered"),(1,"reference")])
+        assert reader.execute("""SELECT count(*) FROM pending_book_scope_prototype
+            WHERE state='PENDING'""").fetchone()[0]==2
