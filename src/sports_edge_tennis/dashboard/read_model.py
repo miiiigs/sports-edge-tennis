@@ -507,6 +507,7 @@ def get_issued_market_decisions(
     run_date: date,
     timezone_name: str = "UTC",
     *, current_at: datetime | None = None,
+    pending_review_fence=None,
 ) -> dict[int, MarketDecisionView]:
     """Read-only Today/Value overlay: historical BET plus VETO-only matches.
 
@@ -531,7 +532,8 @@ def get_issued_market_decisions(
         # remains separate for the historical record.
         issued_bets = {}
         for mid, bet in latest_issued.items():
-            deadline = current_offer_deadline(conn, bet, now=current_at)
+            deadline = current_offer_deadline(conn, bet, now=current_at,
+                                              pending_review_fence=pending_review_fence)
             issued_bets[mid] = replace(bet, current_offer_available=deadline is not None,
                                        current_offer_deadline=deadline)
     return {**blocked_only, **issued_bets}
