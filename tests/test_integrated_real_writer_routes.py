@@ -1,0 +1,270 @@
+"""Real three-book merge/ingestion, Market/Veto, publication and actual dashboard routes.
+
+Synthetic isolated PostgreSQL only. No supplier, production database, browser
+recording or approval to reopen. Synthetic VERIFIED seed is not supplier proof.
+"""
+from copy import deepcopy
+from pathlib import Path
+from datetime import UTC,datetime,timedelta
+from decimal import Decimal as D
+import json
+import os
+import subprocess
+import sys
+import time
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from sports_edge_tennis.agents.contracts import AGENT_PROBABILITY_REPRESENTATIONS
+from sports_edge_tennis.live.oddspapi import ODDSPAPI_PLAN_BOOKMAKERS,merge_oddspapi_odds_books
+from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
+from sports_edge_tennis.live.pending_acquisition_review import begin_broad_many,lock_issued_pair
+from sports_edge_tennis.market import ensure_market_policy_version_v1,evaluate_and_persist_market_slate
+from sports_edge_tennis.market.persistence import load_match_winner_odds
+from sports_edge_tennis.publication import PublicationError,publish_new_bet_decision
+from sports_edge_tennis.veto import integration
+from sports_edge_tennis.dashboard import app as dashboard,basic_access
+from sports_edge_tennis.dashboard.read_model import RunState,load_run_matches,get_current_offer_review
+from test_api_tennis_oddspapi_pairing import _canonical_match
+from test_dashboard_issued_picks_postgres import _seed_configs,SHARP,A1,A2,A3,_fv
+from test_oddspapi_tennis_provider import _event
+
+def _seed_trace_run(conn, as_of, targets, configs):
+    """targets: list of (match_id, a1_side, a1_prob, a2_side, a2_prob); A3 abstains."""
+    run_id = _fv(conn, "INSERT INTO prediction_runs (run_status, as_of, started_at, prediction_contract_version) VALUES ('RUNNING',%s,%s,'predictive_agent_result_v1') RETURNING prediction_run_id", (as_of, as_of))
+    with conn.transaction():
+        conn.execute("SET CONSTRAINTS fk_predictions_prediction_run_finalization DEFERRED")
+        for mid, a1s, a1p, a2s, a2p in targets:
+            conn.execute("INSERT INTO prediction_run_targets (prediction_run_id, match_id) VALUES (%s,%s)", (run_id, mid))
+            for code, side, prob in ((A1, a1s, a1p), (A2, a2s, a2p)):
+                cfg = configs[code]
+                conn.execute(
+                    """
+                    INSERT INTO predictions (match_id, prediction_run_id, agent_config_version_id, agent_code,
+                        prediction_status, selection_side, win_probability, probability_representation,
+                        model_version, feature_version, as_of, prediction_locked_at, created_at)
+                    VALUES (%s,%s,%s,%s,'PREDICTED',%s,%s,%s,%s,%s,%s,%s,%s)
+                    """,
+                    (mid, run_id, cfg["id"], code, side, D(prob), AGENT_PROBABILITY_REPRESENTATIONS[code], cfg["model"], cfg["feature"], as_of, as_of, as_of),
+                )
+            cfg = configs[A3]
+            conn.execute(
+                """
+                INSERT INTO predictions (match_id, prediction_run_id, agent_config_version_id, agent_code,
+                    prediction_status, selection_side, win_probability, probability_representation,
+                    model_version, feature_version, as_of, prediction_locked_at, created_at)
+                VALUES (%s,%s,%s,%s,'ABSTAINED',NULL,NULL,NULL,%s,%s,%s,%s,%s)
+                """,
+                (mid, run_id, cfg["id"], A3, cfg["model"], cfg["feature"], as_of, as_of, as_of),
+            )
+        conn.execute("UPDATE prediction_runs SET run_status='COMPLETED', prediction_finalized_at=%s, ended_at=%s WHERE prediction_run_id=%s", (as_of, as_of, run_id))
+    return run_id
+
+
+def _seed_trace_manager(conn, run_id, match_id, as_of, *, status, side=None, prob=None, reason="NONE", spread="0.02"):
+    policy_id = _fv(conn, "SELECT manager_policy_version_id FROM manager_policy_versions ORDER BY manager_policy_version_id LIMIT 1")
+    conn.execute(
+        """
+        INSERT INTO manager_consensus_results (prediction_run_id, match_id, manager_policy_version_id,
+            manager_status, selected_side, consensus_probability, active_agent_count,
+            abstaining_agent_count, probability_spread, reason_code, as_of, created_at)
+        VALUES (%s,%s,%s,%s,%s,%s,2,1,%s,%s,%s,%s)
+        """,
+        (run_id, match_id, policy_id, status, side, D(prob) if prob else None, D(spread), reason, as_of, as_of),
+    )
+
+
+
+
+
+@pytest.fixture
+def review_tables(db):
+    sql=Path(__file__).resolve().parents[1]/"ops/validation/proposals/pending_market_gate.sql"
+    db.execute(sql.read_text(encoding="utf-8"))
+    try:
+        yield
+    finally:
+        db.execute("DROP TABLE pending_market_gate_prototype")
+        db.execute("DROP TABLE pending_book_scope_prototype")
+
+
+@pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
+def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,monkeypatch,tmp_path,withdrawn):
+    start=datetime.now(UTC)+timedelta(hours=3)
+    mid,_,_=_canonical_match(db,start=start)
+    configs=_seed_configs(db)
+    policy=ensure_market_policy_version_v1(db)
+    payload=_event()
+    payload.update(participant1Name="Novak Djokovic",participant2Name="Daniil Medvedev",
+                   startTime=start.isoformat(),statusId=0)
+    for slug,prices in (("bet365",("1.83","1.90")),("pinnacle+30",("1.90","1.90"))):
+        b=payload["bookmakerOdds"][slug]
+        b["bookmakerIsActive"]=True
+        for side,price in zip(("121","122"),prices):
+            b["markets"]["121"]["outcomes"][side]["players"]["0"]["price"]=price
+        db.execute("""INSERT INTO provider_bookmaker_mappings
+            (provider_code,provider_bookmaker_key,mapping_version,bookmaker_code,normalization_class,effective_from)
+            VALUES ('ODDSPAPI',%s,1,%s,%s,%s)""",
+            (slug,"BET365" if slug=="bet365" else "PINNACLE",
+             "OFFERED" if slug=="bet365" else "SHARP",start-timedelta(days=1)))
+    discovery=deepcopy(payload)
+    discovery.pop("bookmakerOdds")
+    def ingest(conn,rows,response,received=None):
+        return ingest_oddspapi_tennis_odds(conn,payload_rows=merge_oddspapi_odds_books([discovery],rows),
+            received_at=received or datetime.now(UTC),candidate_match_ids=(mid,),response_id=response)
+    first_receipt=datetime.now(UTC)
+    # Per-request receipt metadata: intentionally distinct clocks, retained by
+    # the current three-book merge and actual normalization writer.
+    board=[]
+    clocks={"pinnacle+30":first_receipt-timedelta(seconds=2),"bet365":first_receipt}
+    for slug in ("pinnacle+30","bet365"):
+        row=deepcopy(payload)
+        row["bookmakerOdds"]={slug:row["bookmakerOdds"][slug]}
+        row["_brazzy365_request_receipts"]={slug:clocks[slug].isoformat()}
+        board.append(row)
+    first=ingest(db,board,"combined-initial",first_receipt)
+    assert first.exact_events==1 and first.normalized_quotes==4,first
+    raw=db.execute("""SELECT payload_json,received_at FROM raw_odds_observations
+        WHERE provider_code='ODDSPAPI'""").fetchall()
+    observed={slug:receipt for p,receipt in raw for slug in p.get("bookmakerOdds",{})}
+    assert observed==clocks
+    for slug in ODDSPAPI_PLAN_BOOKMAKERS:
+        db.execute("""INSERT INTO pending_book_scope_prototype
+            (bookmaker,generation,state) VALUES (%s,1,'IDLE')""",(slug,))
+        if slug in clocks:
+            db.execute("""INSERT INTO pending_market_gate_prototype
+                (match_id,bookmaker,generation,state,evidence_ref)
+                VALUES (%s,%s,1,'VERIFIED','synthetic-control')""",(mid,slug))
+    def guarded_publish(conn,**kwargs):
+        return publish_new_bet_decision(conn,pending_review_fence=lock_issued_pair,**kwargs)
+    monkeypatch.setattr(integration,"publish_new_bet_decision",guarded_publish)
+    cutoff=datetime.now(UTC)
+    run=_seed_trace_run(db,cutoff,[(mid,2,"0.72",2,"0.70")],configs)
+    _seed_trace_manager(db,run,mid,cutoff,status="CONSENSUS",side=2,prob="0.71")
+    evaluate_and_persist_market_slate(db,prediction_run_id=run,
+        market_policy_version_id=policy.market_policy_version_id,decision_as_of=cutoff,
+        market_execution_now=datetime.now(UTC),sharp_reference=SHARP)
+    issued=db.execute("""SELECT decision_id,published_at,decision_status::text,reason_code::text
+        FROM decisions WHERE prediction_run_id=%s""",(run,)).fetchone()
+    assert issued and issued[1] is not None and issued[2]=="BET",issued
+    assert publish_new_bet_decision(db,decision_id=issued[0],published_at=datetime.now(UTC))==issued[1]
+    day=start.date()
+    with db.transaction():
+        decision=get_current_offer_review(db,day,current_at=datetime.now(UTC),
+            pending_review_fence=lock_issued_pair)[mid]
+        assert decision.current_offer_available is True,decision
+        assert decision.current_offer_deadline<=clocks["pinnacle+30"]+timedelta(minutes=15)
+    model_state=RunState("POPULATED",day,cutoff,run,"COMPLETED",load_run_matches(db,run))
+    monkeypatch.setattr(dashboard,"DEMO_MODE",False)
+    monkeypatch.setattr(basic_access,"_is_railway",lambda:False)
+    monkeypatch.setattr(dashboard.app.state,"isolated_pending_review_books",ODDSPAPI_PLAN_BOOKMAKERS,raising=False)
+    monkeypatch.setattr(dashboard,"_connect",lambda:psycopg.connect(postgres_dsn,autocommit=True))
+    monkeypatch.setattr(dashboard,"_load_state",lambda *a:model_state)
+    monkeypatch.setattr(dashboard,"_load_upcoming",lambda:[])
+    monkeypatch.setattr(dashboard,"_load_live_health",lambda:None)
+    monkeypatch.setattr(dashboard,"_latest_activity",lambda:None)
+    client=TestClient(dashboard.app)
+    def check_routes(available):
+        for path in ("/api/dashboard/today","/api/dashboard/value","/today","/value"):
+            response=client.get(path,params={"date":day.isoformat()})
+            assert response.status_code==200,(path,response.text[:600])
+            assert "no-store" in response.headers["cache-control"]
+            if path.startswith("/api"):
+                body=response.json()
+                pick=(body["picks"] if "picks" in body else body["value_bets"])[0]
+                assert pick["is_actionable_bet"] is available
+                assert D(pick["issued_price"])==D("1.90")
+                assert pick["issued_at"]==issued[1].isoformat()
+                assert (pick["offered_price"] is not None) is available
+                if not available:
+                    assert pick["stake"] is None
+            else:
+                assert "Original issued price (historical)" in response.text
+                assert "offer-freshness.js" in response.text
+                if not available:
+                    assert "No verified current price or stake" in response.text
+                    assert 'metric-label">Offered odds' not in response.text
+                    assert 'metric-label">Stake' not in response.text
+    check_routes(True)
+    original_payload=dashboard._pick_payload
+    attempted=[]
+    def competing_payload(pick):
+        if not attempted:
+            with psycopg.connect(postgres_dsn,autocommit=True) as competitor:
+                competitor.execute("SET lock_timeout='200ms'")
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    begin_broad_many(competitor,[withdrawn])
+            attempted.append(withdrawn)
+        return original_payload(pick)
+    with monkeypatch.context() as patch:
+        patch.setattr(dashboard,"_pick_payload",competing_payload)
+        check_routes(True)
+    assert attempted==[withdrawn]
+
+    negative=deepcopy(payload)
+    b=negative["bookmakerOdds"][withdrawn]
+    b.update(suspended=True,bookmakerIsActive=False,markets={})
+    negative["bookmakerOdds"]={withdrawn:b}
+    with psycopg.connect(postgres_dsn,autocommit=True) as writer:
+        begin_broad_many(writer,[withdrawn])
+    check_routes(False)
+    # A second real evaluation must not publish while acquisition is pending.
+    later=datetime.now(UTC)
+    run2=_seed_trace_run(db,later,[(mid,2,"0.72",2,"0.70")],configs)
+    _seed_trace_manager(db,run2,mid,later,status="CONSENSUS",side=2,prob="0.71")
+    with pytest.raises(PublicationError,match="pending review market pair unavailable"):
+        evaluate_and_persist_market_slate(db,prediction_run_id=run2,
+            market_policy_version_id=policy.market_policy_version_id,decision_as_of=later,
+            market_execution_now=datetime.now(UTC),sharp_reference=SHARP)
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run2,)).fetchone()[0]==0
+    assert db.execute("SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run2,)).fetchone()[0]>0
+
+    ready=tmp_path/"uncommitted"
+    data=tmp_path/"input.json"
+    data.write_text(json.dumps({"discovery":discovery,"negative":negative,"mid":mid}))
+    code="""import json,os,time
+from pathlib import Path
+from datetime import UTC,datetime
+import psycopg
+from sports_edge_tennis.live.oddspapi import merge_oddspapi_odds_books
+from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
+d=json.loads(Path(os.environ["TRACE_INPUT"]).read_text())
+with psycopg.connect(os.environ["TRACE_DSN"],autocommit=True) as c:
+    with c.transaction():
+        result=ingest_oddspapi_tennis_odds(c,payload_rows=merge_oddspapi_odds_books([d["discovery"]],[d["negative"]]),
+            received_at=datetime.now(UTC),candidate_match_ids=(d["mid"],),response_id="combined-killed")
+        assert result.normalized_quotes==0
+        Path(os.environ["TRACE_READY"]).write_text("uncommitted")
+        time.sleep(60)
+"""
+    child=subprocess.Popen([sys.executable,"-c",code],env={**os.environ,"TRACE_INPUT":str(data),
+        "TRACE_DSN":postgres_dsn,"TRACE_READY":str(ready)},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        deadline=time.monotonic()+15
+        while not ready.exists() and child.poll() is None and time.monotonic()<deadline:
+            time.sleep(.025)
+        assert ready.exists(),"real writer did not reach uncommitted state"
+        check_routes(False)
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=10)
+    assert child.returncode!=0
+    check_routes(False)
+    with psycopg.connect(postgres_dsn,autocommit=True) as restarted:
+        assert restarted.execute("SELECT state FROM pending_book_scope_prototype WHERE bookmaker=%s",(withdrawn,)).fetchone()==("PENDING",)
+        with restarted.transaction():
+            assert ingest(restarted,[negative],"combined-negative").normalized_quotes==0
+            check_routes(False)
+    check_routes(False)
+    quotes=load_match_winner_odds(db,match_id=mid,decision_as_of=datetime.now(UTC))
+    target="BET365" if withdrawn=="bet365" else "PINNACLE"
+    assert len(quotes)==4
+    assert all(q.market_status==("SUSPENDED" if q.bookmaker_code==target else "OPEN") for q in quotes)
+    assert ingest(db,board,"combined-initial",first_receipt).normalized_quotes==4
+    delayed=deepcopy(payload)
+    delayed["bookmakerOdds"]={withdrawn:delayed["bookmakerOdds"][withdrawn]}
+    assert ingest(db,[delayed],"combined-delayed").normalized_quotes==2
+    check_routes(False)
+    assert db.execute("SELECT published_at FROM decisions WHERE decision_id=%s",(issued[0],)).fetchone()[0]==issued[1]
