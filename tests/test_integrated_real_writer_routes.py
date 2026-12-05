@@ -90,8 +90,101 @@ def review_tables(db):
         db.execute("DROP TABLE pending_book_scope_prototype")
 
 
+@pytest.fixture
+def integrated_browser():
+    """Explicit CI lane: Chromium consumes the actual FastAPI route bodies.
+
+    The browser's network is intercepted into TestClient: no outside HTTP,
+    production endpoint, or substitute rendered HTML. Ordinary PG CI does
+    not require Playwright; the dedicated browser lane must run this fixture.
+    """
+    if os.getenv("RUN_INTEGRATED_BROWSER")!="1":
+        yield None
+        return
+    from playwright.sync_api import sync_playwright,expect
+    from urllib.parse import urlparse
+    with sync_playwright() as playwright:
+        browser=playwright.chromium.launch()
+        context=browser.new_context(service_workers="block")
+        class ReviewBrowser:
+            def __init__(self):
+                self.client=None
+                self.url=None
+                self.fail_next=False
+                self.page=context.new_page()
+                context.route("**/*",self.dispatch)
+            def dispatch(self,route):
+                u=urlparse(route.request.url)
+                if u.hostname!="acceptance.invalid":
+                    route.abort()
+                    return
+                if self.fail_next and u.path=="/value":
+                    self.fail_next=False
+                    route.abort("failed")
+                    return
+                response=self.client.get(u.path+("?"+u.query if u.query else ""))
+                headers={k:v for k,v in response.headers.items()
+                         if k.lower() not in ("content-length","content-encoding","transfer-encoding")}
+                route.fulfill(status=response.status_code,headers=headers,body=response.content)
+            def initial(self,client,day):
+                self.client=client
+                self.url="http://acceptance.invalid/value?date="+day.isoformat()
+                self.page.goto(self.url,wait_until="load")
+                expect(self.page.get_by_text("Offered odds",exact=True)).to_be_visible(timeout=5000)
+                expect(self.page.get_by_text("Stake",exact=True)).to_be_visible(timeout=5000)
+                # Browser offline event hides the actual route body.
+                context.set_offline(True)
+                self.page.evaluate("window.dispatchEvent(new Event('offline'))")
+                expect(self.page.locator("#main")).to_be_hidden()
+                assert self.page.locator("#main").get_attribute("inert") is not None
+                context.set_offline(False)
+                self.page.goto(self.url,wait_until="load")
+                expect(self.page.get_by_text("Offered odds",exact=True)).to_be_visible(timeout=5000)
+                # Failed online reload must conceal old actionable content.
+                self.fail_next=True
+                assert self.page.evaluate("""() => {
+                    const main=document.getElementById('main');
+                    window.dispatchEvent(new Event('focus'));
+                    return main.hidden && main.hasAttribute('inert');
+                }""")
+                expect(self.page.get_by_text("Offered odds",exact=True)).to_be_hidden(timeout=5000)
+                self.page.goto(self.url,wait_until="load")
+                expect(self.page.get_by_text("Offered odds",exact=True)).to_be_visible(timeout=5000)
+            def held(self):
+                # The same browser tab was left open before acquisition.
+                assert self.page.evaluate("""() => {
+                    const main=document.getElementById('main');
+                    window.dispatchEvent(new Event('focus'));
+                    return main.hidden && main.hasAttribute('inert');
+                }""")
+                expect(self.page.get_by_text("Previously issued selections — historical only")).to_be_visible(timeout=5000)
+                expect(self.page.get_by_text("Original issued price (historical):",exact=False)).to_be_visible()
+                expect(self.page.get_by_text("Offered odds",exact=True)).to_have_count(0)
+                expect(self.page.get_by_text("Stake",exact=True)).to_have_count(0)
+                # Fresh visit, ordinary refresh and Back navigation use actual routes.
+                self.page.reload(wait_until="load")
+                expect(self.page.get_by_text("Previously issued selections — historical only")).to_be_visible(timeout=5000)
+                self.page.goto(self.url.replace("/value?","/today?"),wait_until="load")
+                expect(self.page.get_by_text("Original issued price (historical):",exact=False)).to_be_visible(timeout=5000)
+                self.page.go_back(wait_until="load")
+                expect(self.page.get_by_text("Previously issued selections — historical only")).to_be_visible(timeout=5000)
+                expect(self.page.get_by_text("Offered odds",exact=True)).to_have_count(0)
+                fresh=context.new_page()
+                try:
+                    fresh.goto(self.url,wait_until="load")
+                    expect(fresh.get_by_text("Previously issued selections — historical only")).to_be_visible(timeout=5000)
+                    expect(fresh.get_by_text("Stake",exact=True)).to_have_count(0)
+                finally:
+                    fresh.close()
+        try:
+            yield ReviewBrowser()
+        finally:
+            context.close()
+            browser.close()
+
+
 @pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
-def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,monkeypatch,tmp_path,withdrawn):
+def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,monkeypatch,tmp_path,withdrawn,integrated_browser):
     start=datetime.now(UTC)+timedelta(hours=3)
     mid,_,_=_canonical_match(db,start=start,observed_at=datetime.now(UTC)-timedelta(minutes=1))
     configs=_seed_configs(db)
@@ -202,6 +295,8 @@ def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,
                     assert 'metric-label">Offered odds' not in response.text
                     assert 'metric-label">Stake' not in response.text
     check_routes(True)
+    if integrated_browser is not None:
+        integrated_browser.initial(client,day)
     original_payload=dashboard._pick_payload
     attempted=[]
     def competing_payload(pick):
@@ -255,6 +350,8 @@ def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,
             ("synthetic-combined-writer-routes",)).fetchone()[0]==4
         negative=board_rows[0]
     check_routes(False)
+    if integrated_browser is not None:
+        integrated_browser.held()
     # A second real evaluation must not publish while acquisition is pending.
     later=datetime.now(UTC)
     run2=_seed_trace_run(db,later,[(mid,2,"0.72",2,"0.70")],configs)
