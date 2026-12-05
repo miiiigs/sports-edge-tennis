@@ -104,3 +104,61 @@ def lock_verified_pair(conn, *, match_id, offered_book, reference_book):
         if row is None or row[0] != "VERIFIED" or not row[1] or not row[1].strip():
             return False
     return True
+
+def resolve_issued_pair(conn, *, decision_id, match_id, offered_identity, reference_identity, cutoff):
+    """Resolve both exact provider keys from immutable normalized/raw lineage.
+
+    Review-only, OddsPapi authority only. No code-to-slug guessing, no
+    current mapping substituted for the one linked to the quote.
+    """
+    from sports_edge_tennis.market.inactive_book_guard import exact_feed
+
+    rows = conn.execute("""
+        SELECT l.snapshot_role::text, o.source_system, o.bookmaker_code,
+               o.selection_type::text, o.source_snapshot_id,
+               r.raw_odds_observation_id, r.payload_json, r.provider_event_id,
+               r.provider_observation_key, r.observation_time,
+               m.provider_bookmaker_key, m.bookmaker_code,
+               m.normalization_class::text
+        FROM decision_odds_snapshots l
+        JOIN odds_snapshots o ON o.odds_snapshot_id=l.odds_snapshot_id
+        JOIN raw_odds_observations r ON r.raw_odds_observation_id=o.raw_odds_observation_id
+        JOIN provider_bookmaker_mappings m
+          ON m.provider_bookmaker_mapping_id=o.provider_bookmaker_mapping_id
+        WHERE l.decision_id=%s AND o.match_id=%s AND o.market_type='MATCH_WINNER'
+          AND r.provider_code='ODDSPAPI' AND m.provider_code=r.provider_code
+          AND o.source_observed_at<=%s AND o.as_of<=%s
+          AND o.created_at<=%s AND o.ingested_at<=%s
+          AND r.observation_time<=%s AND r.received_at<=%s AND r.created_at<=%s
+          AND m.effective_from<=r.observation_time AND m.created_at<=%s
+          AND l.snapshot_role IN ('OFFERED_SELECTION','REFERENCE_PLAYER_1','REFERENCE_PLAYER_2')
+        """, (decision_id,match_id,*([cutoff]*8))).fetchall()
+    by_role = {row[0]:row for row in rows}
+    if len(rows)!=3 or set(by_role)!={"OFFERED_SELECTION","REFERENCE_PLAYER_1","REFERENCE_PLAYER_2"}:
+        return None
+    offered = by_role["OFFERED_SELECTION"]
+    a,b = by_role["REFERENCE_PLAYER_1"],by_role["REFERENCE_PLAYER_2"]
+    if tuple(offered[1:3])!=tuple(offered_identity) or any(
+            tuple(row[1:3])!=tuple(reference_identity) for row in (a,b)):
+        return None
+    if (a[3],b[3])!=("PLAYER_1","PLAYER_2") or a[4:6]!=b[4:6]:
+        return None
+    if len({row[7] for row in rows})!=1:
+        return None
+    for row in rows:
+        if row[1:3]!=(row[12],row[11]):
+            return None
+        if exact_feed(row[6],row[4],row[7],row[8],row[9])!=row[10]:
+            return None
+    if a[10]!=b[10] or offered[10]==a[10]:
+        return None
+    return offered[10],a[10]
+
+
+def lock_issued_pair(conn, *, decision_id, match_id, offered_identity, reference_identity, cutoff):
+    """Resolve the original linked keys before applying the shared fence."""
+    pair = resolve_issued_pair(conn, decision_id=decision_id, match_id=match_id,
+        offered_identity=offered_identity, reference_identity=reference_identity, cutoff=cutoff)
+    if pair is None:
+        return False
+    return lock_verified_pair(conn,match_id=match_id,offered_book=pair[0],reference_book=pair[1])
