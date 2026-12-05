@@ -192,7 +192,12 @@ def test_actual_review_routes_hold_transaction_and_separate_history(monkeypatch,
     assert state["rendered"] and not state["in_tx"]
     if path.startswith("/api/"):
         body=response.json()
-        pick=(body["picks"] if "picks" in body else body["value_bets"])[0]
+        if "value_bets" in body:
+            assert bool(body["value_bets"]) is available
+            assert bool(body["issued_history"]) is (not available)
+        else:
+            assert body["pick_counts"]["value_bets"]==int(available)
+        pick=(body["picks"] if "picks" in body else body["value_bets"] if available else body["issued_history"])[0]
         assert pick["player"]=="Daniel" and pick["issued_price"]=="1.90"
         assert pick["is_actionable_bet"] is available
         assert pick["offered_price"]==("1.90" if available else None)
@@ -206,7 +211,7 @@ def test_actual_review_routes_hold_transaction_and_separate_history(monkeypatch,
         assert "offer-freshness.js" in response.text
         assert 'hidden inert data-offer-budget-ms=' in response.text
         if not available:
-            assert "ISSUED VALUE BET" in response.text
+            assert ("ISSUED VALUE BET" if path=="/today" else "Previously issued selections") in response.text
             assert "No verified current price or stake" in response.text
 
 
