@@ -164,6 +164,24 @@ def test_real_writer_withdrawal_and_pending_visibility_gap(db,postgres_dsn,withd
                 assert 'metric-label">Offered odds' not in value.text
                 assert 'metric-label">Stake' not in value.text
         check_html(True)
+        # Attempt an actual competing acquisition while the API payload is
+        # being serialized. Separate database connection; real scope lock.
+        original_payload=dashboard._pick_payload
+        attempted=[]
+        def concurrent_payload(pick):
+            if not attempted:
+                with psycopg.connect(postgres_dsn,autocommit=True) as competing:
+                    competing.execute("SET lock_timeout='200ms'")
+                    with pytest.raises(psycopg.errors.LockNotAvailable):
+                        begin_broad_many(competing,[withdrawn])
+                attempted.append(withdrawn)
+            return original_payload(pick)
+        with monkeypatch.context() as patch:
+            patch.setattr(dashboard,"_pick_payload",concurrent_payload)
+            check_routes(True)
+        assert attempted==[withdrawn]
+        assert db.execute("""SELECT state FROM pending_book_scope_prototype
+            WHERE bookmaker=%s""",(withdrawn,)).fetchone()==("IDLE",)
     negative=deepcopy(payload)
     book=negative["bookmakerOdds"][withdrawn]
     book["suspended"]=True
