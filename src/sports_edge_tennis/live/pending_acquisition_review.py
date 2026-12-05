@@ -61,6 +61,10 @@ class ReviewPendingAcquisition:
         self._closed = False
 
     @property
+    def books(self):
+        return self._books
+
+    @property
     def tokens(self):
         return dict(self._tokens)
 
@@ -79,7 +83,7 @@ class ReviewPendingAcquisition:
 
 
     def persist_held_observations(self, *, payload_rows, received_at,
-                                  candidate_match_ids, response_id):
+                                  candidate_match_ids, response_id, max_start_delta_minutes=None):
         """Review-only writer: bind persistence to the committed owner token.
 
         No provider-generation inference, positive completion, or reopening.
@@ -113,7 +117,7 @@ class ReviewPendingAcquisition:
                     raise PendingScopeBusy("unexpected market state during persistence")
             return ingest_oddspapi_tennis_odds(self._conn, payload_rows=rows,
                 received_at=received_at, candidate_match_ids=tuple(candidate_match_ids),
-                response_id=response_id)
+                response_id=response_id, max_start_delta_minutes=max_start_delta_minutes)
 
     def close_as_held(self, *, transport_joined: bool, evidence_ref: str):
         """Explicit review disposition after the owner has joined ALL work.
