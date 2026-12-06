@@ -63,10 +63,11 @@ class LiveModelCheckpoint:
 
 
 def ensure_live_model_checkpoint_table(conn: psycopg.Connection) -> None:
-    """Create the derived operational cache table if migration 0010 is not applied yet.
+    """Explicit provisioning only; never call from checkpoint read/write paths.
 
-    The table contains only rebuildable model state. Canonical historical truth stays
-    in the append-only source tables.
+    This derived table is not in the current migration manifest. Existing production
+    schema and privileges must be verified before a runner release. Canonical history
+    remains in append-only source tables.
     """
     conn.execute(_CHECKPOINT_DDL)
 
@@ -78,7 +79,6 @@ def load_checkpoint(
     model_version: str,
     feature_version: str,
 ) -> LiveModelCheckpoint | None:
-    ensure_live_model_checkpoint_table(conn)
     row = conn.execute(
         """
         SELECT
@@ -131,7 +131,6 @@ def save_checkpoint(
     observation_count: int,
     payload: bytes,
 ) -> None:
-    ensure_live_model_checkpoint_table(conn)
     digest = hashlib.sha256(payload).hexdigest()
     # Monotonic guard: a checkpoint write may never regress the persisted cutoff.
     # This makes every writer compare-and-swap on cutoff, so a stale or slower
