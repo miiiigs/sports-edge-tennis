@@ -4,7 +4,7 @@ import gzip
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import psycopg
@@ -225,7 +225,6 @@ def checkpoint_requires_rebuild(
             SELECT 1
             FROM match_result_observations mro
             WHERE mro.ingested_at > %s
-              AND mro.outcome_status = 'COMPLETED'
               AND mro.source_observed_at <= %s
               AND mro.as_of <= %s
         )
@@ -244,8 +243,7 @@ def checkpoint_requires_rebuild(
         SELECT EXISTS (
             SELECT 1
             FROM match_result_observations newer
-            WHERE newer.outcome_status = 'COMPLETED'
-              AND GREATEST(newer.source_observed_at, newer.as_of) >= %s
+            WHERE GREATEST(newer.source_observed_at, newer.as_of) >= %s
               AND newer.source_observed_at <= %s
               AND newer.as_of <= %s
               AND EXISTS (
@@ -269,7 +267,59 @@ def checkpoint_requires_rebuild(
     if corrected_completed_match:
         return "COMPLETED_MATCH_CORRECTION"
 
+    # The incremental loaders use a bounded source-date window. A newly
+    # effective result with an older observation date must not be lost.
+    outside_delta_window = conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM match_result_observations mro
+            WHERE mro.source_observed_at::date < %s
+              AND mro.as_of >= %s
+              AND mro.as_of <= %s
+              AND mro.source_observed_at <= %s
+        )
+        """,
+        (
+            (checkpoint.checkpoint_cutoff - timedelta(days=1)).date(),
+            checkpoint.checkpoint_cutoff,
+            current_cutoff,
+            current_cutoff,
+        ),
+    ).fetchone()[0]
+    if outside_delta_window:
+        return "RESULT_OUTSIDE_DELTA_WINDOW"
+
     if include_match_stats:
+        # A changed statistic on an already processed result requires replay,
+        # not an additional application of the same historical match.
+        effective_stats = conn.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM match_stat_observations mso
+                WHERE mso.observation_kind = 'RAW_SOURCE'
+                  AND GREATEST(mso.source_observed_at, mso.as_of) >= %s
+                  AND mso.source_observed_at <= %s
+                  AND mso.as_of <= %s
+                  AND EXISTS (
+                      SELECT 1 FROM match_result_observations mro
+                      WHERE mro.match_id = mso.match_id
+                        AND mro.outcome_status = 'COMPLETED'
+                        AND mro.source_observed_at < %s
+                        AND mro.as_of < %s
+                  )
+            )
+            """,
+            (
+                checkpoint.checkpoint_cutoff,
+                current_cutoff,
+                current_cutoff,
+                checkpoint.checkpoint_cutoff,
+                checkpoint.checkpoint_cutoff,
+            ),
+        ).fetchone()[0]
+        if effective_stats:
+            return "MATCH_STAT_EFFECTIVE_AFTER_CHECKPOINT"
+
         late_stats = conn.execute(
             """
             SELECT EXISTS (
