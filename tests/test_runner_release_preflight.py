@@ -117,3 +117,41 @@ def test_operator_cli_missing_dsn_fails_without_connection(monkeypatch,capsys):
     assert main(["--odds-mode","ODDSPAPI_TENNIS","--halt-since","2026-12-02T12:51:06.838234Z"])==2
     report=json.loads(capsys.readouterr().out)
     assert report=={"review_prerequisites_ready":False,"release_authorized":False,"error_type":"ValueError"}
+
+
+def test_checkpoint_preflight_detects_missing_table_without_repair(db):
+    assert inspect_runner_schema(db)["checkpoint"]["ready"]
+    db.execute("ALTER TABLE live_model_state_checkpoints RENAME TO checkpoint_review_saved")
+    try:
+        report = inspect_runner_schema(db)
+        assert not report["checks"]["model_checkpoint"]
+        assert not report["checkpoint"]["present"]
+        assert not report["sentinels_ready"]
+        assert db.execute("SELECT to_regclass('public.live_model_state_checkpoints')").fetchone()[0] is None
+    finally:
+        db.execute("ALTER TABLE checkpoint_review_saved RENAME TO live_model_state_checkpoints")
+
+
+def test_checkpoint_preflight_detects_nullable_column(db):
+    db.execute("ALTER TABLE live_model_state_checkpoints ALTER COLUMN payload DROP NOT NULL")
+    try:
+        report = inspect_runner_schema(db)
+        assert not report["checks"]["model_checkpoint"]
+        assert report["checkpoint"]["column_mismatches"] == ["payload"]
+        assert not report["sentinels_ready"]
+    finally:
+        db.execute("ALTER TABLE live_model_state_checkpoints ALTER COLUMN payload SET NOT NULL")
+
+
+def test_checkpoint_preflight_detects_shadowed_search_path(db):
+    db.execute("CREATE SCHEMA checkpoint_review_shadow")
+    try:
+        db.execute("CREATE TABLE checkpoint_review_shadow.live_model_state_checkpoints (dummy int)")
+        db.execute("SET search_path TO checkpoint_review_shadow, public")
+        report = inspect_runner_schema(db)
+        assert report["checkpoint"]["present"]
+        assert not report["checkpoint"]["resolved_public"]
+        assert not report["sentinels_ready"]
+    finally:
+        db.execute("RESET search_path")
+        db.execute("DROP SCHEMA checkpoint_review_shadow CASCADE")

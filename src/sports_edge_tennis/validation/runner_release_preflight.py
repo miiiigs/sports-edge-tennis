@@ -84,6 +84,57 @@ def reference_data_sentinels(conn, *, require_oddspapi, require_pinnapi=False):
             "ready":policy["equivalent"] and distinct and all(m["ready"] for m in mappings.values())}
 
 
+CHECKPOINT_COLUMNS = {
+    "checkpoint_key": "text", "state_schema_version": "text",
+    "model_version": "text", "feature_version": "text",
+    "checkpoint_cutoff": "timestamp with time zone",
+    "checkpoint_created_at": "timestamp with time zone",
+    "observation_count": "bigint", "payload": "bytea",
+    "payload_sha256": "text", "payload_bytes": "bigint",
+    "updated_at": "timestamp with time zone",
+}
+
+
+def checkpoint_sentinels(conn):
+    """Read-only necessary schema/privilege checks, not full equivalence."""
+    table = conn.execute("""
+        SELECT c.oid, to_regclass('live_model_state_checkpoints') = c.oid::regclass,
+               has_table_privilege(c.oid, 'SELECT'),
+               has_table_privilege(c.oid, 'INSERT'),
+               has_table_privilege(c.oid, 'UPDATE')
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='public' AND c.relname='live_model_state_checkpoints'
+          AND c.relkind='r'
+    """).fetchone()
+    if table is None:
+        return {"ready": False, "present": False, "resolved_public": False,
+                "required_privileges": False, "column_mismatches": sorted(CHECKPOINT_COLUMNS),
+                "primary_key": False}
+    rows = conn.execute("""
+        SELECT column_name, data_type, is_nullable
+        FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='live_model_state_checkpoints'
+    """).fetchall()
+    actual = {name: (kind, nullable) for name, kind, nullable in rows}
+    mismatches = sorted(name for name, kind in CHECKPOINT_COLUMNS.items()
+                        if actual.get(name) != (kind, 'NO'))
+    pk = conn.execute("""
+        SELECT EXISTS (
+            SELECT 1 FROM pg_constraint con
+            JOIN pg_index i ON i.indexrelid=con.conindid
+            JOIN pg_attribute a ON a.attrelid=con.conrelid AND a.attname='checkpoint_key'
+            WHERE con.conrelid=%s AND con.contype='p'
+              AND con.conkey=ARRAY[a.attnum] AND i.indisvalid AND i.indisready
+        )
+    """, (table[0],)).fetchone()[0]
+    resolved = bool(table[1])
+    privileges = all(table[2:5])
+    return {"ready": resolved and privileges and not mismatches and pk,
+            "present": True, "resolved_public": resolved,
+            "required_privileges": privileges, "column_mismatches": mismatches,
+            "primary_key": pk}
+
+
 def inspect_runner_schema(conn, *, require_oddspapi=True, require_pinnapi=False, expected_halt_since=None):
     if not conn.autocommit or conn.info.transaction_status.name!="IDLE":
         raise ValueError("dedicated idle autocommit connection required")
@@ -102,6 +153,8 @@ def inspect_runner_schema(conn, *, require_oddspapi=True, require_pinnapi=False,
             "provider_fixture_metadata":pb._provider_fixture_metadata_schema_state(conn)==(True,True),
             "a3_support_diagnostics":pb._a3_support_diagnostics_schema_state(conn)==(True,True),
         }
+        checkpoint = checkpoint_sentinels(conn)
+        checks["model_checkpoint"] = checkpoint["ready"]
         ledger=ledger_sentinels(conn) if require_oddspapi else None
         if ledger is not None:
             checks["oddspapi_ledger"]=ledger["present"]
@@ -128,7 +181,7 @@ def inspect_runner_schema(conn, *, require_oddspapi=True, require_pinnapi=False,
                     "ready":bool(row and action=="HALT" and row[2] and events==(1,0) and publications==0)}
         reference=reference_data_sentinels(conn,require_oddspapi=require_oddspapi,
                                            require_pinnapi=require_pinnapi)
-    return {"checks":checks,"ledger":ledger,"publication_control":action,
+    return {"checks":checks,"ledger":ledger,"checkpoint":checkpoint,"publication_control":action,
             "sentinels_ready":all(checks.values()),"halt_confirmed":action=="HALT",
             "read_only":True,"provider_calls":0,
             "halt_window":halt_window,

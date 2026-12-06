@@ -79,7 +79,7 @@ jobs:
   runner-rollback-build-review:
     # Isolated rebuild evidence for this release review only. No Railway
     # credentials, database, supplier transport, or production runner invocation.
-    if: github.event_name == 'pull_request' && github.event.pull_request.number == 452
+    if: github.event_name == 'pull_request' && (github.event.pull_request.number == 452 || github.head_ref == 'review/dec06-integrated-runner-acceptance')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -105,6 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C rollback rev-parse HEAD)" = ad65894f553d550d647341bf601e1ef92851b95a
+          test "$(git -C candidate rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           echo "Candidate $(git -C candidate rev-parse HEAD)"
           echo "Rollback $(git -C rollback rev-parse HEAD)"
           python -m venv "$RUNNER_TEMP/rollback-venv"
