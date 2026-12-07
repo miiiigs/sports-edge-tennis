@@ -115,3 +115,43 @@ def test_original_a2_extractor_classifies_exact_rows_without_substitution():
     assert result["records"][0]["stored_selection_side"]==2
     assert result["records"][0]["stored_win_probability"]==Decimal(".7")
     assert not result["independent_original_status_verified"]
+
+
+def test_pinned_a1_archive_preflight_is_offline(capsys, monkeypatch):
+    import json
+    from pathlib import Path
+    from sports_edge_tennis.validation.agent2_original_a1_binding import (
+        FROZEN_A1_ARCHIVE_PATH, load_frozen_a1_anchors, main,
+    )
+    path = Path(__file__).resolve().parents[1] / FROZEN_A1_ARCHIVE_PATH
+    anchors = load_frozen_a1_anchors(path)
+    assert len(anchors) == 3223
+    monkeypatch.delenv("BRAZZY_A2_READONLY_DSN", raising=False)
+    assert main(["--archive", str(path)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["mode"] == "OFFLINE_PREFLIGHT"
+    assert result["eligible"] == 3223 and not result["database_accessed"]
+    assert result["frozen_membership_sha256"] == membership_digest(a[1] for a in anchors)
+    assert not result["feature_visibility_verified"] and not result["production_promotion"]
+
+
+def test_pinned_archive_rejects_substitute(tmp_path):
+    from sports_edge_tennis.validation.agent2_original_a1_binding import load_frozen_a1_anchors
+    path = tmp_path / "substitute.csv"
+    path.write_text("prediction_id,match_id\n1,2\n")
+    with pytest.raises(ValueError, match="digest mismatch"):
+        load_frozen_a1_anchors(path)
+
+
+def test_local_census_requires_explicit_access(tmp_path, monkeypatch):
+    from pathlib import Path
+    from sports_edge_tennis.validation.agent2_original_a1_binding import FROZEN_A1_ARCHIVE_PATH, main
+    path = Path(__file__).resolve().parents[1] / FROZEN_A1_ARCHIVE_PATH
+    monkeypatch.delenv("BRAZZY_A2_READONLY_DSN", raising=False)
+    with pytest.raises(SystemExit) as exc:
+        main(["--archive", str(path), "--execute-read-only"])
+    assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        main(["--archive", str(path), "--private-output", str(tmp_path / "out.json")])
+    assert exc.value.code == 2
+    assert not (tmp_path / "out.json").exists()

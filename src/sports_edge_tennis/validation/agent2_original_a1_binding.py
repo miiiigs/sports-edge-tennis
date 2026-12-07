@@ -234,3 +234,95 @@ def load_original_a2_records(conn, anchors):
             "frozen_membership_sha256": membership_digest(by_match),
             "records": records, "independent_original_status_verified": False,
             "production_promotion": False}
+
+
+# Pinned historical A1 archive: census only, not an independently certified A2
+# experiment register or original feature snapshot.
+FROZEN_A1_ARCHIVE_SHA256 = "f354c53ea236360a45f7fe114578985aa9bb5320ef297dc9123eb0f17d349b18"
+FROZEN_A1_ARCHIVE_PATH = "docs/research/evidence/a1_selective_population_20261126.csv"
+
+
+def load_frozen_a1_anchors(path):
+    """Load the exact retained 3,223-row historical A1 archive, without a DB."""
+    import csv
+    import io
+    from pathlib import Path
+
+    raw = Path(path).read_bytes()
+    if sha256(raw).hexdigest() != FROZEN_A1_ARCHIVE_SHA256:
+        raise ValueError("frozen A1 archive digest mismatch")
+    anchors = [
+        (int(r["prediction_id"]), int(r["match_id"]), int(r["prediction_run_id"]),
+         datetime.fromisoformat(r["as_of"]), datetime.fromisoformat(r["prediction_created_at"]))
+        for r in csv.DictReader(io.StringIO(raw.decode("utf-8"), newline=""))
+    ]
+    if len(anchors) != 3223 or any(len({a[i] for a in anchors}) != 3223 for i in (0, 1)):
+        raise ValueError("frozen A1 archive membership mismatch")
+    if any(any(i <= 0 for i in a[:3]) or a[3].utcoffset() is None
+           or a[4].utcoffset() is None or a[3] > a[4] for a in anchors):
+        raise ValueError("invalid frozen A1 archive anchors")
+    return anchors
+
+
+def main(argv=None):
+    """Offline preflight by default; explicit local read-only execution only."""
+    import argparse
+    import os
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description="Frozen historical A2 participation census (not a model experiment)")
+    parser.add_argument("--archive", type=Path, default=Path(FROZEN_A1_ARCHIVE_PATH))
+    parser.add_argument("--execute-read-only", action="store_true")
+    parser.add_argument("--private-output", type=Path,
+                        help="Optional new file in an access-controlled local directory; never upload row-level records")
+    args = parser.parse_args(argv)
+    if args.private_output and not args.execute_read_only:
+        parser.error("--private-output requires --execute-read-only")
+    try:
+        anchors = load_frozen_a1_anchors(args.archive)
+    except (OSError, ValueError, KeyError, TypeError):
+        parser.error("frozen archive preflight failed")
+    meta = {"archive_sha256": FROZEN_A1_ARCHIVE_SHA256, "eligible": len(anchors),
+            "frozen_membership_sha256": membership_digest(a[1] for a in anchors),
+            "independent_original_status_verified": False, "feature_visibility_verified": False,
+            "source_rights_verified": False, "production_promotion": False}
+    if not args.execute_read_only:
+        print(json.dumps({**meta, "mode": "OFFLINE_PREFLIGHT", "database_accessed": False}, sort_keys=True))
+        return 0
+    dsn = os.environ.get("BRAZZY_A2_READONLY_DSN")
+    if not dsn:
+        parser.error("set the authorized BRAZZY_A2_READONLY_DSN securely in the local environment")
+    if args.private_output and args.private_output.exists():
+        parser.error("private output already exists")
+    import psycopg
+
+    try:
+        with psycopg.connect(dsn, connect_timeout=10, autocommit=False) as conn:
+            try:
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                conn.execute("SET LOCAL statement_timeout = '60s'")
+                conn.execute("SET LOCAL lock_timeout = '5s'")
+                result = load_original_a2_records(conn, anchors)
+            finally:
+                conn.rollback()
+    except (psycopg.Error, ValueError):
+        # Avoid printing connection strings or private database diagnostics.
+        parser.error("read-only extraction failed; inspect locally without exposing credentials")
+    records = result.pop("records")
+    result = {**meta, **result, "mode": "STORED_PARTICIPATION_CENSUS", "database_accessed": True,
+              "database_writes": False}
+    if args.private_output:
+        try:
+            # Exclusive creation; the operator must choose a private local directory.
+            fd = os.open(args.private_output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as output:
+                json.dump({**result, "records": records}, output, default=str, sort_keys=True)
+                output.write("\n")
+        except OSError:
+            parser.error("could not create private output file")
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

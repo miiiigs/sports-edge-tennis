@@ -18,3 +18,16 @@ This implementation has no real opponent-strength data loader or approved traini
 The strict `run_bound` entrypoint now requires the original persisted A2 status and source reference on each target. Use the original prediction row's `prediction_status`, `abstain_reason_code` and exact prediction/run ID, not the presence of a reconstructed probability. Predicted, abstained and unknown are counted independently of A1 binding and five-arm scoring; missing fixture rows remain unknown. Legacy abstentions may have a null reason (record as unknown reason, never infer). The per-fixture status census is for private operator review; an asserted source reference is not independent verification. Reconcile the reported 2,216 predicted and 1,007 abstained against the exact frozen register, report discrepancies, and do not equate this historical cohort with independently eligible commercial coverage. Legacy `run_frozen` retains its previous behavior.
 
 Use `load_original_a2_records(conn, anchors)` for the exact original same-run database join in a read-only transaction. Extract each anchor as (prediction_id, match_id, prediction_run_id, as_of, prediction_created_at) from the hash-verified frozen A1 CSV; no later A1 or A2 rows may be substituted. The result retains raw stored selection side/probability representation and counts unknown anchors/rows/cutoffs separately. It is a participation census, not feature reconstruction or commercial proof. Keep the returned records private, and verify probability orientation before constructing `FrozenTarget.original_a2_p1`.
+
+
+## Local execution (pinned A1 participation census)
+
+From the repository root at the reviewed PR444 revision, first run offline:
+
+`python -m sports_edge_tennis.validation.agent2_original_a1_binding`
+
+This validates the exact retained A1 archive hash and 3,223 anchor rows without touching the database. The authorized operator may then securely set the dedicated `BRAZZY_A2_READONLY_DSN` environment variable (never paste its value into logs, chat or commands) and execute:
+
+`python -m sports_edge_tennis.validation.agent2_original_a1_binding --execute-read-only`
+
+The default output is aggregate-only. If permitted, append `--private-output <new-access-controlled-local-path>` for the original stored records; existing paths are rejected. A repeatable-read read-only transaction and explicit rollback are enforced. This is the retained A1 population's same-run A2 participation census, not the independently frozen A2 experiment membership or evidence of original feature visibility, source rights, or model improvement. No supplier traffic or production policy changes. Do not rerun earlier schema probes merely to substitute for missing original inputs.
