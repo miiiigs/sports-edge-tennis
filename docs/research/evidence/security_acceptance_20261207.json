@@ -66,7 +66,7 @@
     "immutability_enforced": true,
     "preflight_after_restore_ready": true,
     "evidence_file": "docs/research/evidence/security_backup_rehearsal_pr456_pg18_20261207.json",
-    "evidence_sha256": "e9f9f27d67a1f5ea76bce6a7941ae0a1a727ec286eee53733cbfae5a7dd0a38d"
+    "evidence_sha256": "77401c7aaea054f7faf62fce8477cca89f8b5f05e3849445cff3fee382a4e003"
   },
   "full_suite": {
     "passed": 2450,
@@ -81,7 +81,7 @@
     "bound_consumers_with_active_or_direct_db_path": 9,
     "bound_consumers_retired_or_never_deployed": 10,
     "metadata_file": "docs/research/evidence/railway_service_inventory_metadata_20261207.json",
-    "metadata_sha256": "a33311f2632075653ac3bfe28146639f08f2b778e09a484331eb9ee261053c35",
+    "metadata_sha256": "ac39e84de9e46f6805c3291353bab27359bf8a2d343b14677d53a7b51610575b",
     "variable_values_retrieved": false
   },
   "restrictions_honored": {
