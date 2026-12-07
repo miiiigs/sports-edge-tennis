@@ -59,7 +59,9 @@ def test_capture_uses_real_ledger_but_no_canonical_writes(db,tmp_path,migrated_p
         for table in ("matches","raw_odds_observations","odds_snapshots","predictions","decisions"):
             assert db.execute("SELECT count(*) FROM "+table).fetchone()[0]==0
         records=[json.loads(p.read_text()) for p in d.glob("preissue-*.json")]
-        assert len(records)==6
+        assert len(records)==10
+        assert len(report["request_intents"])==4
+        assert all(slot["status"]=="RECEIVED" for slot in report["collection_slots"])
         assert "synthetic-key" not in str(records)
         assert "outside-scope" not in str(records)
         from sports_edge_tennis.validation.isolated_capture_verify import verify_capture
@@ -255,3 +257,68 @@ def test_exhaustion_is_never_retried_even_with_transport_retry_budget(monkeypatc
         oddspapi._get_json("https://example.invalid",params={},timeout=1,label="synthetic",max_attempts=3)
     assert caught.value.category=="REQUEST_LIMIT_EXCEEDED"
     assert len(calls)==1
+
+
+@pytest.mark.parametrize("row,expected",[
+    ({}, "MISSING_BOOKMAKER"),
+    ({"bookmakerOdds":[]}, "MALFORMED_RESPONSE"),
+    ({"bookmakerOdds":{"pinnacle":{}}}, "MISSING_BOOKMAKER"),
+    ({"bookmakerOdds":{"pinnacle+30":{}}}, "MISSING_MARKET"),
+    ({"bookmakerOdds":{"pinnacle+30":{"markets":{"121":{}}}}}, "MISSING_SIDE"),
+])
+def test_first_parser_rejection_preserves_original_shape(row,expected):
+    from sports_edge_tennis.live.isolated_rest_capture import _board_evidence
+    result=_board_evidence(row,"pinnacle+30",NOW)
+    assert result["first_parser_rejection"]==expected
+    assert result["feed"]=="pinnacle+30"
+    assert not result["review"]["standard_benchmark_eligible"]
+
+
+def test_supplier_identity_and_unknown_clock():
+    from sports_edge_tennis.live.isolated_rest_capture import board_identity_status
+    row={"fixtureId":"a","sportId":12,"tournamentId":303,"seasonId":77,
+         "participant1Id":"1","participant2Id":"2","startTime":NOW.isoformat()}
+    assert board_identity_status(row,row)=="SUPPLIER_IDENTITY_CONTINUITY_ONLY"
+    assert board_identity_status(row,{**row,"seasonId":78})=="EDITION_CHANGED"
+    assert board_identity_status(row,{**row,"participant1Id":"2","participant2Id":"1"})=="PLAYER_ORDER_OR_ID_CHANGED"
+    assert board_identity_status(row,{**row,"startTime":None})=="SCHEDULE_CLOCK_UNKNOWN"
+    assert board_identity_status(row,{**row,"startTime":(NOW+timedelta(hours=1)).isoformat()})=="SCHEDULE_CHANGED"
+    assert board_identity_status(row,{**row,"seasonId":None})=="IDENTITY_FIELDS_UNKNOWN"
+
+
+def test_bounded_partial_plan_preserves_deferred_chunks(tmp_path):
+    from sports_edge_tennis.live.isolated_rest_capture import plan_board_slots
+    with pytest.raises(ValueError):
+        approval(tmp_path,tournament_ids=list(range(1,7)))
+    a=approval(tmp_path,tournament_ids=list(range(1,7)),partial_schedule=True)
+    slots=plan_board_slots(a["tournament_ids"],BOOKS,2)
+    assert len(slots)==6
+    assert [s["status"] for s in slots]==["NOT_STARTED"]*2+["DEFERRED_BUDGET"]*4
+    assert [s["feed"] for s in slots[:3]]==list(BOOKS)
+    assert all(s["tournament_ids"]==[6] for s in slots[3:])
+    assert all(s["tournament_ids"]==[1,2,3,4,5] for s in slots[:3])
+
+
+def test_partial_capture_does_not_exceed_shared_cycle_budget(db,tmp_path,migrated_postgres,monkeypatch):
+    import psycopg
+    monkeypatch.setenv("ODDSPAPI_PER_CYCLE_LIMIT","2")
+    a=approval(tmp_path,partial_schedule=True,tournament_ids=list(range(1,7)))
+    d=tmp_path/"partial"; d.mkdir(mode=0o700)
+    calls=[]
+    def reply(key,**kw):
+        intent=[json.loads(p.read_text()) for p in d.glob("preissue-*.json")]
+        assert sum(r.get("phase")=="REQUEST_INTENT" for r in intent)==len(calls)+1
+        ledger=kw["ledger"]
+        book=kw.get("bookmaker")
+        entry=ledger.reserve(endpoint="oddspapi tournament odds" if book else "oddspapi fixtures",bookmaker=book,now=NOW)
+        ledger.record(entry,success=True,http_status=200)
+        calls.append((book,kw.get("tournament_ids")))
+        return NOW,[]
+    with psycopg.connect(migrated_postgres,autocommit=True,options="-c default_transaction_read_only=on") as source:
+        r=capture_cycle(source,db,a,d,"synthetic",clock=lambda:NOW,discover=reply,board=reply,
+            get_census=lambda *a,**kw:{"fixtures":[],"unissued_internal":[]},pace=lambda _:None)
+    assert calls==[(None,None),(BOOKS[0],[1,2,3,4,5])]
+    assert r["provider_attempt_slots"]==r["ledger_reserved_count"]==2
+    assert r["status"]=="ENGINEERING_PARTIAL_CAPTURED_UNQUALIFIED"
+    assert [s["status"] for s in r["collection_slots"]]==["RECEIVED"]+["DEFERRED_BUDGET"]*5
+    assert r["original_time_qualified"]==0

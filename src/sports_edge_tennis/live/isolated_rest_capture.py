@@ -15,6 +15,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation
 
 import psycopg
 
@@ -59,7 +60,7 @@ def load_approval(path, *, now):
                 "allowance_reference","allowance_observed_at","expires_at",
                 "verified_remaining","tournament_ids","window_days","max_attempts",
                 "verified_period_start","verified_period_end"}
-    if set(data) != required or data["version"] != VERSION or data["scope"] != "PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER":
+    if set(data) - required - {"partial_schedule"} or not required <= set(data) or data["version"] != VERSION or data["scope"] != "PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER":
         raise ValueError("specific engineering and ledger scope required")
     for key in ("authorization_reference","retention_reference","allowance_reference"):
         if not isinstance(data[key],str) or not data[key].strip():
@@ -70,14 +71,17 @@ def load_approval(path, *, now):
     period_start, period_end = map(parse_clock,(data["verified_period_start"],data["verified_period_end"]))
     if not period_start <= seen <= now < expires <= period_end:
         raise ValueError("approval must fit verified paid subscription period")
+    partial=data.get("partial_schedule",False)
+    if type(partial) is not bool:
+        raise ValueError("partial_schedule must be boolean")
     ids=data["tournament_ids"]
-    if not isinstance(ids,list) or not 1<=len(ids)<=5 or len(set(ids))!=len(ids) or any(type(x) is not int or x<=0 for x in ids):
-        raise ValueError("one to five explicit provider tournament IDs required")
+    if not isinstance(ids,list) or not 1<=len(ids)<=(15 if partial else 5) or len(set(ids))!=len(ids) or any(type(x) is not int or x<=0 for x in ids):
+        raise ValueError("one to five explicit provider tournament IDs required (up to 15 in partial mode)")
     if type(data["window_days"]) is not int or not 1<=data["window_days"]<=7:
         raise ValueError("invalid window")
     if type(data["max_attempts"]) is not int or data["max_attempts"]!=4:
         raise ValueError("one discovery plus three board attempts only")
-    if type(data["verified_remaining"]) is not int or data["verified_remaining"]<504:
+    if type(data["verified_remaining"]) is not int or data["verified_remaining"]<(501 if partial else 504):
         raise ValueError("insufficient confirmed allowance including reserve")
     return {**data,"expires":expires,"allowance_seen":seen,"period_start":period_start,
             "period_end":period_end,"sha256":hashlib.sha256(raw).hexdigest()}
@@ -153,7 +157,7 @@ def _in_scope(row, approved_ids):
 
 
 def _fixture_evidence(row):
-    fields=("fixtureId","sportId","tournamentId","participant1Id","participant2Id","startTime","statusId","hasOdds")
+    fields=("fixtureId","sportId","tournamentId","seasonId","participant1Id","participant2Id","startTime","statusId","hasOdds")
     result={key:_scalar(row.get(key)) for key in fields}
     external=_mapping(row.get("externalProviders"))
     result["externalProviders"]={key:_scalar(external[key]) for key in
@@ -161,7 +165,104 @@ def _fixture_evidence(row):
     return result
 
 
+def first_parser_rejection(row, book):
+    """Inspect the original shape before sanitization; never infer feed absence."""
+    def child(parent, key, missing):
+        if not isinstance(parent, Mapping):
+            return None, "MALFORMED_RESPONSE"
+        if key not in parent or parent[key] is None:
+            return None, missing
+        value = parent[key]
+        return (value, None) if isinstance(value, Mapping) else (None, "MALFORMED_RESPONSE")
+
+    books, error = child(row, "bookmakerOdds", "MISSING_BOOKMAKER")
+    if error:
+        return error
+    raw, error = child(books, book, "MISSING_BOOKMAKER")
+    if error:
+        return error
+    markets, error = child(raw, "markets", "MISSING_MARKET")
+    if error:
+        return error
+    market, error = child(markets, "121", "MISSING_MARKET")
+    if error:
+        return error
+    outcomes, error = child(market, "outcomes", "MISSING_SIDE")
+    if error:
+        return error
+    legs = []
+    for side in ("121", "122"):
+        leg, error = child(outcomes, side, "MISSING_SIDE")
+        if error:
+            return error
+        players, error = child(leg, "players", "MISSING_SIDE")
+        if error:
+            return error
+        leaf, error = child(players, "0", "MISSING_SIDE")
+        if error:
+            return error
+        legs.append(leaf)
+    flags = (raw.get("bookmakerIsActive"), raw.get("suspended"),
+             market.get("marketActive"), *(leg.get("active") for leg in legs))
+    if any(type(value) is not bool for value in flags):
+        return "AVAILABILITY_UNKNOWN"
+    if flags != (True, False, True, True, True):
+        return "INACTIVE_OR_SUSPENDED"
+    try:
+        prices = [Decimal(str(leg.get("price"))) for leg in legs]
+        if any(not price.is_finite() or price <= 1 for price in prices):
+            return "INVALID_PRICE"
+    except (InvalidOperation, ValueError):
+        return "INVALID_PRICE"
+    return None
+
+
+def _known_clock(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        return parse_clock(value)
+    except (ValueError, OverflowError):
+        return None
+
+
+def board_identity_status(frozen, returned):
+    """Check supplier identity continuity, not canonical mapping approval."""
+    if not frozen:
+        return "DISCOVERY_IDENTITY_UNKNOWN"
+    fields = ("fixtureId", "sportId", "tournamentId", "seasonId",
+              "participant1Id", "participant2Id")
+    if any(frozen.get(key) in (None, "", 0) or returned.get(key) in (None, "", 0)
+           for key in fields):
+        return "IDENTITY_FIELDS_UNKNOWN"
+    if any(str(frozen[key]) != str(returned[key]) for key in fields[:2]):
+        return "EVENT_CHANGED"
+    if any(str(frozen[key]) != str(returned[key]) for key in fields[2:4]):
+        return "EDITION_CHANGED"
+    if any(str(frozen[key]) != str(returned[key]) for key in fields[4:]):
+        return "PLAYER_ORDER_OR_ID_CHANGED"
+    before, after = (_known_clock(row.get("startTime")) for row in (frozen, returned))
+    if before is None or after is None:
+        return "SCHEDULE_CLOCK_UNKNOWN"
+    if before != after:
+        return "SCHEDULE_CHANGED"
+    return "SUPPLIER_IDENTITY_CONTINUITY_ONLY"
+
+
+def plan_board_slots(tournament_ids, books, max_board_attempts):
+    """Chunk-first ordering gives each configured feed a turn before next chunk."""
+    slots = []
+    for offset in range(0, len(tournament_ids), 5):
+        chunk = list(tournament_ids[offset:offset + 5])
+        for book in books:
+            slots.append({"slot": len(slots) + 1, "feed": book,
+                          "tournament_ids": chunk.copy(),
+                          "status": "NOT_STARTED" if len(slots) < max_board_attempts else "DEFERRED_BUDGET"})
+    return slots
+
+
 def _board_evidence(row,book,received):
+    rejection=first_parser_rejection(row,book)
     raw=_mapping(_mapping(row.get("bookmakerOdds")).get(book))
     market=_mapping(_mapping(raw.get("markets")).get("121"))
     outcomes={}
@@ -173,7 +274,10 @@ def _board_evidence(row,book,received):
     selected["markets"]={"121":{"marketActive":_scalar(market.get("marketActive")),"outcomes":outcomes}}
     # Missing/ill-shaped availability fields remain unknown rather than true.
     review=classify_current_pair(book,selected,received_at=received)
-    return {"fixture":_fixture_evidence(row),"feed":book,"selected_board":selected,"review":review}
+    if rejection is None and review["status"]!="ACTIVE_PAIR_REPORTED_AT_RECEIPT":
+        rejection=review["status"]
+    return {"fixture":_fixture_evidence(row),"feed":book,"selected_board":selected,"review":review,
+            "first_parser_rejection":rejection}
 
 
 def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
@@ -202,7 +306,8 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     ).fetchone()[0]:
         raise FileExistsError("approval already used in shared request ledger")
     config,budget=shared_budget_status(ledger_conn,now=cutoff,attempts=approval["max_attempts"])
-    if not budget["ledger_capacity_sufficient"] or approval["verified_remaining"]-config.reserve<approval["max_attempts"]:
+    partial=approval.get("partial_schedule",False)
+    if not partial and (not budget["ledger_capacity_sufficient"] or approval["verified_remaining"]-config.reserve<approval["max_attempts"]):
         raise OddspapiBudgetExceeded("insufficient shared capacity for complete engineering cycle")
     if billing_month(approval["allowance_seen"])!=billing_month(cutoff):
         raise ValueError("allowance snapshot from different billing month")
@@ -211,8 +316,11 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         # including failures and unfinished attempts; never subtract a guessed refund.
         return int(ledger_conn.execute("""SELECT count(*) FROM oddspapi_request_ledger
             WHERE requested_at >= %s""", (approval["allowance_seen"],)).fetchone()[0])
-    if approval["verified_remaining"]-config.reserve-attempts_since_allowance()<approval["max_attempts"]:
+    verified_capacity=approval["verified_remaining"]-config.reserve-attempts_since_allowance()
+    cycle_capacity=min(approval["max_attempts"],budget["cycle_limit"],budget["ledger_remaining"],verified_capacity)
+    if cycle_capacity < (1 if partial else approval["max_attempts"]):
         raise OddspapiBudgetExceeded("verified subscription allowance depleted since observation")
+    slots=plan_board_slots(approval["tournament_ids"],BOOKS,cycle_capacity-1)
     _claim(directory,approval["sha256"])
     end=cutoff+timedelta(days=approval["window_days"])
     frozen=get_census(source,cutoff=cutoff,start=cutoff,end=end)
@@ -238,7 +346,7 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             if approval["verified_remaining"]-config.reserve-attempts_since_allowance()<1:
                 raise OddspapiBudgetExceeded("verified allowance exhausted after reserve")
             super().take()
-    cap=ExpiringCap(approval["max_attempts"])
+    cap=ExpiringCap(cycle_capacity)
     def binding(purpose):
         return OddspapiLedgerBinding(conn=ledger_conn,config=config,request_purpose=purpose,
                 classification="SHADOW",correlation_id=correlation,attempt_cap=cap)
@@ -250,11 +358,30 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             "phase":phase,**fields})
         receipts.append({"phase":phase,"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
                          "verified_local_readback_at":clock().isoformat()})
+    report["partial_schedule"]=partial
+    report["collection_slots"]=slots
+    report["discovery_slot"]={"status":"NOT_STARTED"}
+    report["request_intents"]=[]
+    active_slot=None
+    def start_slot(slot):
+        # Intent is persisted before invoking transport. A ledger reservation is
+        # separate evidence; neither proves that bytes reached the supplier.
+        stamp=clock().isoformat()
+        path=persist_private_report(directory,{"version":VERSION,"approval_sha256":approval["sha256"],
+            "phase":"REQUEST_INTENT","feed":slot.get("feed"),"slot":slot.get("slot",0),
+            "tournament_ids":slot.get("tournament_ids",approval["tournament_ids"]),
+            "request_intent_at":stamp})
+        report["request_intents"].append({"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
+        slot.update(status="INTENT_RECORDED",request_intent_at=stamp)
     try:
+        active_slot=report["discovery_slot"]
+        start_slot(active_slot)
         received,rows=discover(api_key,from_at=cutoff,to_at=end,require_odds=False,
               timeout=10,max_attempts=1,ledger=binding("DISCOVERY"),clock=clock)
         if not cutoff<=received<=clock():
             raise ValueError("invalid discovery receipt")
+        active_slot.update(status="RECEIVED",receipt=received.isoformat())
+        active_slot=None
         proposals=[]
         for row in rows:
             if not _in_scope(row,approval["tournament_ids"]):
@@ -293,22 +420,42 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         save("DISCOVERY_RECEIVED",receipt=received.isoformat(),rows=proposals,
              scoped_fixture_ids=provider_ids,canonical_proposal_status=report["canonical_proposal_status"])
         report["books"]={}
-        for book in BOOKS:
+        discovery_by_id={}
+        for proposal in proposals:
+            event=proposal.get("fixtureId")
+            if event is not None:
+                discovery_by_id.setdefault(str(event),[]).append(proposal)
+        for slot in slots:
+            if slot["status"]=="DEFERRED_BUDGET":
+                continue
+            active_slot=slot
+            book=slot["feed"]
             pace(1)
+            start_slot(slot)
             sent=clock()
-            receipt,board_rows=board(api_key,tournament_ids=approval["tournament_ids"],bookmaker=book,
+            receipt,board_rows=board(api_key,tournament_ids=slot["tournament_ids"],bookmaker=book,
                 timeout=10,max_attempts=1,ledger=binding("QUALIFICATION"),clock=clock)
             if not sent<=receipt<=clock():
                 raise ValueError("invalid board receipt")
             captured=[_board_evidence(row,book,receipt) for row in board_rows
-                      if _in_scope(row,approval["tournament_ids"])]
+                      if _in_scope(row,slot["tournament_ids"])]
+            for item in captured:
+                candidates=discovery_by_id.get(str(item["fixture"]["fixtureId"]),[])
+                item["identity_status"]=("DUPLICATE_DISCOVERY_ID" if len(candidates)>1 else
+                    board_identity_status(candidates[0] if candidates else None,item["fixture"]))
+            slot.update(status="RECEIVED",receipt=receipt.isoformat())
+            active_slot=None
             returned=[item["fixture"]["fixtureId"] for item in captured]
             save("BOARD_RECEIVED",feed=book,request_started_at=sent.isoformat(),receipt=receipt.isoformat(),
-                 rows=captured,scoped_missing_fixture_ids=sorted(set(provider_ids)-set(returned),key=str))
+                 rows=captured,scoped_missing_fixture_ids=sorted({p["fixtureId"] for p in proposals if p["fixtureId"] is not None and _in_scope(p,slot["tournament_ids"])}-set(returned),key=str))
             report["books"][book]={"returned_rows":len(board_rows),"captured_rows":len(captured),
                 "active_pair_reported":sum(x["review"]["status"]=="ACTIVE_PAIR_REPORTED_AT_RECEIPT" for x in captured)}
-        report["status"]="ENGINEERING_CAPTURED_UNQUALIFIED"
+        report["status"]=("ENGINEERING_PARTIAL_CAPTURED_UNQUALIFIED" if any(s["status"]=="DEFERRED_BUDGET" for s in slots)
+                          else "ENGINEERING_CAPTURED_UNQUALIFIED")
     except Exception as exc:
+        if active_slot is not None:
+            active_slot["status"]="FAILED_OR_BLOCKED"
+            active_slot["error_type"]=type(exc).__name__
         # Never persist exception messages, headers, query strings or credentials.
         report["status"]="CAPTURE_STOPPED"
         report["error_type"]=type(exc).__name__
@@ -319,6 +466,9 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
                 report["transport_failure_kind"]=kind
             if exc.category in {"REQUEST_LIMIT_EXCEEDED","TEMPORARY_RATE_LIMIT","UNKNOWN_429"}:
                 report["transport_failure_category"]=exc.category
+    for slot in slots:
+        if slot["status"]=="NOT_STARTED":
+            slot["status"]="SKIPPED_AFTER_STOP"
     report["missing_boards"]=[book for book in BOOKS if book not in report["books"]]
     report["provider_attempt_slots"]=cap.used
     # Read the actual durable shared ledger. Attempt slots may have been
@@ -334,11 +484,13 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             "http_status":row[5],"error_kind":row[6],"purpose":row[7]} for row in ledger_rows]
         report["ledger_reserved_count"]=len(ledger_rows)
         report["ledger_http_200_count"]=sum(row[4]=="SUCCESS" and row[5]==200 for row in ledger_rows)
-        if report["status"]=="ENGINEERING_CAPTURED_UNQUALIFIED" and (
-                len(ledger_rows)!=4 or report["ledger_http_200_count"]!=4
+        expected_slots=[s for s in slots if s["status"]=="RECEIVED"]
+        expected_count=1+len(expected_slots)
+        if report["status"] in {"ENGINEERING_CAPTURED_UNQUALIFIED","ENGINEERING_PARTIAL_CAPTURED_UNQUALIFIED"} and (
+                len(ledger_rows)!=expected_count or report["ledger_http_200_count"]!=expected_count
                 or [(row[2],row[3],row[7]) for row in ledger_rows] !=
                 [("oddspapi fixtures",None,"DISCOVERY")]+
-                [("oddspapi tournament odds",book,"QUALIFICATION") for book in BOOKS]):
+                [("oddspapi tournament odds",slot["feed"],"QUALIFICATION") for slot in expected_slots]):
             report["status"]="CAPTURE_LEDGER_RECONCILIATION_FAILED"
     except Exception:
         report["status"]="CAPTURE_LEDGER_RETRIEVAL_FAILED"
