@@ -36,7 +36,7 @@ from sports_edge_tennis.validation.january_scope import (
     validate_scope,
 )
 
-VERSION = "JANUARY_2027_REHEARSAL_20261127_V1"
+VERSION = "JANUARY_2027_REHEARSAL_20261207_V2"
 LEAD = timedelta(minutes=30)
 
 PASS = "PASS"
@@ -128,27 +128,51 @@ def _competition(spec: dict, key: str) -> dict:
 def _eligibility(fixture: RehearsalFixture, spec: dict, as_of: datetime) -> dict:
     competition = _competition(spec, fixture.competition_key)
     eligible = competition.get("singles_eligible") is True
-    qualifying = fixture.draw_stage == "QUALIFYING"
-    forecast_enabled = (
-        eligible
-        and not qualifying
-        and competition.get("forecast_enabled", True) is not False
-    )
-    start = fixture.actual_start or fixture.revised_start or fixture.scheduled_start
-    target_eligible = (
-        eligible
-        and fixture.status == "SCHEDULED"
-        and start - as_of >= LEAD
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise ValueError("as_of must be timezone-aware")
+    expected_qualifying = competition.get("competition_tier") == "GRAND_SLAM_QUALIFYING"
+    classification_matches = (
+        fixture.tournament_scope == competition.get("tour_scope")
+        and fixture.draw_stage == ("QUALIFYING" if expected_qualifying else "MAIN_DRAW")
+        and fixture.qualifying_flag == expected_qualifying
+        and (fixture.round_code in {"Q1", "Q2", "Q3"} if expected_qualifying
+             else fixture.round_code in {"R128", "R64", "R32", "R16", "QF", "SF", "F"})
     )
     format_matches = (
         competition.get("best_of_sets") == fixture.best_of_sets
         and fixture.best_of_verified
+    )
+    forecast_enabled = (
+        eligible
+        and not expected_qualifying
+        and classification_matches
+        and format_matches
+        and competition.get("forecast_enabled", True) is not False
+    )
+    participants_match = (
+        fixture.original_participants == fixture.current_participants
+        == (fixture.player_1_id, fixture.player_2_id)
+        and fixture.player_1_id != fixture.player_2_id
+    )
+    # Later schedules cannot reopen the original issue cutoff.
+    start = min(value for value in (
+        fixture.original_start, fixture.scheduled_start,
+        fixture.revised_start, fixture.actual_start,
+    ) if value is not None)
+    target_eligible = (
+        forecast_enabled
+        and participants_match
+        and fixture.status == "SCHEDULED"
+        and start - as_of >= LEAD
     )
     return {
         "competition_eligible": eligible,
         "draw_stage": fixture.draw_stage,
         "forecast_enabled": forecast_enabled,
         "format_matches_scope": format_matches,
+        "classification_matches_scope": classification_matches,
+        "participants_match_original": participants_match,
+        "effective_cutoff_utc": (start - LEAD).astimezone(UTC).isoformat(),
         "target_eligible": target_eligible,
         "lead_minutes": LEAD.total_seconds() / 60,
         "unknowns": {
@@ -178,6 +202,23 @@ def _settlement_correction(
         "supersedes_settlement_id": revision_1_id,
         "rewritten": False,
         "append_only": True,
+    }
+
+
+def _summarize_scenarios(scenarios: list[ScenarioResult]) -> dict[str, object]:
+    passed = sum(item.status == PASS for item in scenarios)
+    blocked = sum(item.status == BLOCKED for item in scenarios)
+    failed = len(scenarios) - passed - blocked
+    status = FAIL if failed or not scenarios else BLOCKED if blocked else PASS
+    return {
+        "scenario_count": len(scenarios),
+        "passed_count": passed,
+        "blocked_count": blocked,
+        "failed_count": failed,
+        "status": status,
+        "all_passed": status == PASS,
+        "blocked_scenarios": [item.scenario for item in scenarios if item.status == BLOCKED],
+        "failed_scenarios": [item.scenario for item in scenarios if item.status not in (PASS, BLOCKED)],
     }
 
 
@@ -268,6 +309,7 @@ def run_january_rehearsal(spec_path: str | Path = SPEC_PATH) -> dict[str, object
             PASS
             if qualifying_result["format_matches_scope"]
             and qualifying_result["forecast_enabled"] is False
+            and qualifying_result["target_eligible"] is False
             else FAIL,
             "Qualifying is BO3 and not enabled for forecasting.",
             qualifying_result,
@@ -293,6 +335,7 @@ def run_january_rehearsal(spec_path: str | Path = SPEC_PATH) -> dict[str, object
         withdrawn.original_participants == (101, 102)
         and withdrawn.current_participants == (103, 102)
         and activity.flags == ("WITHDRAWAL",)
+        and not _eligibility(withdrawn, spec, atp.original_start - LEAD)["target_eligible"]
     )
     scenarios.append(
         ScenarioResult(
@@ -330,12 +373,17 @@ def run_january_rehearsal(spec_path: str | Path = SPEC_PATH) -> dict[str, object
         scheduled_start=atp.scheduled_start + timedelta(hours=3),
         revised_start=atp.scheduled_start + timedelta(hours=3),
     )
+    original_deadline = atp.original_start - LEAD
+    at_deadline = _eligibility(revised, spec, original_deadline)
+    after_deadline = _eligibility(revised, spec, original_deadline + timedelta(seconds=1))
     scenarios.append(
         ScenarioResult(
             "RESCHEDULED_START_PRESERVES_BOTH_CLOCKS",
             PASS
             if revised.original_start != revised.revised_start
             and revised.original_start == atp.original_start
+            and at_deadline["target_eligible"]
+            and not after_deadline["target_eligible"]
             else FAIL,
             "Original and revised starts are both retained; no backdating.",
             {
@@ -343,6 +391,8 @@ def run_january_rehearsal(spec_path: str | Path = SPEC_PATH) -> dict[str, object
                 "revised_start": revised.revised_start.isoformat(),
                 "scheduled_start": revised.scheduled_start.isoformat(),
                 "backdated": False,
+                "eligible_at_original_deadline": at_deadline["target_eligible"],
+                "eligible_after_original_deadline": after_deadline["target_eligible"],
             },
         )
     )
@@ -459,14 +509,16 @@ def run_january_rehearsal(spec_path: str | Path = SPEC_PATH) -> dict[str, object
         "provider_calls": 0,
         "database_writes": 0,
         "production_activation": False,
-        "scenario_count": len(scenarios),
+        **_summarize_scenarios(scenarios),
         "scenarios": [scenario.to_payload() for scenario in scenarios],
-        "all_passed": all(
-            scenario.status in (PASS, BLOCKED) for scenario in scenarios
-        ),
-        "blocked_scenarios": [
-            scenario.scenario for scenario in scenarios if scenario.status == BLOCKED
+        # These checks encode contracts, not exercised service boundaries.
+        "contract_only_scenarios": [
+            "PROVIDER_FAILURE_NOT_EMPTY_SLATE",
+            "MISSING_FIXTURE_REMAINS_IN_DENOMINATOR",
+            "ARCHIVE_UNAVAILABLE_FAILS_RECEIPT",
+            "SETTLEMENT_CORRECTION_APPEND_ONLY",
         ],
+        "commercial_acceptance_verified": False,
         "preserved_unknowns": {
             "ao_2027_edition_rulebook": ao_rule.get(
                 "edition_rulebook_2027_status"
@@ -492,7 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--spec", default=str(SPEC_PATH))
     parser.add_argument(
         "--out-json",
-        default="docs/research/evidence/january_2027_rehearsal_20261127.json",
+        default="",
+        help="Optional new evidence path; existing files are never overwritten.",
     )
     args = parser.parse_args(argv)
     payload = run_january_rehearsal(Path(args.spec))
@@ -501,9 +554,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.out_json:
         directory = os.path.dirname(os.path.abspath(args.out_json))
         os.makedirs(directory, exist_ok=True)
-        with open(args.out_json, "w", encoding="utf-8") as handle:
+        with open(args.out_json, "x", encoding="utf-8") as handle:
             handle.write(text + "\n")
-    return 0 if payload["all_passed"] else 1
+    return {PASS: 0, FAIL: 1, BLOCKED: 2}[payload["status"]]
 
 
 if __name__ == "__main__":
