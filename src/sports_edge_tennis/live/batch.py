@@ -39,8 +39,7 @@ from sports_edge_tennis.live.oddspapi import (
 from sports_edge_tennis.live.oddspapi_budget import (
     OddspapiBudgetError,
     OddspapiBudgetPolicy,
-    enforce_oddspapi_budget,
-    plan_oddspapi_qualification,
+    bounded_qualification_plan,
 )
 from sports_edge_tennis.live.oddspapi_ledger import (
     OddspapiAttemptCap,
@@ -1088,20 +1087,27 @@ def _run_batch(
                                 f"cold_rejected={cold_rejected}"
                             )
 
-                            plan = plan_oddspapi_qualification(
+                            plan, deferred_tournaments = bounded_qualification_plan(
                                 tournament_ids=tournament_ids,
                                 books=ODDSPAPI_PLAN_BOOKMAKERS,
                                 discovery_book=ODDSPAPI_SHARP_BOOKMAKER,
                                 policy=budget_policy,
-                                # A discovery call already made this cycle counts
-                                # against the same per-cycle cap.
-                                include_discovery=discovery_performed,
+                                discovery_performed=discovery_performed,
+                                slot=now,
                             )
-                            enforce_oddspapi_budget(plan, policy=budget_policy)
+                            if deferred_tournaments:
+                                _log(
+                                    "ODDSPAPI_QUALIFICATION_DEFERRED "
+                                    f"reason=BOUNDED_BUDGET tournaments={len(deferred_tournaments)} "
+                                    f"tournament_ids={','.join(map(str, deferred_tournaments))} "
+                                    f"scheduled={len(plan.tournament_ids)}"
+                                )
                             # Extra requests allowed for 404 individual retries stay
                             # inside the same per-cycle OddsPapi cap.
                             fallback_budget = max(
-                                0, int(budget_policy.per_cycle_limit) - int(plan.total_requests)
+                                0, min(int(budget_policy.per_cycle_limit),
+                                       budget_policy.usable_monthly // budget_policy.cycles_per_month)
+                                   - int(plan.total_requests)
                             )
                             fallback_stats: dict[str, int] = {}
 
