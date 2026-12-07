@@ -229,6 +229,11 @@ def test_real_transport_and_ledger_stop_on_http_429(db,tmp_path,migrated_postgre
     assert r["transport_failure_category"]=="UNKNOWN_429"
     assert r["missing_boards"]==list(BOOKS)
     assert r["ledger_receipts"][0]["http_status"]==429
+    from sports_edge_tennis.validation.isolated_capture_verify import verify_capture
+    final_path=next(p for p in d.glob("preissue-*.json") if json.loads(p.read_text())["phase"]=="FINAL")
+    verified=verify_capture(final_path)
+    assert verified["capture_status"]=="CAPTURE_STOPPED" and verified["coverage"] is None
+    assert verified["verified_http_receipt_files"]==1 and verified["verified_intent_files"]==1
 
 def test_verified_period_cannot_cross_renewal(tmp_path):
     with pytest.raises(ValueError, match="verified paid subscription period"):
@@ -322,6 +327,15 @@ def test_partial_capture_does_not_exceed_shared_cycle_budget(db,tmp_path,migrate
     assert r["status"]=="ENGINEERING_PARTIAL_CAPTURED_UNQUALIFIED"
     assert [s["status"] for s in r["collection_slots"]]==["RECEIVED"]+["DEFERRED_BUDGET"]*5
     assert r["original_time_qualified"]==0
+    from sports_edge_tennis.validation.isolated_capture_verify import verify_capture
+    final_path=next(p for p in d.glob("preissue-*.json") if json.loads(p.read_text())["phase"]=="FINAL")
+    verified=verify_capture(final_path)
+    assert verified["verified_phase_files"]==3 and verified["verified_intent_files"]==2
+    assert verified["slot_status_counts"]=={"RECEIVED":1,"DEFERRED_BUDGET":5}
+    damaged=d/r["request_intents"][1]["file"]
+    damaged.write_bytes(damaged.read_bytes()+b" ")
+    with pytest.raises(ValueError,match="receipt hash mismatch"):
+        verify_capture(final_path)
 
 
 def test_partial_rotation_and_entitled_slug_validation(tmp_path):
