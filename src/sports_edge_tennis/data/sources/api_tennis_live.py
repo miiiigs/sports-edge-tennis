@@ -27,6 +27,8 @@ _SUPPORTED_COMPETITION_TIERS = {
 }
 _SURFACE_MAP = {
     "hard": "HARD",
+    "indoor hard": "HARD",
+    "hard (indoor)": "HARD",
     "clay": "CLAY",
     "grass": "GRASS",
     "carpet": "CARPET",

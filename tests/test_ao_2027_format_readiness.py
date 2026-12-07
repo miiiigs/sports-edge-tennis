@@ -482,3 +482,15 @@ def test_existing_markov_against_independent_point_to_match_reference(p1, p2, ex
         actual = average(p1, p2)
         assert abs(actual - Decimal(expected)) < Decimal("0.00001")
         assert abs(actual + average(p2, p1) - Decimal(1)) < Decimal("0.00001")
+
+
+@pytest.mark.parametrize("surface", ["Indoor Hard", "Hard (Indoor)"])
+def test_combined_ao_fixture_and_runner_surface_aliases(surface):
+    record = _parse(tournament_name="ATP Australian Open", surface=surface)
+    assert record.tournament_name == "Australian Open"
+    assert record.surface == "HARD"
+    assert record.best_of_sets == 5
+    assert record.qualifying_flag is False
+    assert _rule(record).scoring_rule_version == ScoringRuleVersion.BO5_DECIDER_TB10_AT_6_6
+    ordinary = _parse(tournament_name="Brisbane", surface=surface)
+    assert ordinary.surface == "HARD" and ordinary.best_of_sets == 3
