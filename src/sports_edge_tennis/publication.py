@@ -203,6 +203,12 @@ def publish_new_bet_decision(
     if any(published_at >= q.source_observed_at + lifetime for q in references):
         raise PublicationError("reference quote expired before publication")
 
+    # A material fixture revision invalidates a previously evaluated binding,
+    # including when a subsequent version restores the original schedule.
+    # Check immediately before the final control check and publication update.
+    validate_fixture_at_publication(conn, match_id=match_id,
+        decision_as_of=decision_as_of, published_at=published_at)
+
     # Preserve the runner's intentional HALT exception contract. A second
     # check narrows the validation window, but does not serialize all writers.
     control = load_publication_control_state(conn)
@@ -230,6 +236,53 @@ def publish_new_bet_decision(
     # transition was lost or blocked unexpectedly. Fail closed rather than
     # reporting a published BET without durable evidence.
     raise PublicationError("BET decision could not be published")
+
+
+def validate_fixture_at_publication(conn, *, match_id, decision_as_of, published_at):
+    """Fence material fixture changes using the recorded decision and issue clocks.
+
+    Preserve historical replay compatibility: the semantic clock guard also
+    rejects changes recorded by a replay even if inserted today. Prefer the
+    baseline that was actually stored by the decision cutoff when it exists.
+    A newly persisted backdated version within the publication window is also
+    evidence requiring review, not permission to reuse the earlier decision.
+    This is not a transaction-commit visibility or concurrent-writer guarantee.
+    """
+    row = conn.execute("""
+        WITH baseline AS (
+            SELECT player_1_id,player_2_id,match_start_at,match_status,
+                   as_of,source_observed_at,match_version_id
+            FROM match_versions
+            WHERE match_id=%s AND as_of<=%s AND source_observed_at<=%s
+            ORDER BY (ingested_at<=%s AND created_at<=%s) DESC,
+                     as_of DESC,source_observed_at DESC,match_version_id DESC
+            LIMIT 1
+        )
+        SELECT b.match_start_at,b.match_status::text,
+               EXISTS (
+                   SELECT 1 FROM match_versions v
+                   WHERE v.match_id=%s
+                     AND v.as_of<=%s AND v.source_observed_at<=%s
+                     AND (
+                       (v.as_of>%s OR v.source_observed_at>%s)
+                       OR (v.ingested_at<=%s AND v.created_at<=%s
+                           AND (v.ingested_at>%s OR v.created_at>%s))
+                     )
+                     AND (v.player_1_id,v.player_2_id,v.match_start_at,v.match_status)
+                         IS DISTINCT FROM
+                         (b.player_1_id,b.player_2_id,b.match_start_at,b.match_status)
+               )
+        FROM baseline b
+    """, (match_id,decision_as_of,decision_as_of,decision_as_of,decision_as_of,
+          match_id,published_at,published_at,decision_as_of,decision_as_of,
+          published_at,published_at,decision_as_of,decision_as_of)).fetchone()
+    if row is None:
+        raise PublicationError("fixture evidence missing before publication")
+    start,status,changed = row
+    if start is None or start<=published_at or status!="SCHEDULED":
+        raise PublicationError("fixture not scheduled in the future at publication")
+    if changed:
+        raise PublicationError("material fixture revision before publication; fresh decision required")
 
 
 def validate_reference_at_publication(rows, quotes):

@@ -593,3 +593,47 @@ def test_new_publication_rejects_expired_reference_even_when_offered_quote_is_fr
     with pytest.raises(PublicationError, match="reference quote expired before publication"):
         _run_market(db, run_id, execution_at=_utc(10, 56))
     assert _fetchval(db, "SELECT count(*) FROM decisions WHERE prediction_run_id=%s", (run_id,)) == 0
+
+
+@pytest.mark.parametrize("scenario", ["unchanged", "rescheduled", "restored", "orientation", "cancelled", "after_issue"])
+def test_fixture_revision_before_first_publication(db, scenario):
+    """Actual decision writer; historical replay clocks, not wall-clock availability."""
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    def append_revision(at, start, *, swap=False, status="SCHEDULED"):
+        db.execute("""
+            INSERT INTO match_versions (
+                match_id,player_1_id,player_2_id,match_start_at,tour_scope,
+                competition_tier,surface,round_code,best_of_sets,qualifying_flag,
+                match_status,source_observed_at,as_of
+            )
+            SELECT match_id,
+                   CASE WHEN %s THEN player_2_id ELSE player_1_id END,
+                   CASE WHEN %s THEN player_1_id ELSE player_2_id END,
+                   %s,tour_scope,competition_tier,surface,round_code,best_of_sets,
+                   qualifying_flag,%s::match_status,%s,%s
+            FROM match_versions WHERE match_id=%s
+            ORDER BY as_of DESC,match_version_id DESC LIMIT 1
+        """, (swap,swap,start,status,at,at,match_id))
+    at=_utc(10,45)+timedelta(seconds=10)
+    if scenario=="unchanged":
+        append_revision(at,_utc(18))
+    elif scenario=="rescheduled":
+        append_revision(at,_utc(19))
+    elif scenario=="restored":
+        append_revision(at,_utc(19))
+        append_revision(at+timedelta(seconds=5),_utc(18))
+    elif scenario=="orientation":
+        append_revision(at,_utc(18),swap=True)
+    elif scenario=="cancelled":
+        append_revision(at,_utc(18),status="CANCELLED")
+    else:
+        append_revision(_utc(10,47),_utc(19))
+    if scenario in {"unchanged","after_issue"}:
+        assert _run_market(db,run_id).qualified_bet_count==1
+        assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0]==_utc(10,46)
+    else:
+        with pytest.raises(PublicationError,match="material fixture revision"):
+            _run_market(db,run_id)
+        assert _fetchval(db,"SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,))==0
+        assert _fetchval(db,"SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,))==3
