@@ -117,12 +117,23 @@ def analyze(path:Path, *, kind:str, limit:int=20000)->dict[str,Any]:
                for key,aliases in groups.items()}
         counts=Counter()
         granularity=Counter()
+        joint_counts=Counter()
+        timestamp_groups=Counter()
+        joint_groups={
+            "both_players":("player1_id","player2_id"),
+            "both_serve":("serve1","serve2"),
+            "both_return":("return1","return2"),
+            "two_sided_odds_with_book_and_time":("book1_odds","book2_odds","bookmaker_name","odds_observed_at"),
+            "both_ratings_with_asof":("rating1","rating2","rating_as_of"),
+        } if kind=="matches" else {}
         rows=0
+        truncated=False
         id_values=set()
         duplicate_ids=0
         sample_identifier=alias.get("fixture_id" if kind=="matches" else "player_id")
         for row in reader:
             if rows>=limit:
+                truncated=True
                 break
             rows+=1
             payload={normalize(str(k)):str(v).strip() if v is not None else ""
@@ -130,6 +141,13 @@ def analyze(path:Path, *, kind:str, limit:int=20000)->dict[str,Any]:
             for key,col in alias.items():
                 if col is not None and payload.get(col):
                     counts[key]+=1
+            for group,names in joint_groups.items():
+                if all(alias.get(n) and payload.get(alias[n]) for n in names):
+                    joint_counts[group]+=1
+                    time_field={"two_sided_odds_with_book_and_time":"odds_observed_at",
+                                "both_ratings_with_asof":"rating_as_of"}.get(group)
+                    if time_field and _granularity(payload[alias[time_field]])=="timestamp_aware":
+                        timestamp_groups[group]+=1
             if kind=="matches" and alias.get("match_start"):
                 granularity[_granularity(payload.get(alias["match_start"],""))]+=1
             if sample_identifier:
@@ -168,10 +186,13 @@ def analyze(path:Path, *, kind:str, limit:int=20000)->dict[str,Any]:
     return {
         "version":VERSION,"kind":kind,"sha256":digest,
         "sample_bytes":size,"rows_inspected":rows,"max_rows":limit,
-        "truncated_at_limit":rows==limit,
+        "truncated_at_limit":truncated,
         "columns":original,"unknown_columns":[original[i] for i,n in enumerate(norm)
             if not any(n in a for a in groups.values())],
         "fields":fields,"potential_joint_field_upper_bounds":paired,
+        "same_row_nonempty_field_counts":{g:joint_counts[g] for g in joint_groups},
+        "same_row_aware_timestamp_counts":{g:timestamp_groups[g] for g in
+            ("two_sided_odds_with_book_and_time","both_ratings_with_asof") if g in joint_groups},
         "match_start_value_granularity":dict(sorted(granularity.items())),
         "duplicate_nonempty_sample_identifiers":duplicate_ids,
         "network_requests":0,"cost_usd":0,"database_writes":0,
@@ -180,7 +201,8 @@ def analyze(path:Path, *, kind:str, limit:int=20000)->dict[str,Any]:
         "full_atp_challenger_coverage":"NOT_VERIFIED",
         "incremental_vs_our_current_matches":"NOT_VERIFIED",
         "purchase_approved":False,
-        "note":("Observed sample columns and filled cells only. Review raw "
+        "note":("Observed sample columns and filled cells only. Same-row counts do not "
+                "establish numeric validity, timestamp semantics, or market availability. Review raw "
                 "source meanings and obtain actual overlapping canonical IDs, "
                 "pre-match capture timestamps, and written commercial rights. "
                 "Date-only samples cannot establish fixture-level order.")

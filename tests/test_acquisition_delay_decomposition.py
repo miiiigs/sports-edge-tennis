@@ -86,3 +86,28 @@ def test_summary_reports_shares_and_small_samples():
     assert summary["issue_to_first_price"]["n"] == 2
     shares = summary["stage_component_medians_share_of_positive_lag"]
     assert shares["post_identity_provider_wait_seconds"] is not None
+
+
+def test_missing_late_or_invalid_discovery_does_not_invent_zero_wait():
+    for discovery,status in (
+        (None,"UNKNOWN"),
+        (T+timedelta(hours=3),"LATER_THAN_PRICE"),
+        (T.replace(tzinfo=None),"INVALID"),
+    ):
+        row=decompose(_clocks(first_bookmaker_fixture_discovered_at=discovery))
+        assert row["bookmaker_discovery_clock_status"]==status
+        assert row["within_batch_identity_wait_seconds"] is None
+        assert row["post_identity_provider_wait_seconds"] is None
+        assert row["residual_wait_seconds"] is None
+        assert row["component_attribution_complete"] is False
+        assert row["batch_start_is_http_dispatch_proof"] is False
+
+
+def test_component_shares_do_not_mix_incomplete_denominators():
+    known=decompose(_clocks())
+    unknown=decompose(_clocks(match_id=2,first_bookmaker_fixture_discovered_at=None))
+    summary=summarize_decomposition([known,unknown])
+    assert summary["positive_lag_complete_component_count"]==1
+    assert summary["positive_lag_unknown_component_count"]==1
+    assert summary["within_batch_identity_wait"]["n"]==1
+    assert summary["stage_component_medians_share_of_positive_lag"]==summarize_decomposition([known])["stage_component_medians_share_of_positive_lag"]

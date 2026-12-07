@@ -106,3 +106,44 @@ def test_cli_outputs_no_raw_rows_or_identity_values(tmp_path,capsys):
     assert d[0]["rows_inspected"]==1
     assert d[0]["network_requests"]==0
     assert d[0]["database_writes"]==0
+
+
+def test_disjoint_fields_do_not_create_complete_pairs(tmp_path):
+    f=csv_file(tmp_path,["match_id","player1_id","player2_id","home_odds","away_odds",
+        "bookmaker","odds_created_at","elo1","elo2","rating_as_of"],[
+        ["a","1","","1.5","","P","2026-11-03T11:00:00Z","1500","","2026-11-03"],
+        ["b","","2","","2.5","P","2026-11-03T11:00:00Z","","1600","2026-11-03"],
+    ])
+    a=analyze(f,kind="matches")
+    assert a["potential_joint_field_upper_bounds"]["two_sided_odds_with_timestamp_potential_upper_bound"]==1
+    assert a["potential_joint_field_upper_bounds"]["rating_both_sides_with_valid_asof_upper_bound"]==1
+    assert a["same_row_nonempty_field_counts"]=={
+        "both_players":0,"both_serve":0,"both_return":0,
+        "two_sided_odds_with_book_and_time":0,"both_ratings_with_asof":0}
+    assert a["same_row_aware_timestamp_counts"]=={
+        "two_sided_odds_with_book_and_time":0,"both_ratings_with_asof":0}
+
+
+def test_same_row_presence_separate_from_timestamp_syntax_and_rights(tmp_path):
+    f=csv_file(tmp_path,["match_id","home_odds","away_odds","bookmaker","odds_created_at",
+        "elo1","elo2","rating_as_of"],[
+        ["a","1.5","2.5","P","2026-11-03T11:00:00Z","1500","1600","2026-11-03"],
+        ["b","1.5","2.5","P","2026-11-03","1500","1600","2026-11-03T11:00:00+00:00"],
+        ["c","invalid","2.5","P","n/a","1500","1600","not-a-date"],
+    ])
+    a=analyze(f,kind="matches")
+    assert a["same_row_nonempty_field_counts"]["two_sided_odds_with_book_and_time"]==3
+    assert a["same_row_nonempty_field_counts"]["both_ratings_with_asof"]==3
+    assert a["same_row_aware_timestamp_counts"]=={
+        "two_sided_odds_with_book_and_time":1,"both_ratings_with_asof":1}
+    assert a["source_observation_time_validity"]=="NOT_VERIFIED"
+    assert a["commercial_use_and_storage_rights"]=="NOT_VERIFIED"
+    assert a["purchase_approved"] is False
+
+
+def test_exact_limit_is_not_truncation(tmp_path):
+    f=csv_file(tmp_path,["match_id"],[["a"],["b"]])
+    assert analyze(f,kind="matches",limit=2)["truncated_at_limit"] is False
+    a=analyze(f,kind="matches",limit=1)
+    assert a["truncated_at_limit"] is True
+    assert a["rows_inspected"]==1

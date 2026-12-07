@@ -60,3 +60,10 @@ against the real provider slate when the provider publishes it. The release
 remains blocked on the edition-specific rulebook, published draws, the draw
 entitlement and owner approval. No universal January or inactivity penalty was
 introduced.
+
+
+## 7 December V2 correction (candidate only)
+
+The November 27 JSON is retained unchanged as historical evidence. V1 treated BLOCKED as success; qualifying target eligibility and reschedule cutoff were also incomplete. V2 reports PASS/BLOCKED/FAIL separately, with counts and CLI exit codes 0/2/1 respectively. Expected current fixture: 12 PASS, 1 BLOCKED, 0 FAIL, all_passed=false. Four contract-only cases (provider failure, denominator, archive, settlement correction) do not exercise live services. No synthetic report sets commercial_acceptance_verified=true.
+
+V2 rejects qualifying, incorrect/unverified format, mismatched scope/draw/round, changed or invalid participant pairs and non-scheduled status. Earliest original/scheduled/revised/actual start defines the synthetic cutoff; a later reschedule cannot reopen it. CLI defaults to stdout and explicit --out-json creates a new path without overwriting existing evidence. No live policy or historical evidence changes. New regression cases are in tests/test_january_rehearsal.py. Exact-head CI must be checked separately. PR394 carries byte-identical V1 source/tests at 5f59427e1468332404b492c98bf23131ce7c02b2; adopt this correction upon integration rather than reimplementing it.
