@@ -71,15 +71,29 @@ def halt_publication(
     if event_at.tzinfo is None:
         raise ValueError("publication control created_at must be timezone-aware")
 
-    conn.execute(
-        """
-        INSERT INTO publication_control_events (
-            action, source, reason, actor, created_at
+    # PostgreSQL checks INSERT privileges on every named column, even when
+    # the supplied value is NULL. Automatic HALT must work with a restricted
+    # runtime login that cannot write the operator-only actor column.
+    # Existing database checks reject OPERATOR without an actor and ENABLE
+    # without OPERATOR, including direct INSERT attempts with these grants.
+    if normalized_actor is None:
+        conn.execute(
+            """
+            INSERT INTO publication_control_events (action, source, reason, created_at)
+            VALUES ('HALT', %s, %s, %s)
+            """,
+            (normalized_source, normalized_reason, event_at),
         )
-        VALUES ('HALT', %s, %s, %s, %s)
-        """,
-        (normalized_source, normalized_reason, normalized_actor, event_at),
-    )
+    else:
+        conn.execute(
+            """
+            INSERT INTO publication_control_events (
+                action, source, reason, actor, created_at
+            )
+            VALUES ('HALT', %s, %s, %s, %s)
+            """,
+            (normalized_source, normalized_reason, normalized_actor, event_at),
+        )
     return load_publication_control_state(conn)
 
 

@@ -76,3 +76,35 @@ def test_publication_control_events_are_append_only(db: psycopg.Connection):
             "WHERE publication_control_event_id = %s",
             (event_id,),
         )
+
+
+def test_restricted_runtime_can_halt_but_cannot_enable_or_impersonate_operator(db):
+    """Isolated database only: test the real helper and direct SQL bypasses."""
+    from uuid import uuid4
+    from psycopg import sql
+
+    role = sql.Identifier("halt_review_" + uuid4().hex)
+    # Roll back the disposable role, grants, and control rows together.
+    with db.transaction(force_rollback=True):
+        db.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE").format(role))
+        db.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
+        db.execute(sql.SQL("GRANT SELECT ON public.publication_control_events TO {}").format(role))
+        db.execute(sql.SQL("GRANT INSERT (action, source, reason, created_at) ON public.publication_control_events TO {}").format(role))
+        db.execute(sql.SQL("GRANT USAGE ON SEQUENCE public.publication_control_events_publication_control_event_id_seq TO {}").format(role))
+        db.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+        for source in ("SYSTEM", "CLV_STOP", "DRAWDOWN_STOP"):
+            state = halt_publication(db, source=source, reason="isolated automatic stop")
+            assert not state.enabled and state.source == source and state.actor is None
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with db.transaction():
+                enable_publication(db, actor="unauthorized", reason="must fail")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with db.transaction():
+                halt_publication(db, source="OPERATOR", actor="unauthorized", reason="must fail")
+        for action, source in (("ENABLE", "SYSTEM"), ("ENABLE", "OPERATOR"), ("HALT", "OPERATOR")):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                with db.transaction():
+                    db.execute("INSERT INTO public.publication_control_events (action,source,reason) VALUES (%s,%s,'must fail')",
+                               (action, source))
+        assert db.execute("SELECT count(*) FROM public.publication_control_events WHERE action='ENABLE'").fetchone()[0] == 0
+        assert not load_publication_control_state(db).enabled
