@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from collections.abc import Callable
 
 import psycopg
@@ -31,10 +31,9 @@ def publish_new_bet_decision(
     If availability or the exact advertised price changes, publication fails
     closed and requires a fresh decision rather than rewriting a stored one.
 
-    This preserves point-in-time historical replay semantics: a replay executed
-    later in wall-clock time is not rejected merely because its already-validated
-    historical quote is old. A genuinely newer observation in the replay/live
-    publication interval is still authoritative.
+    This preserves point-in-time historical replay semantics: use the supplied
+    publication timestamp, not today's wall clock. A newly issued offer cannot
+    cross the existing policy's quote expiry even if no newer observation exists.
 
     This helper never converts NO_BET/VETOED rows, never rewrites an existing
     publication timestamp, and never backfills historical rows implicitly.
@@ -53,7 +52,8 @@ def publish_new_bet_decision(
             min_acceptable_odds,
             price_source_system,
             price_bookmaker_code,
-            market_decimal_price
+            market_decimal_price,
+            market_policy_version_id
         FROM decisions
         WHERE decision_id = %s
         """,
@@ -72,6 +72,7 @@ def publish_new_bet_decision(
         price_source_system,
         price_bookmaker_code,
         decision_price,
+        market_policy_version_id,
     ) = state
 
     if status != "BET":
@@ -185,8 +186,22 @@ def publish_new_bet_decision(
     # The decision's reference pair is also part of the commercial evidence.
     # A new reference generation requires reassessment, even at equal prices:
     # never publish against a mixed or withdrawn pair.
-    validate_reference_at_publication(reference_rows, load_match_winner_odds(
-        conn, match_id=match_id, decision_as_of=published_at))
+    publication_quotes = load_match_winner_odds(
+        conn, match_id=match_id, decision_as_of=published_at)
+    validate_reference_at_publication(reference_rows, publication_quotes)
+
+    # Reapply the persisted policy at the publication clock, not the earlier
+    # decision clock. Match the customer deadline: expiry itself is unavailable.
+    # An unchanged price or absence of a new observation cannot extend it.
+    from sports_edge_tennis.market.persistence import load_market_policy_version
+    policy = load_market_policy_version(conn, market_policy_version_id=market_policy_version_id)
+    lifetime = timedelta(minutes=policy.odds_max_staleness_minutes)
+    reference_ids = {row[1] for row in reference_rows}
+    references = [q for q in publication_quotes if q.odds_snapshot_id in reference_ids]
+    if published_at >= latest.source_observed_at + lifetime:
+        raise PublicationError("offered quote expired before publication")
+    if any(published_at >= q.source_observed_at + lifetime for q in references):
+        raise PublicationError("reference quote expired before publication")
 
     # Preserve the runner's intentional HALT exception contract. A second
     # check narrows the validation window, but does not serialize all writers.

@@ -557,3 +557,39 @@ def test_halt_committed_during_final_reference_validation_blocks_publication(db,
     assert observed == [True]
     assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == 0
     assert db.execute("SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] > 0
+
+
+@pytest.mark.parametrize("execution_at", [_utc(10, 55), _utc(10, 56)])
+def test_new_publication_rejects_quote_expiry_without_new_observation(db, execution_at):
+    """An eligible decision at 10:45 cannot first publish at/after 10:55."""
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    with pytest.raises(PublicationError, match="offered quote expired before publication"):
+        _run_market(db, run_id, execution_at=execution_at)
+    assert _fetchval(db, "SELECT count(*) FROM decisions WHERE prediction_run_id=%s", (run_id,)) == 0
+    assert _fetchval(db, "SELECT count(*) FROM predictions WHERE prediction_run_id=%s", (run_id,)) == 3
+
+
+def test_new_publication_before_quote_expiry_preserves_first_issue_on_late_retry(db):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    issued_at = _utc(10, 55) - timedelta(seconds=1)
+    assert _run_market(db, run_id, execution_at=issued_at).qualified_bet_count == 1
+    assert _run_market(db, run_id, execution_at=_utc(10, 56)).status == "IDEMPOTENT_SUCCESS"
+    assert db.execute("SELECT published_at, market_decimal_price FROM decisions WHERE prediction_run_id=%s", (run_id,)).fetchone() == (issued_at, Decimal("2.20"))
+
+
+def test_new_publication_rejects_expired_reference_even_when_offered_quote_is_fresh(db):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    refreshed_at = _utc(10, 44)
+    db.execute("""INSERT INTO odds_snapshots
+        (match_id, source_system, bookmaker_code, market_type, selection_type,
+         decimal_price, market_status, source_snapshot_id, source_record_hash,
+         source_observed_at, as_of, ingested_at)
+        VALUES (%s, 'SOFT', 'BOOK_A', 'MATCH_WINNER', 'PLAYER_1', 2.20,
+                'OPEN', 'offer-fresh', 'publication-offer-fresh-p1', %s, %s, %s)""",
+        (match_id, refreshed_at, refreshed_at, refreshed_at))
+    with pytest.raises(PublicationError, match="reference quote expired before publication"):
+        _run_market(db, run_id, execution_at=_utc(10, 56))
+    assert _fetchval(db, "SELECT count(*) FROM decisions WHERE prediction_run_id=%s", (run_id,)) == 0
