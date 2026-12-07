@@ -189,7 +189,7 @@ def acquisition_owner(postgres_dsn):
         yield conn
 
 
-@pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30"])
+@pytest.mark.parametrize("withdrawn",["bet365","pinnacle+30","schedule_revision"])
 def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,monkeypatch,tmp_path,withdrawn,integrated_browser,acquisition_owner):
     start=datetime.now(UTC)+timedelta(hours=3)
     mid,_,_=_canonical_match(db,start=start,observed_at=datetime.now(UTC)-timedelta(minutes=1))
@@ -303,6 +303,33 @@ def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,
     check_routes(True)
     if integrated_browser is not None:
         integrated_browser.initial(client,day)
+    if withdrawn == "schedule_revision":
+        # Change only canonical fixture versions, not odds or pending state.
+        # An unchanged revision is harmless; a material revision is permanent
+        # for this issued binding, even if the fixture is later restored.
+        def append_schedule(new_start):
+            observed = datetime.now(UTC)
+            db.execute("""INSERT INTO match_versions (
+                match_id,player_1_id,player_2_id,match_start_at,tour_scope,
+                competition_tier,surface,round_code,best_of_sets,qualifying_flag,
+                match_status,source_observed_at,as_of)
+                SELECT match_id,player_1_id,player_2_id,%s,tour_scope,
+                    competition_tier,surface,round_code,best_of_sets,qualifying_flag,
+                    match_status,%s,%s FROM match_versions WHERE match_id=%s
+                ORDER BY as_of DESC,match_version_id DESC LIMIT 1""",
+                (new_start,observed,observed,mid))
+        append_schedule(start)
+        check_routes(True)
+        append_schedule(start+timedelta(minutes=30))
+        check_routes(False)
+        if integrated_browser is not None:
+            integrated_browser.held()
+        append_schedule(start)
+        check_routes(False)
+        assert db.execute("SELECT published_at FROM decisions WHERE decision_id=%s",
+                          (issued[0],)).fetchone()[0] == issued[1]
+        assert db.execute("SELECT count(*) FROM pending_book_scope_prototype WHERE state='PENDING'").fetchone()[0]==0
+        return
     original_payload=dashboard._pick_payload
     attempted=[]
     def competing_payload(pick):
