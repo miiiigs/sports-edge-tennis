@@ -155,3 +155,26 @@ def test_local_census_requires_explicit_access(tmp_path, monkeypatch):
         main(["--archive", str(path), "--private-output", str(tmp_path / "out.json")])
     assert exc.value.code == 2
     assert not (tmp_path / "out.json").exists()
+
+
+@pytest.mark.parametrize("flags", [(True,)*8, (False,)+(True,)*7,
+    (True,True,False)+(True,)*5, (True,)*6+(False,True),
+    (True,)*7+(False,), None])
+def test_census_login_sentinels_fail_closed(flags):
+    from unittest.mock import Mock
+    from sports_edge_tennis.validation.agent2_original_a1_binding import require_census_login
+    conn=Mock()
+    conn.execute.return_value.fetchone.return_value=flags
+    if flags and all(flags):
+        assert require_census_login(conn)
+    else:
+        with pytest.raises(ValueError,match="restricted census login"):
+            require_census_login(conn)
+
+
+def test_census_login_rejects_privileged_test_owner_even_read_only(db):
+    from sports_edge_tennis.validation.agent2_original_a1_binding import require_census_login
+    with db.transaction():
+        db.execute("SET TRANSACTION READ ONLY")
+        with pytest.raises(ValueError,match="restricted census login"):
+            require_census_login(db)

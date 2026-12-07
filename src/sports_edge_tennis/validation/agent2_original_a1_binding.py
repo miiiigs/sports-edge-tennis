@@ -183,11 +183,11 @@ def load_original_a2_records(conn, anchors):
                a2.model_version, a2.feature_version, a2.prediction_locked_at,
                a2.agent_config_version_id
         FROM anchors f
-        LEFT JOIN predictions a1 ON a1.prediction_id = f.a1_id
+        LEFT JOIN public.predictions a1 ON a1.prediction_id = f.a1_id
             AND a1.match_id = f.match_id AND a1.prediction_run_id = f.run_id
             AND a1.as_of = f.cutoff AND a1.created_at = f.a1_created_at
             AND a1.agent_code = 'AGENT_1_SURFACE_ELO'
-        LEFT JOIN predictions a2 ON a2.match_id = a1.match_id
+        LEFT JOIN public.predictions a2 ON a2.match_id = a1.match_id
             AND a2.prediction_run_id = a1.prediction_run_id
             AND a2.agent_code = 'AGENT_2_HIERARCHICAL_MARKOV'
         ORDER BY f.match_id
@@ -264,6 +264,31 @@ def load_frozen_a1_anchors(path):
     return anchors
 
 
+def require_census_login(conn):
+    """Necessary dedicated-login checks, not a full grant/role audit.
+
+    An owner DSN inside a read-only transaction is not a restricted login.
+    Reject elevated or substituted logins and write privileges on the
+    evidence relation before the CLI reads any prediction rows.
+    """
+    row = conn.execute("""
+        SELECT current_user = session_user, r.rolcanlogin,
+               NOT (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole
+                    OR r.rolcreatedb OR r.rolreplication),
+               NOT has_schema_privilege(current_user,'public','CREATE'),
+               NOT has_database_privilege(current_user,current_database(),'CREATE'),
+               has_table_privilege(current_user,'public.predictions','SELECT'),
+               NOT has_table_privilege(current_user,'public.predictions',
+                   'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'),
+               NOT has_any_column_privilege(current_user,'public.predictions',
+                   'INSERT,UPDATE,REFERENCES')
+        FROM pg_roles r WHERE r.rolname = session_user
+    """).fetchone()
+    if row is None or not all(row):
+        raise ValueError("dedicated restricted census login required")
+    return True
+
+
 def main(argv=None):
     """Offline preflight by default; explicit local read-only execution only."""
     import argparse
@@ -302,6 +327,7 @@ def main(argv=None):
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 conn.execute("SET LOCAL statement_timeout = '60s'")
                 conn.execute("SET LOCAL lock_timeout = '5s'")
+                require_census_login(conn)
                 result = load_original_a2_records(conn, anchors)
             finally:
                 conn.rollback()
@@ -310,7 +336,8 @@ def main(argv=None):
         parser.error("read-only extraction failed; inspect locally without exposing credentials")
     records = result.pop("records")
     result = {**meta, **result, "mode": "STORED_PARTICIPATION_CENSUS", "database_accessed": True,
-              "database_writes": False}
+              "database_writes": False, "restricted_census_login_sentinels_passed": True,
+              "full_login_privilege_equivalence_verified": False}
     if args.private_output:
         try:
             # Exclusive creation; the operator must choose a private local directory.
