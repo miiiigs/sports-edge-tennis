@@ -126,3 +126,43 @@ def test_late_effective_stats_rebuild_agent2_without_new_result(db):
         a2 = build_agent2_history_snapshot(db, AFTER)
         assert a2.players
         assert encode_agent2_snapshot(a2) == encode_agent2_snapshot(_agent2_full_snapshot(db, AFTER)[0])
+
+
+@pytest.mark.parametrize("agent", [2, 3])
+def test_result_committed_after_checkpoint_is_not_lost(db, migrated_postgres, agent):
+    """A pre-checkpoint ingestion clock does not establish commit visibility."""
+    import psycopg
+
+    build, cold, encode = {
+        2: (build_agent2_history_snapshot, _agent2_full_snapshot, encode_agent2_snapshot),
+        3: (build_agent3_history_snapshot, _agent3_bootstrap_snapshot, encode_agent3_snapshot),
+    }[agent]
+    db.execute("DELETE FROM live_model_state_checkpoints")
+    try:
+        match, _ = _seed(db, result=False)
+        with psycopg.connect(migrated_postgres) as writer:
+            _result(writer, match, "COMPLETED", 1, OLD, OLD)
+            ingested = writer.execute(
+                "SELECT ingested_at FROM match_result_observations WHERE match_id = %s",
+                (match,),
+            ).fetchone()[0]
+            assert db.execute(
+                "SELECT count(*) FROM match_result_observations WHERE match_id = %s",
+                (match,),
+            ).fetchone()[0] == 0
+            assert not build(db, BEFORE).players
+            checkpoint_at = db.execute(
+                "SELECT checkpoint_created_at FROM live_model_state_checkpoints"
+            ).fetchone()[0]
+            assert ingested <= checkpoint_at
+            writer.commit()
+        assert db.execute(
+            "SELECT count(*) FROM match_result_observations WHERE match_id = %s",
+            (match,),
+        ).fetchone()[0] == 1
+        expected = cold(db, AFTER)[0]
+        assert expected.players
+        actual = build(db, AFTER)
+        assert encode(actual) == encode(expected)
+    finally:
+        db.execute("DELETE FROM live_model_state_checkpoints")
