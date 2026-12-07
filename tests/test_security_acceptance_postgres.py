@@ -236,7 +236,8 @@ def _denied(conn, statement, params=None):
 
 
 def _insert_bet_decision(
-    conn, match_id: int, prediction_run_id: int, *, as_of: datetime
+    conn, match_id: int, prediction_run_id: int, *, as_of: datetime,
+    market_policy_version_id: int,
 ) -> int:
     return conn.execute(
         "INSERT INTO decisions ("
@@ -245,23 +246,55 @@ def _insert_bet_decision(
         " consensus_fair_odds, market_decimal_price, sharp_reference_price,"
         " price_source_system, price_bookmaker_code, devig_method, devig_fair_odds,"
         " edge_pct, min_acceptable_odds, active_agent_count, model_version,"
-        " feature_version, as_of, prediction_locked_at, created_at)"
+        " feature_version, as_of, prediction_locked_at, created_at,"
+        " market_policy_version_id)"
         " VALUES (%s, %s, 'TYPE_A_MODEL_EDGE', 'BET', 'NONE', 'MATCH_WINNER',"
         " 'PLAYER_1', 1, 0.600000, 2.0, 2.2, 2.0, 'SOFT', 'BOOK_A', 'POWER',"
-        " 2.0, 0.100000, 2.0, 3, 'm1', 'f1', %s, %s, %s)"
+        " 2.0, 0.100000, 2.0, 3, 'm1', 'f1', %s, %s, %s, %s)"
         " RETURNING decision_id",
         (
             match_id,
             prediction_run_id,
             as_of,
-            as_of + timedelta(minutes=30),
-            as_of + timedelta(minutes=31),
+            as_of + timedelta(seconds=30),
+            as_of + timedelta(seconds=31),
+            market_policy_version_id,
         ),
     ).fetchone()[0]
 
 
+def _seed_publication_prices(conn, *, match_id: int, decision_id: int, observed_at: datetime):
+    """Synthetic cutoff-visible offered and reference observations; no supplier calls."""
+    for source, book, side, price, generation, role in (
+        ("SHARP", "PINNACLE", "PLAYER_1", "2.00", "reference", "REFERENCE_PLAYER_1"),
+        ("SHARP", "PINNACLE", "PLAYER_2", "2.00", "reference", "REFERENCE_PLAYER_2"),
+        ("SOFT", "BOOK_A", "PLAYER_1", "2.20", "offer", "OFFERED_SELECTION"),
+        ("SOFT", "BOOK_A", "PLAYER_2", "1.80", "offer", None),
+    ):
+        snapshot_key = f"role-{decision_id}-{generation}"
+        snapshot = conn.execute(
+            """INSERT INTO odds_snapshots (
+                match_id, source_system, bookmaker_code, market_type, selection_type,
+                decimal_price, market_status, source_snapshot_id, source_record_hash,
+                source_observed_at, as_of, ingested_at, created_at)
+               VALUES (%s, %s, %s, 'MATCH_WINNER', %s, %s, 'OPEN', %s, %s, %s, %s, %s, %s)
+               RETURNING odds_snapshot_id""",
+            (match_id, source, book, side, Decimal(price), snapshot_key,
+             f"{snapshot_key}-{side}", observed_at, observed_at, observed_at, observed_at),
+        ).fetchone()[0]
+        if role is not None:
+            conn.execute(
+                """INSERT INTO decision_odds_snapshots
+                   (decision_id, odds_snapshot_id, snapshot_role)
+                   VALUES (%s, %s, %s)""",
+                (decision_id, snapshot, role),
+            )
+
+
 def test_halt_blocks_publication_and_settlement_is_idempotent(lab):
     match, run, _prediction = _seed_core_prediction(lab.dsns[lab.plan.owner])
+    with psycopg.connect(lab.dsns[lab.plan.owner], autocommit=True) as owner:
+        policy_id = ensure_market_policy_version_v2(owner).market_policy_version_id
     app = psycopg.connect(lab.dsns[lab.plan.app], autocommit=True)
     try:
         app.execute(
@@ -278,11 +311,19 @@ def test_halt_blocks_publication_and_settlement_is_idempotent(lab):
             settle_type_a_match_winner_decisions,
         )
 
-        first = _insert_bet_decision(app, match, run, as_of=_utc(10))
-        published = publish_new_bet_decision(
-            app, decision_id=first, published_at=_utc(10, 32)
+        first = _insert_bet_decision(
+            app, match, run, as_of=_utc(10, 45), market_policy_version_id=policy_id,
         )
-        assert published == _utc(10, 32)
+        with pytest.raises(PublicationError, match="offered price evidence missing"):
+            publish_new_bet_decision(app, decision_id=first, published_at=_utc(10, 46))
+        assert app.execute(
+            "SELECT published_at FROM decisions WHERE decision_id = %s", (first,)
+        ).fetchone()[0] is None
+        _seed_publication_prices(app, match_id=match, decision_id=first, observed_at=_utc(10, 40))
+        published = publish_new_bet_decision(
+            app, decision_id=first, published_at=_utc(10, 46)
+        )
+        assert published == _utc(10, 46)
 
         settled = settle_type_a_match_winner_decisions(app, settled_at=_utc(13))
         assert settled.inserted == 1 and settled.won == 1
@@ -298,7 +339,10 @@ def test_halt_blocks_publication_and_settlement_is_idempotent(lab):
         halt_publication(
             app, source="SYSTEM", reason="isolated publication halt", created_at=halt_at
         )
-        second = _insert_bet_decision(app, match, run, as_of=_utc(14, 20))
+        second = _insert_bet_decision(
+            app, match, run, as_of=_utc(14, 35), market_policy_version_id=policy_id,
+        )
+        _seed_publication_prices(app, match_id=match, decision_id=second, observed_at=_utc(14, 34))
         with pytest.raises(PublicationError, match="publication halted by control state"):
             publish_new_bet_decision(
                 app, decision_id=second, published_at=_utc(14, 40)
