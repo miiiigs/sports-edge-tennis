@@ -85,3 +85,37 @@ def test_bootstrap_preserves_direction_for_identical_improvement_in_each_block()
     b=result["paired_uncertainty"]["intervals"]["A2_ADJUSTED_VS_A2_CONTROL"]["brier"]
     assert b["lower"]==pytest.approx(.3**2-.45**2)
     assert b["upper"]==pytest.approx(b["lower"])
+
+
+def test_forecast_support_distinct_from_settled_and_missing_strata():
+    result = evaluate([
+        row(), row(2, winner=None),
+        row(3, tour="ATP_MAIN", evidence_status="UNVERIFIED", exclusion_reason="MISSING_REVIEWED_INPUT"),
+        row(4, tour="ATP_MAIN", a2_adjusted_p1=None),
+    ], expected_fixture_ids=[1,2,3,4,5])
+    c = result["coverage"]
+    assert c["denominator"] == 5
+    assert c["known_fixture_rows"] == 4 and c["missing_fixture_rows"] == 1
+    assert c["common_forecast_support"] == 2 and c["common_forecast_fraction"] == .4
+    assert c["paired_settled"] == 1 and c["paired_settled_fraction"] == .2
+    assert c["supported_unsettled_or_void"] == 1
+    assert c["unverified_rows"] == c["incomplete_common_support"] == 1
+    assert not c["stratum_denominators_complete"]
+    strata = result["tour_surface_coverage"]
+    assert strata["CHALLENGER/HARD"]["common_forecast_fraction"] == 1
+    assert strata["CHALLENGER/HARD"]["paired_settled_fraction"] == .5
+    assert strata["ATP_MAIN/HARD"]["common_forecast_fraction"] == 0
+    assert strata["ATP_MAIN/HARD"]["denominator_scope"] == "KNOWN_FIXTURE_ROWS"
+    assert "ATP_MAIN/HARD" not in result["tour_surface"]
+    assert sum(result["exclusions"].values()) + c["paired_settled"] == c["denominator"]
+
+
+def test_complete_and_empty_coverage_registers():
+    complete = evaluate([row(winner=None)], expected_fixture_ids=[1])
+    assert complete["coverage"]["stratum_denominators_complete"]
+    assert complete["tour_surface_coverage"]["CHALLENGER/HARD"]["denominator_scope"] == "FROZEN_REGISTER_STRATUM"
+    assert complete["arms"]["A1"]["accuracy"] is None
+    empty = evaluate([], expected_fixture_ids=[])
+    assert empty["coverage"]["common_forecast_fraction"] is None
+    assert empty["coverage"]["paired_settled_fraction"] is None
+    assert empty["tour_surface_coverage"] == {}
