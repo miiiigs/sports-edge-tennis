@@ -1,0 +1,2233 @@
+{
+  "classification": "DEVELOPMENT_REUSED_RETROSPECTIVE_NOT_STRICT_PIT",
+  "source_blob": "59b7be92c47b68f58b783254d46480cd4518a428",
+  "source_head": "b1668e8854026d87b60b2ca36fc4d7d618a8686d",
+  "groups": {
+    "all": {
+      "paired": {
+        "original": {
+          "n": 3223,
+          "wins": 2023,
+          "accuracy": 0.6276760781880236,
+          "brier": 0.230351156113484,
+          "log_loss": 0.6575413634481514
+        },
+        "corrected": {
+          "n": 3223,
+          "wins": 2116,
+          "accuracy": 0.6565311821284517,
+          "brier": 0.21373289167940154,
+          "log_loss": 0.6153122355040339
+        },
+        "loss_to_win": 320,
+        "win_to_loss": 227,
+        "net_wins": 93,
+        "both_correct": 1796,
+        "both_wrong": 880,
+        "brier_improved": 1657,
+        "brier_worsened": 1493,
+        "brier_unchanged": 73
+      },
+      "top800": {
+        "n": 800,
+        "original_rank_original_prediction": 596,
+        "corrected_rank_original_prediction": 646,
+        "original_rank_corrected_prediction": 589,
+        "corrected_rank_corrected_prediction": 655,
+        "net_wins": 59,
+        "ranking_first_delta": 50,
+        "prediction_after_ranking_delta": 9,
+        "prediction_first_delta": -7,
+        "ranking_after_prediction_delta": 66,
+        "common": {
+          "original": {
+            "n": 509,
+            "wins": 413,
+            "accuracy": 0.8113948919449901,
+            "brier": 0.15745001700477215,
+            "log_loss": 0.5070295478378828
+          },
+          "corrected": {
+            "n": 509,
+            "wins": 413,
+            "accuracy": 0.8113948919449901,
+            "brier": 0.1504974401619234,
+            "log_loss": 0.47665036652617115
+          },
+          "loss_to_win": 0,
+          "win_to_loss": 0,
+          "net_wins": 0,
+          "both_correct": 413,
+          "both_wrong": 96,
+          "brier_improved": 199,
+          "brier_worsened": 296,
+          "brier_unchanged": 14
+        },
+        "removed": {
+          "n": 291,
+          "wins": 183,
+          "accuracy": 0.6288659793814433,
+          "brier": 0.2741696132999246,
+          "log_loss": 0.7840523984871116
+        },
+        "added": {
+          "n": 291,
+          "wins": 242,
+          "accuracy": 0.8316151202749141,
+          "brier": 0.1382985566396254,
+          "log_loss": 0.4465863427666
+        }
+      },
+      "coverage": {
+        "35": {
+          "n": 1128,
+          "original_rank_original_prediction": 828,
+          "corrected_rank_original_prediction": 881,
+          "original_rank_corrected_prediction": 817,
+          "corrected_rank_corrected_prediction": 893,
+          "net_wins": 65,
+          "ranking_first_delta": 53,
+          "prediction_after_ranking_delta": 12,
+          "prediction_first_delta": -11,
+          "ranking_after_prediction_delta": 76,
+          "common": {
+            "original": {
+              "n": 770,
+              "wins": 613,
+              "accuracy": 0.7961038961038961,
+              "brier": 0.16630724511278971,
+              "log_loss": 0.5245563433703238
+            },
+            "corrected": {
+              "n": 770,
+              "wins": 613,
+              "accuracy": 0.7961038961038961,
+              "brier": 0.1585057258421492,
+              "log_loss": 0.494380103258796
+            },
+            "loss_to_win": 0,
+            "win_to_loss": 0,
+            "net_wins": 0,
+            "both_correct": 613,
+            "both_wrong": 157,
+            "brier_improved": 325,
+            "brier_worsened": 423,
+            "brier_unchanged": 22
+          },
+          "removed": {
+            "n": 358,
+            "wins": 215,
+            "accuracy": 0.6005586592178771,
+            "brier": 0.2808588254898939,
+            "log_loss": 0.7895362483759162
+          },
+          "added": {
+            "n": 358,
+            "wins": 280,
+            "accuracy": 0.7821229050279329,
+            "brier": 0.1680854317056843,
+            "log_loss": 0.5161977261208011
+          }
+        },
+        "40": {
+          "n": 1289,
+          "original_rank_original_prediction": 934,
+          "corrected_rank_original_prediction": 984,
+          "original_rank_corrected_prediction": 925,
+          "corrected_rank_corrected_prediction": 1000,
+          "net_wins": 66,
+          "ranking_first_delta": 50,
+          "prediction_after_ranking_delta": 16,
+          "prediction_first_delta": -9,
+          "ranking_after_prediction_delta": 75,
+          "common": {
+            "original": {
+              "n": 903,
+              "wins": 713,
+              "accuracy": 0.7895902547065338,
+              "brier": 0.16991114405237986,
+              "log_loss": 0.531789845143
+            },
+            "corrected": {
+              "n": 903,
+              "wins": 715,
+              "accuracy": 0.7918050941306756,
+              "brier": 0.16119002179121575,
+              "log_loss": 0.5005023601069346
+            },
+            "loss_to_win": 2,
+            "win_to_loss": 0,
+            "net_wins": 2,
+            "both_correct": 713,
+            "both_wrong": 188,
+            "brier_improved": 384,
+            "brier_worsened": 491,
+            "brier_unchanged": 28
+          },
+          "removed": {
+            "n": 386,
+            "wins": 221,
+            "accuracy": 0.572538860103627,
+            "brier": 0.29006375639401816,
+            "log_loss": 0.8059885045085715
+          },
+          "added": {
+            "n": 386,
+            "wins": 285,
+            "accuracy": 0.7383419689119171,
+            "brier": 0.18808277151061642,
+            "log_loss": 0.5604204355558473
+          }
+        },
+        "45": {
+          "n": 1450,
+          "original_rank_original_prediction": 1039,
+          "corrected_rank_original_prediction": 1088,
+          "original_rank_corrected_prediction": 1027,
+          "corrected_rank_corrected_prediction": 1107,
+          "net_wins": 68,
+          "ranking_first_delta": 49,
+          "prediction_after_ranking_delta": 19,
+          "prediction_first_delta": -12,
+          "ranking_after_prediction_delta": 80,
+          "common": {
+            "original": {
+              "n": 1052,
+              "wins": 813,
+              "accuracy": 0.7728136882129277,
+              "brier": 0.1782044171929381,
+              "log_loss": 0.5492133720280887
+            },
+            "corrected": {
+              "n": 1052,
+              "wins": 812,
+              "accuracy": 0.7718631178707225,
+              "brier": 0.1702172009245189,
+              "log_loss": 0.5202106303590285
+            },
+            "loss_to_win": 2,
+            "win_to_loss": 3,
+            "net_wins": -1,
+            "both_correct": 810,
+            "both_wrong": 237,
+            "brier_improved": 455,
+            "brier_worsened": 563,
+            "brier_unchanged": 34
+          },
+          "removed": {
+            "n": 398,
+            "wins": 226,
+            "accuracy": 0.5678391959798995,
+            "brier": 0.28834027070607554,
+            "log_loss": 0.7997275978455902
+          },
+          "added": {
+            "n": 398,
+            "wins": 295,
+            "accuracy": 0.7412060301507538,
+            "brier": 0.1886434195989497,
+            "log_loss": 0.5627207345739975
+          }
+        },
+        "50": {
+          "n": 1611,
+          "original_rank_original_prediction": 1135,
+          "corrected_rank_original_prediction": 1177,
+          "original_rank_corrected_prediction": 1125,
+          "corrected_rank_corrected_prediction": 1197,
+          "net_wins": 62,
+          "ranking_first_delta": 42,
+          "prediction_after_ranking_delta": 20,
+          "prediction_first_delta": -10,
+          "ranking_after_prediction_delta": 72,
+          "common": {
+            "original": {
+              "n": 1174,
+              "wins": 891,
+              "accuracy": 0.7589437819420783,
+              "brier": 0.18542078890291905,
+              "log_loss": 0.5651733691310376
+            },
+            "corrected": {
+              "n": 1174,
+              "wins": 888,
+              "accuracy": 0.7563884156729132,
+              "brier": 0.17659636544469332,
+              "log_loss": 0.5341176502721371
+            },
+            "loss_to_win": 4,
+            "win_to_loss": 7,
+            "net_wins": -3,
+            "both_correct": 884,
+            "both_wrong": 279,
+            "brier_improved": 519,
+            "brier_worsened": 616,
+            "brier_unchanged": 39
+          },
+          "removed": {
+            "n": 437,
+            "wins": 244,
+            "accuracy": 0.5583524027459954,
+            "brier": 0.28431945742986503,
+            "log_loss": 0.7853849906712314
+          },
+          "added": {
+            "n": 437,
+            "wins": 309,
+            "accuracy": 0.7070938215102975,
+            "brier": 0.20141430351047127,
+            "log_loss": 0.5900628606487717
+          }
+        }
+      },
+      "subgroups": {
+        "tour": {
+          "CHALLENGER": {
+            "original": {
+              "n": 2646,
+              "wins": 1633,
+              "accuracy": 0.6171579743008314,
+              "brier": 0.23493662138682725,
+              "log_loss": 0.6676257237894011
+            },
+            "corrected": {
+              "n": 2646,
+              "wins": 1713,
+              "accuracy": 0.6473922902494331,
+              "brier": 0.21740385935721052,
+              "log_loss": 0.6240183583282644
+            },
+            "loss_to_win": 273,
+            "win_to_loss": 193,
+            "net_wins": 80,
+            "both_correct": 1440,
+            "both_wrong": 740,
+            "brier_improved": 1373,
+            "brier_worsened": 1202,
+            "brier_unchanged": 71
+          },
+          "ATP_MAIN": {
+            "original": {
+              "n": 577,
+              "wins": 390,
+              "accuracy": 0.6759098786828422,
+              "brier": 0.2093231819137157,
+              "log_loss": 0.6112966191449455
+            },
+            "corrected": {
+              "n": 577,
+              "wins": 403,
+              "accuracy": 0.6984402079722704,
+              "brier": 0.19689861009277823,
+              "log_loss": 0.5753877970414438
+            },
+            "loss_to_win": 47,
+            "win_to_loss": 34,
+            "net_wins": 13,
+            "both_correct": 356,
+            "both_wrong": 140,
+            "brier_improved": 284,
+            "brier_worsened": 291,
+            "brier_unchanged": 2
+          }
+        },
+        "surface": {
+          "HARD": {
+            "original": {
+              "n": 1847,
+              "wins": 1162,
+              "accuracy": 0.6291283161884137,
+              "brier": 0.22905268325730324,
+              "log_loss": 0.6549824061267983
+            },
+            "corrected": {
+              "n": 1847,
+              "wins": 1194,
+              "accuracy": 0.6464537087168382,
+              "brier": 0.21523521217909236,
+              "log_loss": 0.6192528173047275
+            },
+            "loss_to_win": 163,
+            "win_to_loss": 131,
+            "net_wins": 32,
+            "both_correct": 1031,
+            "both_wrong": 522,
+            "brier_improved": 932,
+            "brier_worsened": 870,
+            "brier_unchanged": 45
+          },
+          "CLAY": {
+            "original": {
+              "n": 966,
+              "wins": 610,
+              "accuracy": 0.6314699792960663,
+              "brier": 0.23272631815378156,
+              "log_loss": 0.6620949246868475
+            },
+            "corrected": {
+              "n": 966,
+              "wins": 636,
+              "accuracy": 0.6583850931677019,
+              "brier": 0.21438871248521227,
+              "log_loss": 0.6164993781423579
+            },
+            "loss_to_win": 96,
+            "win_to_loss": 70,
+            "net_wins": 26,
+            "both_correct": 540,
+            "both_wrong": 260,
+            "brier_improved": 504,
+            "brier_worsened": 434,
+            "brier_unchanged": 28
+          },
+          "UNKNOWN": {
+            "original": {
+              "n": 410,
+              "wins": 251,
+              "accuracy": 0.6121951219512195,
+              "brier": 0.23060450449016587,
+              "log_loss": 0.658340519584633
+            },
+            "corrected": {
+              "n": 410,
+              "wins": 286,
+              "accuracy": 0.697560975609756,
+              "brier": 0.20541994323710996,
+              "log_loss": 0.5947633711759711
+            },
+            "loss_to_win": 61,
+            "win_to_loss": 26,
+            "net_wins": 35,
+            "both_correct": 225,
+            "both_wrong": 98,
+            "brier_improved": 221,
+            "brier_worsened": 189,
+            "brier_unchanged": 0
+          }
+        },
+        "experience": {
+          "AT_LEAST_ONE_UNDER_20": {
+            "original": {
+              "n": 1240,
+              "wins": 797,
+              "accuracy": 0.6427419354838709,
+              "brier": 0.2274306543854236,
+              "log_loss": 0.6513981632391008
+            },
+            "corrected": {
+              "n": 1240,
+              "wins": 824,
+              "accuracy": 0.6645161290322581,
+              "brier": 0.20700766523063308,
+              "log_loss": 0.5993945161758234
+            },
+            "loss_to_win": 119,
+            "win_to_loss": 92,
+            "net_wins": 27,
+            "both_correct": 705,
+            "both_wrong": 324,
+            "brier_improved": 665,
+            "brier_worsened": 552,
+            "brier_unchanged": 23
+          },
+          "BOTH_20_PLUS": {
+            "original": {
+              "n": 1983,
+              "wins": 1226,
+              "accuracy": 0.6182551689359557,
+              "brier": 0.23217739017440006,
+              "log_loss": 0.6613827997866392
+            },
+            "corrected": {
+              "n": 1983,
+              "wins": 1292,
+              "accuracy": 0.6515380736258195,
+              "brier": 0.21793827786017547,
+              "log_loss": 0.6252658270153695
+            },
+            "loss_to_win": 201,
+            "win_to_loss": 135,
+            "net_wins": 66,
+            "both_correct": 1091,
+            "both_wrong": 556,
+            "brier_improved": 992,
+            "brier_worsened": 941,
+            "brier_unchanged": 50
+          }
+        },
+        "tour_surface": {
+          "CHALLENGER|HARD": {
+            "original": {
+              "n": 1473,
+              "wins": 907,
+              "accuracy": 0.6157501697216565,
+              "brier": 0.2338704814747011,
+              "log_loss": 0.6655495086581027
+            },
+            "corrected": {
+              "n": 1473,
+              "wins": 935,
+              "accuracy": 0.6347589952477937,
+              "brier": 0.21912264987530913,
+              "log_loss": 0.6279300128474005
+            },
+            "loss_to_win": 139,
+            "win_to_loss": 111,
+            "net_wins": 28,
+            "both_correct": 796,
+            "both_wrong": 427,
+            "brier_improved": 751,
+            "brier_worsened": 679,
+            "brier_unchanged": 43
+          },
+          "CHALLENGER|CLAY": {
+            "original": {
+              "n": 966,
+              "wins": 610,
+              "accuracy": 0.6314699792960663,
+              "brier": 0.23272631815378156,
+              "log_loss": 0.6620949246868475
+            },
+            "corrected": {
+              "n": 966,
+              "wins": 636,
+              "accuracy": 0.6583850931677019,
+              "brier": 0.21438871248521227,
+              "log_loss": 0.6164993781423579
+            },
+            "loss_to_win": 96,
+            "win_to_loss": 70,
+            "net_wins": 26,
+            "both_correct": 540,
+            "both_wrong": 260,
+            "brier_improved": 504,
+            "brier_worsened": 434,
+            "brier_unchanged": 28
+          },
+          "ATP_MAIN|HARD": {
+            "original": {
+              "n": 374,
+              "wins": 255,
+              "accuracy": 0.6818181818181818,
+              "brier": 0.21007777209627007,
+              "log_loss": 0.6133638445529712
+            },
+            "corrected": {
+              "n": 374,
+              "wins": 259,
+              "accuracy": 0.6925133689839572,
+              "brier": 0.1999245284183233,
+              "log_loss": 0.5850776594588505
+            },
+            "loss_to_win": 24,
+            "win_to_loss": 20,
+            "net_wins": 4,
+            "both_correct": 235,
+            "both_wrong": 95,
+            "brier_improved": 181,
+            "brier_worsened": 191,
+            "brier_unchanged": 2
+          },
+          "CHALLENGER|UNKNOWN": {
+            "original": {
+              "n": 207,
+              "wins": 116,
+              "accuracy": 0.5603864734299517,
+              "brier": 0.2528379596171933,
+              "log_loss": 0.7082103461153485
+            },
+            "corrected": {
+              "n": 207,
+              "wins": 142,
+              "accuracy": 0.6859903381642513,
+              "brier": 0.21924373107311587,
+              "log_loss": 0.6312718257335505
+            },
+            "loss_to_win": 38,
+            "win_to_loss": 12,
+            "net_wins": 26,
+            "both_correct": 104,
+            "both_wrong": 53,
+            "brier_improved": 118,
+            "brier_worsened": 89,
+            "brier_unchanged": 0
+          },
+          "ATP_MAIN|UNKNOWN": {
+            "original": {
+              "n": 203,
+              "wins": 135,
+              "accuracy": 0.6650246305418719,
+              "brier": 0.20793295172516746,
+              "log_loss": 0.6074880363735096
+            },
+            "corrected": {
+              "n": 203,
+              "wins": 144,
+              "accuracy": 0.7093596059113301,
+              "brier": 0.1913237654930048,
+              "log_loss": 0.5575355382034636
+            },
+            "loss_to_win": 23,
+            "win_to_loss": 14,
+            "net_wins": 9,
+            "both_correct": 121,
+            "both_wrong": 45,
+            "brier_improved": 103,
+            "brier_worsened": 100,
+            "brier_unchanged": 0
+          }
+        }
+      }
+    },
+    "prestart": {
+      "paired": {
+        "original": {
+          "n": 3202,
+          "wins": 2009,
+          "accuracy": 0.627420362273579,
+          "brier": 0.23034954439267205,
+          "log_loss": 0.6575701911375138
+        },
+        "corrected": {
+          "n": 3202,
+          "wins": 2102,
+          "accuracy": 0.6564647095565271,
+          "brier": 0.2139910435786141,
+          "log_loss": 0.6159301198885183
+        },
+        "loss_to_win": 319,
+        "win_to_loss": 226,
+        "net_wins": 93,
+        "both_correct": 1783,
+        "both_wrong": 874,
+        "brier_improved": 1645,
+        "brier_worsened": 1485,
+        "brier_unchanged": 72
+      },
+      "top800": {
+        "n": 800,
+        "original_rank_original_prediction": 595,
+        "corrected_rank_original_prediction": 644,
+        "original_rank_corrected_prediction": 588,
+        "corrected_rank_corrected_prediction": 654,
+        "net_wins": 59,
+        "ranking_first_delta": 49,
+        "prediction_after_ranking_delta": 10,
+        "prediction_first_delta": -7,
+        "ranking_after_prediction_delta": 66,
+        "common": {
+          "original": {
+            "n": 507,
+            "wins": 412,
+            "accuracy": 0.8126232741617357,
+            "brier": 0.15687696918791125,
+            "log_loss": 0.5059677161982967
+          },
+          "corrected": {
+            "n": 507,
+            "wins": 412,
+            "accuracy": 0.8126232741617357,
+            "brier": 0.14989849863794674,
+            "log_loss": 0.47544224822709585
+          },
+          "loss_to_win": 0,
+          "win_to_loss": 0,
+          "net_wins": 0,
+          "both_correct": 412,
+          "both_wrong": 95,
+          "brier_improved": 198,
+          "brier_worsened": 294,
+          "brier_unchanged": 15
+        },
+        "removed": {
+          "n": 293,
+          "wins": 183,
+          "accuracy": 0.6245733788395904,
+          "brier": 0.27607022373819473,
+          "log_loss": 0.787877356647994
+        },
+        "added": {
+          "n": 293,
+          "wins": 242,
+          "accuracy": 0.825938566552901,
+          "brier": 0.1417303839543788,
+          "log_loss": 0.4545986618673523
+        }
+      },
+      "coverage": {
+        "35": {
+          "n": 1120,
+          "original_rank_original_prediction": 822,
+          "corrected_rank_original_prediction": 873,
+          "original_rank_corrected_prediction": 811,
+          "corrected_rank_corrected_prediction": 885,
+          "net_wins": 63,
+          "ranking_first_delta": 51,
+          "prediction_after_ranking_delta": 12,
+          "prediction_first_delta": -11,
+          "ranking_after_prediction_delta": 74,
+          "common": {
+            "original": {
+              "n": 764,
+              "wins": 608,
+              "accuracy": 0.7958115183246073,
+              "brier": 0.16661702947069254,
+              "log_loss": 0.5254786952236663
+            },
+            "corrected": {
+              "n": 764,
+              "wins": 608,
+              "accuracy": 0.7958115183246073,
+              "brier": 0.1587077478857865,
+              "log_loss": 0.49491118025627895
+            },
+            "loss_to_win": 0,
+            "win_to_loss": 0,
+            "net_wins": 0,
+            "both_correct": 608,
+            "both_wrong": 156,
+            "brier_improved": 322,
+            "brier_worsened": 419,
+            "brier_unchanged": 23
+          },
+          "removed": {
+            "n": 356,
+            "wins": 214,
+            "accuracy": 0.601123595505618,
+            "brier": 0.28024248389107304,
+            "log_loss": 0.7879772760646142
+          },
+          "added": {
+            "n": 356,
+            "wins": 277,
+            "accuracy": 0.7780898876404494,
+            "brier": 0.17018083244081456,
+            "log_loss": 0.5209859559700782
+          }
+        },
+        "40": {
+          "n": 1280,
+          "original_rank_original_prediction": 926,
+          "corrected_rank_original_prediction": 975,
+          "original_rank_corrected_prediction": 917,
+          "corrected_rank_corrected_prediction": 991,
+          "net_wins": 65,
+          "ranking_first_delta": 49,
+          "prediction_after_ranking_delta": 16,
+          "prediction_first_delta": -9,
+          "ranking_after_prediction_delta": 74,
+          "common": {
+            "original": {
+              "n": 896,
+              "wins": 704,
+              "accuracy": 0.7857142857142857,
+              "brier": 0.17180757521711612,
+              "log_loss": 0.5361424536816867
+            },
+            "corrected": {
+              "n": 896,
+              "wins": 706,
+              "accuracy": 0.7879464285714286,
+              "brier": 0.1632471879882777,
+              "log_loss": 0.5052190556957569
+            },
+            "loss_to_win": 2,
+            "win_to_loss": 0,
+            "net_wins": 2,
+            "both_correct": 704,
+            "both_wrong": 190,
+            "brier_improved": 379,
+            "brier_worsened": 489,
+            "brier_unchanged": 28
+          },
+          "removed": {
+            "n": 384,
+            "wins": 222,
+            "accuracy": 0.578125,
+            "brier": 0.28707600900562497,
+            "log_loss": 0.7991752612892097
+          },
+          "added": {
+            "n": 384,
+            "wins": 285,
+            "accuracy": 0.7421875,
+            "brier": 0.18590371218310656,
+            "log_loss": 0.5554823439777766
+          }
+        },
+        "45": {
+          "n": 1440,
+          "original_rank_original_prediction": 1033,
+          "corrected_rank_original_prediction": 1077,
+          "original_rank_corrected_prediction": 1021,
+          "corrected_rank_corrected_prediction": 1096,
+          "net_wins": 63,
+          "ranking_first_delta": 44,
+          "prediction_after_ranking_delta": 19,
+          "prediction_first_delta": -12,
+          "ranking_after_prediction_delta": 75,
+          "common": {
+            "original": {
+              "n": 1045,
+              "wins": 805,
+              "accuracy": 0.7703349282296651,
+              "brier": 0.1796087505270812,
+              "log_loss": 0.5525233590785945
+            },
+            "corrected": {
+              "n": 1045,
+              "wins": 804,
+              "accuracy": 0.769377990430622,
+              "brier": 0.17131384107111564,
+              "log_loss": 0.5227008962502127
+            },
+            "loss_to_win": 2,
+            "win_to_loss": 3,
+            "net_wins": -1,
+            "both_correct": 802,
+            "both_wrong": 238,
+            "brier_improved": 454,
+            "brier_worsened": 557,
+            "brier_unchanged": 34
+          },
+          "removed": {
+            "n": 395,
+            "wins": 228,
+            "accuracy": 0.5772151898734177,
+            "brier": 0.2836448807587951,
+            "log_loss": 0.7892294404272956
+          },
+          "added": {
+            "n": 395,
+            "wins": 292,
+            "accuracy": 0.739240506329114,
+            "brier": 0.1894681467606404,
+            "log_loss": 0.5644887592794057
+          }
+        },
+        "50": {
+          "n": 1601,
+          "original_rank_original_prediction": 1127,
+          "corrected_rank_original_prediction": 1168,
+          "original_rank_corrected_prediction": 1118,
+          "corrected_rank_corrected_prediction": 1188,
+          "net_wins": 61,
+          "ranking_first_delta": 41,
+          "prediction_after_ranking_delta": 20,
+          "prediction_first_delta": -9,
+          "ranking_after_prediction_delta": 70,
+          "common": {
+            "original": {
+              "n": 1167,
+              "wins": 884,
+              "accuracy": 0.7574978577549272,
+              "brier": 0.1862775070358834,
+              "log_loss": 0.5672534673573727
+            },
+            "corrected": {
+              "n": 1167,
+              "wins": 882,
+              "accuracy": 0.7557840616966581,
+              "brier": 0.17707549031332986,
+              "log_loss": 0.5353087351406403
+            },
+            "loss_to_win": 5,
+            "win_to_loss": 7,
+            "net_wins": -2,
+            "both_correct": 877,
+            "both_wrong": 278,
+            "brier_improved": 516,
+            "brier_worsened": 612,
+            "brier_unchanged": 39
+          },
+          "removed": {
+            "n": 434,
+            "wins": 243,
+            "accuracy": 0.5599078341013825,
+            "brier": 0.2828538728189724,
+            "log_loss": 0.7818010497470128
+          },
+          "added": {
+            "n": 434,
+            "wins": 306,
+            "accuracy": 0.7050691244239631,
+            "brier": 0.2022627426096911,
+            "log_loss": 0.5918857312322175
+          }
+        }
+      },
+      "subgroups": {
+        "tour": {
+          "CHALLENGER": {
+            "original": {
+              "n": 2626,
+              "wins": 1619,
+              "accuracy": 0.6165270373191165,
+              "brier": 0.2351289844019235,
+              "log_loss": 0.6681109296585664
+            },
+            "corrected": {
+              "n": 2626,
+              "wins": 1699,
+              "accuracy": 0.646991622239147,
+              "brier": 0.21790236888644907,
+              "log_loss": 0.6251965772519584
+            },
+            "loss_to_win": 272,
+            "win_to_loss": 192,
+            "net_wins": 80,
+            "both_correct": 1427,
+            "both_wrong": 735,
+            "brier_improved": 1362,
+            "brier_worsened": 1194,
+            "brier_unchanged": 70
+          },
+          "ATP_MAIN": {
+            "original": {
+              "n": 576,
+              "wins": 390,
+              "accuracy": 0.6770833333333334,
+              "brier": 0.20855994462827254,
+              "log_loss": 0.6095146714217404
+            },
+            "corrected": {
+              "n": 576,
+              "wins": 403,
+              "accuracy": 0.6996527777777778,
+              "brier": 0.1961592028522709,
+              "log_loss": 0.5736840833669993
+            },
+            "loss_to_win": 47,
+            "win_to_loss": 34,
+            "net_wins": 13,
+            "both_correct": 356,
+            "both_wrong": 139,
+            "brier_improved": 283,
+            "brier_worsened": 291,
+            "brier_unchanged": 2
+          }
+        },
+        "surface": {
+          "HARD": {
+            "original": {
+              "n": 1842,
+              "wins": 1158,
+              "accuracy": 0.6286644951140065,
+              "brier": 0.22910219469827584,
+              "log_loss": 0.655068813838053
+            },
+            "corrected": {
+              "n": 1842,
+              "wins": 1190,
+              "accuracy": 0.6460369163952225,
+              "brier": 0.2152898142475616,
+              "log_loss": 0.6193501537663914
+            },
+            "loss_to_win": 163,
+            "win_to_loss": 131,
+            "net_wins": 32,
+            "both_correct": 1027,
+            "both_wrong": 521,
+            "brier_improved": 929,
+            "brier_worsened": 868,
+            "brier_unchanged": 45
+          },
+          "CLAY": {
+            "original": {
+              "n": 958,
+              "wins": 605,
+              "accuracy": 0.6315240083507306,
+              "brier": 0.23276498417940816,
+              "log_loss": 0.6622482397489848
+            },
+            "corrected": {
+              "n": 958,
+              "wins": 630,
+              "accuracy": 0.6576200417536534,
+              "brier": 0.21485696307704702,
+              "log_loss": 0.6176150142110175
+            },
+            "loss_to_win": 95,
+            "win_to_loss": 70,
+            "net_wins": 25,
+            "both_correct": 535,
+            "both_wrong": 258,
+            "brier_improved": 501,
+            "brier_worsened": 430,
+            "brier_unchanged": 27
+          },
+          "UNKNOWN": {
+            "original": {
+              "n": 402,
+              "wins": 246,
+              "accuracy": 0.6119402985074627,
+              "brier": 0.23030881509263693,
+              "log_loss": 0.6578835404305886
+            },
+            "corrected": {
+              "n": 402,
+              "wins": 282,
+              "accuracy": 0.7014925373134329,
+              "brier": 0.205976400663943,
+              "log_loss": 0.5962439727143876
+            },
+            "loss_to_win": 61,
+            "win_to_loss": 25,
+            "net_wins": 36,
+            "both_correct": 221,
+            "both_wrong": 95,
+            "brier_improved": 215,
+            "brier_worsened": 187,
+            "brier_unchanged": 0
+          }
+        },
+        "experience": {
+          "AT_LEAST_ONE_UNDER_20": {
+            "original": {
+              "n": 1229,
+              "wins": 788,
+              "accuracy": 0.6411716842961758,
+              "brier": 0.22798840396699122,
+              "log_loss": 0.6527012801105382
+            },
+            "corrected": {
+              "n": 1229,
+              "wins": 816,
+              "accuracy": 0.6639544344995931,
+              "brier": 0.20781353283892115,
+              "log_loss": 0.6013048288930228
+            },
+            "loss_to_win": 119,
+            "win_to_loss": 91,
+            "net_wins": 28,
+            "both_correct": 697,
+            "both_wrong": 322,
+            "brier_improved": 659,
+            "brier_worsened": 547,
+            "brier_unchanged": 23
+          },
+          "BOTH_20_PLUS": {
+            "original": {
+              "n": 1973,
+              "wins": 1221,
+              "accuracy": 0.6188545362392296,
+              "brier": 0.2318203206639155,
+              "log_loss": 0.6606030809764151
+            },
+            "corrected": {
+              "n": 1973,
+              "wins": 1286,
+              "accuracy": 0.6517992904206792,
+              "brier": 0.21783907231611255,
+              "log_loss": 0.6250403493023352
+            },
+            "loss_to_win": 200,
+            "win_to_loss": 135,
+            "net_wins": 65,
+            "both_correct": 1086,
+            "both_wrong": 552,
+            "brier_improved": 986,
+            "brier_worsened": 938,
+            "brier_unchanged": 49
+          }
+        },
+        "tour_surface": {
+          "CHALLENGER|HARD": {
+            "original": {
+              "n": 1469,
+              "wins": 903,
+              "accuracy": 0.6147038801906058,
+              "brier": 0.23423152057763694,
+              "log_loss": 0.6663555995470349
+            },
+            "corrected": {
+              "n": 1469,
+              "wins": 931,
+              "accuracy": 0.6337644656228727,
+              "brier": 0.21947914322408466,
+              "log_loss": 0.6287138634946247
+            },
+            "loss_to_win": 139,
+            "win_to_loss": 111,
+            "net_wins": 28,
+            "both_correct": 792,
+            "both_wrong": 427,
+            "brier_improved": 749,
+            "brier_worsened": 677,
+            "brier_unchanged": 43
+          },
+          "CHALLENGER|CLAY": {
+            "original": {
+              "n": 958,
+              "wins": 605,
+              "accuracy": 0.6315240083507306,
+              "brier": 0.23276498417940816,
+              "log_loss": 0.6622482397489848
+            },
+            "corrected": {
+              "n": 958,
+              "wins": 630,
+              "accuracy": 0.6576200417536534,
+              "brier": 0.21485696307704702,
+              "log_loss": 0.6176150142110175
+            },
+            "loss_to_win": 95,
+            "win_to_loss": 70,
+            "net_wins": 25,
+            "both_correct": 535,
+            "both_wrong": 258,
+            "brier_improved": 501,
+            "brier_worsened": 430,
+            "brier_unchanged": 27
+          },
+          "ATP_MAIN|HARD": {
+            "original": {
+              "n": 373,
+              "wins": 255,
+              "accuracy": 0.6836461126005362,
+              "brier": 0.2089011766908204,
+              "log_loss": 0.6106176390217163
+            },
+            "corrected": {
+              "n": 373,
+              "wins": 259,
+              "accuracy": 0.6943699731903485,
+              "brier": 0.19879082157594616,
+              "log_loss": 0.5824727017803984
+            },
+            "loss_to_win": 24,
+            "win_to_loss": 20,
+            "net_wins": 4,
+            "both_correct": 235,
+            "both_wrong": 94,
+            "brier_improved": 180,
+            "brier_worsened": 191,
+            "brier_unchanged": 2
+          },
+          "CHALLENGER|UNKNOWN": {
+            "original": {
+              "n": 199,
+              "wins": 111,
+              "accuracy": 0.5577889447236181,
+              "brier": 0.25313444455794476,
+              "log_loss": 0.7092920194435895
+            },
+            "corrected": {
+              "n": 199,
+              "wins": 138,
+              "accuracy": 0.6934673366834171,
+              "brier": 0.2209235611649497,
+              "log_loss": 0.6357304662104554
+            },
+            "loss_to_win": 38,
+            "win_to_loss": 11,
+            "net_wins": 27,
+            "both_correct": 100,
+            "both_wrong": 50,
+            "brier_improved": 112,
+            "brier_worsened": 87,
+            "brier_unchanged": 0
+          },
+          "ATP_MAIN|UNKNOWN": {
+            "original": {
+              "n": 203,
+              "wins": 135,
+              "accuracy": 0.6650246305418719,
+              "brier": 0.20793295172516746,
+              "log_loss": 0.6074880363735096
+            },
+            "corrected": {
+              "n": 203,
+              "wins": 144,
+              "accuracy": 0.7093596059113301,
+              "brier": 0.1913237654930048,
+              "log_loss": 0.5575355382034636
+            },
+            "loss_to_win": 23,
+            "win_to_loss": 14,
+            "net_wins": 9,
+            "both_correct": 121,
+            "both_wrong": 45,
+            "brier_improved": 103,
+            "brier_worsened": 100,
+            "brier_unchanged": 0
+          }
+        }
+      }
+    },
+    "prestart_created": {
+      "paired": {
+        "original": {
+          "n": 3140,
+          "wins": 1969,
+          "accuracy": 0.6270700636942675,
+          "brier": 0.23016929807340933,
+          "log_loss": 0.6570950007358584
+        },
+        "corrected": {
+          "n": 3140,
+          "wins": 2068,
+          "accuracy": 0.6585987261146496,
+          "brier": 0.21348203148039496,
+          "log_loss": 0.6149099587342622
+        },
+        "loss_to_win": 314,
+        "win_to_loss": 215,
+        "net_wins": 99,
+        "both_correct": 1754,
+        "both_wrong": 857,
+        "brier_improved": 1620,
+        "brier_worsened": 1460,
+        "brier_unchanged": 60
+      },
+      "top800": {
+        "n": 800,
+        "original_rank_original_prediction": 597,
+        "corrected_rank_original_prediction": 639,
+        "original_rank_corrected_prediction": 591,
+        "corrected_rank_corrected_prediction": 649,
+        "net_wins": 52,
+        "ranking_first_delta": 42,
+        "prediction_after_ranking_delta": 10,
+        "prediction_first_delta": -6,
+        "ranking_after_prediction_delta": 58,
+        "common": {
+          "original": {
+            "n": 514,
+            "wins": 416,
+            "accuracy": 0.8093385214007782,
+            "brier": 0.15849641016347077,
+            "log_loss": 0.508850931863075
+          },
+          "corrected": {
+            "n": 514,
+            "wins": 416,
+            "accuracy": 0.8093385214007782,
+            "brier": 0.15148159260939692,
+            "log_loss": 0.47872885079404315
+          },
+          "loss_to_win": 0,
+          "win_to_loss": 0,
+          "net_wins": 0,
+          "both_correct": 416,
+          "both_wrong": 98,
+          "brier_improved": 202,
+          "brier_worsened": 297,
+          "brier_unchanged": 15
+        },
+        "removed": {
+          "n": 286,
+          "wins": 181,
+          "accuracy": 0.6328671328671329,
+          "brier": 0.2713906216283988,
+          "log_loss": 0.777384249408847
+        },
+        "added": {
+          "n": 286,
+          "wins": 233,
+          "accuracy": 0.8146853146853147,
+          "brier": 0.14776268753669228,
+          "log_loss": 0.4683732483626879
+        }
+      },
+      "coverage": {
+        "35": {
+          "n": 1099,
+          "original_rank_original_prediction": 808,
+          "corrected_rank_original_prediction": 855,
+          "original_rank_corrected_prediction": 800,
+          "corrected_rank_corrected_prediction": 868,
+          "net_wins": 60,
+          "ranking_first_delta": 47,
+          "prediction_after_ranking_delta": 13,
+          "prediction_first_delta": -8,
+          "ranking_after_prediction_delta": 68,
+          "common": {
+            "original": {
+              "n": 753,
+              "wins": 598,
+              "accuracy": 0.7941567065073041,
+              "brier": 0.16750873429615284,
+              "log_loss": 0.5272503694602477
+            },
+            "corrected": {
+              "n": 753,
+              "wins": 598,
+              "accuracy": 0.7941567065073041,
+              "brier": 0.159554072992041,
+              "log_loss": 0.49673428231134337
+            },
+            "loss_to_win": 0,
+            "win_to_loss": 0,
+            "net_wins": 0,
+            "both_correct": 598,
+            "both_wrong": 155,
+            "brier_improved": 317,
+            "brier_worsened": 415,
+            "brier_unchanged": 21
+          },
+          "removed": {
+            "n": 346,
+            "wins": 210,
+            "accuracy": 0.6069364161849711,
+            "brier": 0.2769811622018122,
+            "log_loss": 0.7806324606630015
+          },
+          "added": {
+            "n": 346,
+            "wins": 270,
+            "accuracy": 0.7803468208092486,
+            "brier": 0.16940591117851445,
+            "log_loss": 0.5194974989904225
+          }
+        },
+        "40": {
+          "n": 1256,
+          "original_rank_original_prediction": 910,
+          "corrected_rank_original_prediction": 955,
+          "original_rank_corrected_prediction": 904,
+          "corrected_rank_corrected_prediction": 972,
+          "net_wins": 62,
+          "ranking_first_delta": 45,
+          "prediction_after_ranking_delta": 17,
+          "prediction_first_delta": -6,
+          "ranking_after_prediction_delta": 68,
+          "common": {
+            "original": {
+              "n": 881,
+              "wins": 691,
+              "accuracy": 0.7843359818388195,
+              "brier": 0.172579682571714,
+              "log_loss": 0.5377164151352518
+            },
+            "corrected": {
+              "n": 881,
+              "wins": 693,
+              "accuracy": 0.7866061293984109,
+              "brier": 0.16391717720813828,
+              "log_loss": 0.506664927108987
+            },
+            "loss_to_win": 2,
+            "win_to_loss": 0,
+            "net_wins": 2,
+            "both_correct": 691,
+            "both_wrong": 188,
+            "brier_improved": 373,
+            "brier_worsened": 484,
+            "brier_unchanged": 24
+          },
+          "removed": {
+            "n": 375,
+            "wins": 219,
+            "accuracy": 0.584,
+            "brier": 0.28364567463533336,
+            "log_loss": 0.7913136493736694
+          },
+          "added": {
+            "n": 375,
+            "wins": 279,
+            "accuracy": 0.744,
+            "brier": 0.1852889780476692,
+            "log_loss": 0.5543055882949249
+          }
+        },
+        "45": {
+          "n": 1413,
+          "original_rank_original_prediction": 1015,
+          "corrected_rank_original_prediction": 1056,
+          "original_rank_corrected_prediction": 1005,
+          "corrected_rank_corrected_prediction": 1076,
+          "net_wins": 61,
+          "ranking_first_delta": 41,
+          "prediction_after_ranking_delta": 20,
+          "prediction_first_delta": -10,
+          "ranking_after_prediction_delta": 71,
+          "common": {
+            "original": {
+              "n": 1025,
+              "wins": 790,
+              "accuracy": 0.7707317073170732,
+              "brier": 0.1796440034341198,
+              "log_loss": 0.5525782006427314
+            },
+            "corrected": {
+              "n": 1025,
+              "wins": 789,
+              "accuracy": 0.7697560975609756,
+              "brier": 0.17138800800612664,
+              "log_loss": 0.5229448438829937
+            },
+            "loss_to_win": 2,
+            "win_to_loss": 3,
+            "net_wins": -1,
+            "both_correct": 787,
+            "both_wrong": 233,
+            "brier_improved": 445,
+            "brier_worsened": 551,
+            "brier_unchanged": 29
+          },
+          "removed": {
+            "n": 388,
+            "wins": 225,
+            "accuracy": 0.5798969072164949,
+            "brier": 0.2814558858261136,
+            "log_loss": 0.7838537795579218
+          },
+          "added": {
+            "n": 388,
+            "wins": 287,
+            "accuracy": 0.7396907216494846,
+            "brier": 0.18923574452537364,
+            "log_loss": 0.563965711560382
+          }
+        },
+        "50": {
+          "n": 1570,
+          "original_rank_original_prediction": 1105,
+          "corrected_rank_original_prediction": 1147,
+          "original_rank_corrected_prediction": 1099,
+          "corrected_rank_corrected_prediction": 1168,
+          "net_wins": 63,
+          "ranking_first_delta": 42,
+          "prediction_after_ranking_delta": 21,
+          "prediction_first_delta": -6,
+          "ranking_after_prediction_delta": 69,
+          "common": {
+            "original": {
+              "n": 1142,
+              "wins": 866,
+              "accuracy": 0.7583187390542907,
+              "brier": 0.18573408642418993,
+              "log_loss": 0.5657842306205944
+            },
+            "corrected": {
+              "n": 1142,
+              "wins": 864,
+              "accuracy": 0.7565674255691769,
+              "brier": 0.17699632266568727,
+              "log_loss": 0.5352184030141168
+            },
+            "loss_to_win": 5,
+            "win_to_loss": 7,
+            "net_wins": -2,
+            "both_correct": 859,
+            "both_wrong": 271,
+            "brier_improved": 505,
+            "brier_worsened": 605,
+            "brier_unchanged": 32
+          },
+          "removed": {
+            "n": 428,
+            "wins": 239,
+            "accuracy": 0.5584112149532711,
+            "brier": 0.283282144407243,
+            "log_loss": 0.7827925632340789
+          },
+          "added": {
+            "n": 428,
+            "wins": 304,
+            "accuracy": 0.7102803738317757,
+            "brier": 0.20051219491603725,
+            "log_loss": 0.5882129724772377
+          }
+        }
+      },
+      "subgroups": {
+        "tour": {
+          "CHALLENGER": {
+            "original": {
+              "n": 2566,
+              "wins": 1581,
+              "accuracy": 0.6161340607950117,
+              "brier": 0.23487281473265975,
+              "log_loss": 0.6674369557211791
+            },
+            "corrected": {
+              "n": 2566,
+              "wins": 1666,
+              "accuracy": 0.6492595479345284,
+              "brier": 0.21734058199529163,
+              "log_loss": 0.6240682151191597
+            },
+            "loss_to_win": 267,
+            "win_to_loss": 182,
+            "net_wins": 85,
+            "both_correct": 1399,
+            "both_wrong": 718,
+            "brier_improved": 1338,
+            "brier_worsened": 1170,
+            "brier_unchanged": 58
+          },
+          "ATP_MAIN": {
+            "original": {
+              "n": 574,
+              "wins": 388,
+              "accuracy": 0.6759581881533101,
+              "brier": 0.2091427758649825,
+              "log_loss": 0.6108624981359771
+            },
+            "corrected": {
+              "n": 574,
+              "wins": 402,
+              "accuracy": 0.7003484320557491,
+              "brier": 0.196232831791852,
+              "log_loss": 0.5739690425606616
+            },
+            "loss_to_win": 47,
+            "win_to_loss": 33,
+            "net_wins": 14,
+            "both_correct": 355,
+            "both_wrong": 139,
+            "brier_improved": 282,
+            "brier_worsened": 290,
+            "brier_unchanged": 2
+          }
+        },
+        "surface": {
+          "HARD": {
+            "original": {
+              "n": 1807,
+              "wins": 1134,
+              "accuracy": 0.6275594908688434,
+              "brier": 0.22944592210346768,
+              "log_loss": 0.6557322250456104
+            },
+            "corrected": {
+              "n": 1807,
+              "wins": 1168,
+              "accuracy": 0.6463752075262866,
+              "brier": 0.2151187568251713,
+              "log_loss": 0.6189826960913284
+            },
+            "loss_to_win": 161,
+            "win_to_loss": 127,
+            "net_wins": 34,
+            "both_correct": 1007,
+            "both_wrong": 512,
+            "brier_improved": 915,
+            "brier_worsened": 854,
+            "brier_unchanged": 38
+          },
+          "CLAY": {
+            "original": {
+              "n": 937,
+              "wins": 592,
+              "accuracy": 0.6318036286019211,
+              "brier": 0.23200576274401277,
+              "log_loss": 0.6605782585867802
+            },
+            "corrected": {
+              "n": 937,
+              "wins": 620,
+              "accuracy": 0.6616862326574173,
+              "brier": 0.21394487903702775,
+              "log_loss": 0.6158628671058827
+            },
+            "loss_to_win": 93,
+            "win_to_loss": 65,
+            "net_wins": 28,
+            "both_correct": 527,
+            "both_wrong": 252,
+            "brier_improved": 493,
+            "brier_worsened": 422,
+            "brier_unchanged": 22
+          },
+          "UNKNOWN": {
+            "original": {
+              "n": 396,
+              "wins": 243,
+              "accuracy": 0.6136363636363636,
+              "brier": 0.22912478540000003,
+              "log_loss": 0.65507157413476
+            },
+            "corrected": {
+              "n": 396,
+              "wins": 280,
+              "accuracy": 0.7070707070707071,
+              "brier": 0.20491826668601784,
+              "log_loss": 0.5940707881574169
+            },
+            "loss_to_win": 60,
+            "win_to_loss": 23,
+            "net_wins": 37,
+            "both_correct": 220,
+            "both_wrong": 93,
+            "brier_improved": 212,
+            "brier_worsened": 184,
+            "brier_unchanged": 0
+          }
+        },
+        "experience": {
+          "AT_LEAST_ONE_UNDER_20": {
+            "original": {
+              "n": 1202,
+              "wins": 770,
+              "accuracy": 0.6405990016638935,
+              "brier": 0.22790649050826736,
+              "log_loss": 0.6526022547075967
+            },
+            "corrected": {
+              "n": 1202,
+              "wins": 800,
+              "accuracy": 0.6655574043261231,
+              "brier": 0.20755717841325297,
+              "log_loss": 0.6008835111479672
+            },
+            "loss_to_win": 115,
+            "win_to_loss": 85,
+            "net_wins": 30,
+            "both_correct": 685,
+            "both_wrong": 317,
+            "brier_improved": 644,
+            "brier_worsened": 536,
+            "brier_unchanged": 22
+          },
+          "BOTH_20_PLUS": {
+            "original": {
+              "n": 1938,
+              "wins": 1199,
+              "accuracy": 0.6186790505675954,
+              "brier": 0.23157275250751772,
+              "log_loss": 0.6598815232982792
+            },
+            "corrected": {
+              "n": 1938,
+              "wins": 1268,
+              "accuracy": 0.6542827657378741,
+              "brier": 0.2171567855499029,
+              "log_loss": 0.6236095407769467
+            },
+            "loss_to_win": 199,
+            "win_to_loss": 130,
+            "net_wins": 69,
+            "both_correct": 1069,
+            "both_wrong": 540,
+            "brier_improved": 976,
+            "brier_worsened": 924,
+            "brier_unchanged": 38
+          }
+        },
+        "tour_surface": {
+          "CHALLENGER|HARD": {
+            "original": {
+              "n": 1435,
+              "wins": 880,
+              "accuracy": 0.6132404181184669,
+              "brier": 0.2346429260446911,
+              "log_loss": 0.6671190999649314
+            },
+            "corrected": {
+              "n": 1435,
+              "wins": 910,
+              "accuracy": 0.6341463414634146,
+              "brier": 0.21922064937118985,
+              "log_loss": 0.6281186696073474
+            },
+            "loss_to_win": 137,
+            "win_to_loss": 107,
+            "net_wins": 30,
+            "both_correct": 773,
+            "both_wrong": 418,
+            "brier_improved": 736,
+            "brier_worsened": 663,
+            "brier_unchanged": 36
+          },
+          "CHALLENGER|CLAY": {
+            "original": {
+              "n": 937,
+              "wins": 592,
+              "accuracy": 0.6318036286019211,
+              "brier": 0.23200576274401277,
+              "log_loss": 0.6605782585867802
+            },
+            "corrected": {
+              "n": 937,
+              "wins": 620,
+              "accuracy": 0.6616862326574173,
+              "brier": 0.21394487903702775,
+              "log_loss": 0.6158628671058827
+            },
+            "loss_to_win": 93,
+            "win_to_loss": 65,
+            "net_wins": 28,
+            "both_correct": 527,
+            "both_wrong": 252,
+            "brier_improved": 493,
+            "brier_worsened": 422,
+            "brier_unchanged": 22
+          },
+          "ATP_MAIN|HARD": {
+            "original": {
+              "n": 372,
+              "wins": 254,
+              "accuracy": 0.6827956989247311,
+              "brier": 0.20939833969579308,
+              "log_loss": 0.6118070489455417
+            },
+            "corrected": {
+              "n": 372,
+              "wins": 258,
+              "accuracy": 0.6935483870967742,
+              "brier": 0.19929559606297556,
+              "log_loss": 0.583740432662597
+            },
+            "loss_to_win": 24,
+            "win_to_loss": 20,
+            "net_wins": 4,
+            "both_correct": 234,
+            "both_wrong": 94,
+            "brier_improved": 179,
+            "brier_worsened": 191,
+            "brier_unchanged": 2
+          },
+          "CHALLENGER|UNKNOWN": {
+            "original": {
+              "n": 194,
+              "wins": 109,
+              "accuracy": 0.5618556701030928,
+              "brier": 0.2504208455604897,
+              "log_loss": 0.7029149053353381
+            },
+            "corrected": {
+              "n": 194,
+              "wins": 136,
+              "accuracy": 0.7010309278350515,
+              "brier": 0.21983479327096384,
+              "log_loss": 0.6337383640773369
+            },
+            "loss_to_win": 37,
+            "win_to_loss": 10,
+            "net_wins": 27,
+            "both_correct": 99,
+            "both_wrong": 48,
+            "brier_improved": 109,
+            "brier_worsened": 85,
+            "brier_unchanged": 0
+          },
+          "ATP_MAIN|UNKNOWN": {
+            "original": {
+              "n": 202,
+              "wins": 134,
+              "accuracy": 0.6633663366336634,
+              "brier": 0.20867213356269795,
+              "log_loss": 0.609123028328265
+            },
+            "corrected": {
+              "n": 202,
+              "wins": 144,
+              "accuracy": 0.7128712871287128,
+              "brier": 0.19059249362918804,
+              "log_loss": 0.5559742053432363
+            },
+            "loss_to_win": 23,
+            "win_to_loss": 13,
+            "net_wins": 10,
+            "both_correct": 121,
+            "both_wrong": 45,
+            "brier_improved": 103,
+            "brier_worsened": 99,
+            "brier_unchanged": 0
+          }
+        }
+      }
+    }
+  },
+  "marginal": {
+    "holdout_n": 1025,
+    "thresholds": [
+      {
+        "threshold": 0.683286,
+        "n": 375,
+        "wins": 294,
+        "accuracy": 0.784,
+        "brier": 0.16771472013956792,
+        "log_loss": 0.5177758787171326
+      },
+      {
+        "threshold": 0.66806,
+        "n": 420,
+        "wins": 321,
+        "accuracy": 0.7642857142857142,
+        "brier": 0.17607585087066432,
+        "log_loss": 0.5357670118831164
+      },
+      {
+        "threshold": 0.648708,
+        "n": 476,
+        "wins": 353,
+        "accuracy": 0.7415966386554622,
+        "brier": 0.18493961959448316,
+        "log_loss": 0.5547178493668927
+      }
+    ],
+    "nested": true,
+    "core": {
+      "n": 375,
+      "wins": 294,
+      "accuracy": 0.784,
+      "brier": 0.16771472013956792,
+      "log_loss": 0.5177758787171326
+    },
+    "additional": {
+      "n": 101,
+      "wins": 59,
+      "accuracy": 0.5841584158415841,
+      "brier": 0.24889345420431672,
+      "log_loss": 0.6918786314823375
+    },
+    "factor_comparison": {
+      "tour": {
+        "core": {
+          "CHALLENGER": {
+            "n": 325,
+            "wins": 255,
+            "accuracy": 0.7846153846153846,
+            "brier": 0.1674836088730646,
+            "log_loss": 0.5179746029319667
+          },
+          "ATP_MAIN": {
+            "n": 50,
+            "wins": 39,
+            "accuracy": 0.78,
+            "brier": 0.16921694337183996,
+            "log_loss": 0.5164841713207103
+          }
+        },
+        "additional": {
+          "CHALLENGER": {
+            "n": 93,
+            "wins": 53,
+            "accuracy": 0.5698924731182796,
+            "brier": 0.25347638115698923,
+            "log_loss": 0.7013835692804931
+          },
+          "ATP_MAIN": {
+            "n": 8,
+            "wins": 6,
+            "accuracy": 0.75,
+            "brier": 0.19561692837949998,
+            "log_loss": 0.5813837295787803
+          }
+        }
+      },
+      "surface": {
+        "core": {
+          "HARD": {
+            "n": 256,
+            "wins": 200,
+            "accuracy": 0.78125,
+            "brier": 0.16929014478358204,
+            "log_loss": 0.5198449669632011
+          },
+          "CLAY": {
+            "n": 77,
+            "wins": 62,
+            "accuracy": 0.8051948051948052,
+            "brier": 0.15036166099735065,
+            "log_loss": 0.47148019978877465
+          },
+          "UNKNOWN": {
+            "n": 42,
+            "wins": 32,
+            "accuracy": 0.7619047619047619,
+            "brier": 0.18992607359392857,
+            "log_loss": 0.5900397045859409
+          }
+        },
+        "additional": {
+          "HARD": {
+            "n": 73,
+            "wins": 43,
+            "accuracy": 0.589041095890411,
+            "brier": 0.2469667831970138,
+            "log_loss": 0.6878290131896403
+          },
+          "UNKNOWN": {
+            "n": 13,
+            "wins": 6,
+            "accuracy": 0.46153846153846156,
+            "brier": 0.29175582675369227,
+            "log_loss": 0.7813851331278625
+          },
+          "CLAY": {
+            "n": 15,
+            "wins": 10,
+            "accuracy": 0.6666666666666666,
+            "brier": 0.22112253023040002,
+            "log_loss": 0.6340144724140087
+          }
+        }
+      },
+      "favourite_history": {
+        "core": {
+          "20_PLUS": {
+            "n": 349,
+            "wins": 278,
+            "accuracy": 0.7965616045845272,
+            "brier": 0.15949519827515468,
+            "log_loss": 0.49779432902330656
+          },
+          "UNDER_20": {
+            "n": 26,
+            "wins": 16,
+            "accuracy": 0.6153846153846154,
+            "brier": 0.27804599439649996,
+            "log_loss": 0.7859897572996452
+          }
+        },
+        "additional": {
+          "20_PLUS": {
+            "n": 92,
+            "wins": 55,
+            "accuracy": 0.5978260869565217,
+            "brier": 0.24384233506920644,
+            "log_loss": 0.681292748877175
+          },
+          "UNDER_20": {
+            "n": 9,
+            "wins": 4,
+            "accuracy": 0.4444444444444444,
+            "brier": 0.3005271164743333,
+            "log_loss": 0.800089875890665
+          }
+        }
+      },
+      "both_history": {
+        "core": {
+          "AT_LEAST_ONE_UNDER_20": {
+            "n": 113,
+            "wins": 93,
+            "accuracy": 0.8230088495575221,
+            "brier": 0.15521210258630966,
+            "log_loss": 0.4960955569631158
+          },
+          "BOTH_20_PLUS": {
+            "n": 262,
+            "wins": 201,
+            "accuracy": 0.767175572519084,
+            "brier": 0.17310707045833962,
+            "log_loss": 0.5271265518400482
+          }
+        },
+        "additional": {
+          "BOTH_20_PLUS": {
+            "n": 77,
+            "wins": 44,
+            "accuracy": 0.5714285714285714,
+            "brier": 0.25297789818894806,
+            "log_loss": 0.7003671435128876
+          },
+          "AT_LEAST_ONE_UNDER_20": {
+            "n": 24,
+            "wins": 15,
+            "accuracy": 0.625,
+            "brier": 0.2357891964202917,
+            "log_loss": 0.6646446553843219
+          }
+        }
+      },
+      "favourite_surface": {
+        "core": {
+          "5_PLUS": {
+            "n": 302,
+            "wins": 241,
+            "accuracy": 0.7980132450331126,
+            "brier": 0.15748323132564573,
+            "log_loss": 0.4909961160616238
+          },
+          "ZERO": {
+            "n": 55,
+            "wins": 42,
+            "accuracy": 0.7636363636363637,
+            "brier": 0.19329304968756367,
+            "log_loss": 0.5982763747232512
+          },
+          "1_4": {
+            "n": 18,
+            "wins": 11,
+            "accuracy": 0.6111111111111112,
+            "brier": 0.2612203588431667,
+            "log_loss": 0.7211070476964202
+          }
+        },
+        "additional": {
+          "5_PLUS": {
+            "n": 77,
+            "wins": 48,
+            "accuracy": 0.6233766233766234,
+            "brier": 0.2349893946432598,
+            "log_loss": 0.6628184175047035
+          },
+          "1_4": {
+            "n": 7,
+            "wins": 4,
+            "accuracy": 0.5714285714285714,
+            "brier": 0.2521498754447143,
+            "log_loss": 0.698444261217565
+          },
+          "ZERO": {
+            "n": 17,
+            "wins": 7,
+            "accuracy": 0.4117647058823529,
+            "brier": 0.31052978582305885,
+            "log_loss": 0.8208008119606445
+          }
+        }
+      },
+      "any_unresolved": {
+        "core": {
+          "MAPPED": {
+            "n": 375,
+            "wins": 294,
+            "accuracy": 0.784,
+            "brier": 0.16771472013956792,
+            "log_loss": 0.5177758787171326
+          }
+        },
+        "additional": {
+          "MAPPED": {
+            "n": 101,
+            "wins": 59,
+            "accuracy": 0.5841584158415841,
+            "brier": 0.24889345420431672,
+            "log_loss": 0.6918786314823375
+          }
+        }
+      },
+      "favourite_inactivity": {
+        "core": {
+          "0_30": {
+            "n": 346,
+            "wins": 275,
+            "accuracy": 0.7947976878612717,
+            "brier": 0.15975487397694796,
+            "log_loss": 0.49847296161266014
+          },
+          "31_90": {
+            "n": 20,
+            "wins": 15,
+            "accuracy": 0.75,
+            "brier": 0.196241880298,
+            "log_loss": 0.5777228595912429
+          },
+          "OVER_90": {
+            "n": 6,
+            "wins": 4,
+            "accuracy": 0.6666666666666666,
+            "brier": 0.28191629825866665,
+            "log_loss": 0.8149983123340921
+          },
+          "UNKNOWN": {
+            "n": 3,
+            "wins": 0,
+            "accuracy": 0,
+            "brier": 0.667166086934,
+            "log_loss": 1.7499542450383088
+          }
+        },
+        "additional": {
+          "0_30": {
+            "n": 93,
+            "wins": 56,
+            "accuracy": 0.6021505376344086,
+            "brier": 0.242359172862301,
+            "log_loss": 0.6781977474045034
+          },
+          "31_90": {
+            "n": 2,
+            "wins": 1,
+            "accuracy": 0.5,
+            "brier": 0.27951981480399996,
+            "log_loss": 0.7559580346351567
+          },
+          "UNKNOWN": {
+            "n": 4,
+            "wins": 1,
+            "accuracy": 0.25,
+            "brier": 0.36825001787149997,
+            "log_loss": 0.941489497705992
+          },
+          "OVER_90": {
+            "n": 2,
+            "wins": 1,
+            "accuracy": 0.5,
+            "brier": 0.283398048674,
+            "log_loss": 0.7647386055014921
+          }
+        }
+      },
+      "favourite_history_gain": {
+        "core": {
+          "GAINED": {
+            "n": 321,
+            "wins": 254,
+            "accuracy": 0.7912772585669782,
+            "brier": 0.16251271254360125,
+            "log_loss": 0.504814904159744
+          },
+          "UNCHANGED": {
+            "n": 54,
+            "wins": 40,
+            "accuracy": 0.7407407407407407,
+            "brier": 0.19863776529337038,
+            "log_loss": 0.594821671919389
+          }
+        },
+        "additional": {
+          "GAINED": {
+            "n": 90,
+            "wins": 55,
+            "accuracy": 0.6111111111111112,
+            "brier": 0.23915921145328878,
+            "log_loss": 0.6714943726374994
+          },
+          "UNCHANGED": {
+            "n": 11,
+            "wins": 4,
+            "accuracy": 0.36363636363636365,
+            "brier": 0.3285372585309091,
+            "log_loss": 0.8586589311219212
+          }
+        }
+      },
+      "rating_gap": {
+        "core": {
+          "100_PLUS": {
+            "n": 375,
+            "wins": 294,
+            "accuracy": 0.784,
+            "brier": 0.16771472013956792,
+            "log_loss": 0.5177758787171326
+          }
+        },
+        "additional": {
+          "100_PLUS": {
+            "n": 101,
+            "wins": 59,
+            "accuracy": 0.5841584158415841,
+            "brier": 0.24889345420431672,
+            "log_loss": 0.6918786314823375
+          }
+        }
+      }
+    },
+    "unavailable": [
+      "ITF transition lineage",
+      "historical opposition strength",
+      "paired agent disagreement on all 1025",
+      "rating posterior uncertainty",
+      "independent calibration",
+      "commercial value/qualified odds"
+    ]
+  },
+  "player_gain": {
+    "distinct_model_or_fallback_keys": 1085,
+    "keys_with_positive_observed_gain": 778,
+    "keys_in_loss_to_win_fixtures": 401,
+    "top10_loss_to_win_involvement_share": 0.08125,
+    "top10": [
+      {
+        "id": "3429",
+        "slots": 17,
+        "positive_slots": 17,
+        "max_gain": 32,
+        "latest_cutoff": "2026-11-22T16:03:31.250642+00:00",
+        "latest_gain": 32,
+        "loss_to_win_involvement": 7,
+        "win_to_loss_involvement": 1
+      },
+      {
+        "id": "2817",
+        "slots": 17,
+        "positive_slots": 15,
+        "max_gain": 76,
+        "latest_cutoff": "2026-11-02T17:03:30.300307+00:00",
+        "latest_gain": 76,
+        "loss_to_win_involvement": 6,
+        "win_to_loss_involvement": 1
+      },
+      {
+        "id": "3038",
+        "slots": 15,
+        "positive_slots": 13,
+        "max_gain": 50,
+        "latest_cutoff": "2026-11-17T22:00:27.224257+00:00",
+        "latest_gain": 50,
+        "loss_to_win_involvement": 6,
+        "win_to_loss_involvement": 2
+      },
+      {
+        "id": "1235",
+        "slots": 24,
+        "positive_slots": 24,
+        "max_gain": 78,
+        "latest_cutoff": "2026-11-21T19:00:18.082040+00:00",
+        "latest_gain": 78,
+        "loss_to_win_involvement": 5,
+        "win_to_loss_involvement": 1
+      },
+      {
+        "id": "1721",
+        "slots": 20,
+        "positive_slots": 18,
+        "max_gain": 63,
+        "latest_cutoff": "2026-11-24T16:04:29.339939+00:00",
+        "latest_gain": 63,
+        "loss_to_win_involvement": 5,
+        "win_to_loss_involvement": 2
+      },
+      {
+        "id": "2872",
+        "slots": 18,
+        "positive_slots": 18,
+        "max_gain": 31,
+        "latest_cutoff": "2026-11-25T00:01:32.769810+00:00",
+        "latest_gain": 31,
+        "loss_to_win_involvement": 5,
+        "win_to_loss_involvement": 2
+      },
+      {
+        "id": "3058",
+        "slots": 22,
+        "positive_slots": 22,
+        "max_gain": 59,
+        "latest_cutoff": "2026-11-21T02:00:32.794175+00:00",
+        "latest_gain": 59,
+        "loss_to_win_involvement": 5,
+        "win_to_loss_involvement": 3
+      },
+      {
+        "id": "3627",
+        "slots": 19,
+        "positive_slots": 17,
+        "max_gain": 61,
+        "latest_cutoff": "2026-11-07T12:03:56.666230+00:00",
+        "latest_gain": 61,
+        "loss_to_win_involvement": 5,
+        "win_to_loss_involvement": 2
+      },
+      {
+        "id": "118",
+        "slots": 26,
+        "positive_slots": 25,
+        "max_gain": 53,
+        "latest_cutoff": "2026-11-24T06:01:19.322547+00:00",
+        "latest_gain": 53,
+        "loss_to_win_involvement": 4,
+        "win_to_loss_involvement": 2
+      },
+      {
+        "id": "1299",
+        "slots": 23,
+        "positive_slots": 20,
+        "max_gain": 65,
+        "latest_cutoff": "2026-11-22T19:00:42.131878+00:00",
+        "latest_gain": 65,
+        "loss_to_win_involvement": 4,
+        "win_to_loss_involvement": 0
+      }
+    ],
+    "definition": "Maximum and latest observed history-count difference per key, NOT distinct source matches recovered. Each fixture contributes two involvements; attribution is not causal."
+  },
+  "can_promote": false
+}
