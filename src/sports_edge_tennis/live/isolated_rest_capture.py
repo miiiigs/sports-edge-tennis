@@ -509,15 +509,28 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             "request_intent_at":stamp})
         report["request_intents"].append({"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
         slot.update(status="INTENT_RECORDED",request_intent_at=stamp)
+    def record_response(status, receipt):
+        # The HTTP receipt exists before JSON decoding. Never use a later clock
+        # as a substitute when the response timestamp is missing or invalid.
+        intent=_known_clock(active_slot.get("request_intent_at"))
+        valid=isinstance(receipt,datetime) and receipt.utcoffset() is not None and intent is not None and intent<=receipt<=clock()
+        active_slot.update(http_status=status,http_received_at=receipt.isoformat() if valid else None)
+        path=persist_private_report(directory,{"version":VERSION,"approval_sha256":approval["sha256"],
+            "phase":"HTTP_RESPONSE","feed":active_slot.get("feed"),"slot":active_slot.get("slot",0),
+            "http_status":status,"http_received_at":active_slot["http_received_at"]})
+        active_slot["http_receipt_ref"]={"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
+        if not valid:
+            raise ValueError("invalid HTTP receipt clock")
     try:
         active_slot=report["discovery_slot"]
         start_slot(active_slot)
         received,rows=discover(api_key,from_at=cutoff,to_at=end,require_odds=False,
-              timeout=10,max_attempts=1,ledger=binding("DISCOVERY"),clock=clock)
-        if not cutoff<=received<=clock():
+              timeout=10,max_attempts=1,ledger=binding("DISCOVERY"),clock=clock,
+              strict_fixture_rows=True,response_observer=record_response)
+        if not isinstance(received,datetime) or received.utcoffset() is None or not _known_clock(active_slot["request_intent_at"])<=received<=clock():
+            active_slot["receipt"]=None
             raise ValueError("invalid discovery receipt")
-        active_slot.update(status="RECEIVED",receipt=received.isoformat())
-        active_slot=None
+        active_slot.update(receipt=received.isoformat())
         proposals=[]
         for row in rows:
             if not _in_scope(row,approval["tournament_ids"]):
@@ -558,6 +571,8 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         report["unresolved_canonical_ids"]=sorted(ids)
         save("DISCOVERY_RECEIVED",receipt=received.isoformat(),rows=proposals,
              scoped_fixture_ids=provider_ids,canonical_proposal_status=report["canonical_proposal_status"])
+        active_slot["status"]="RECEIVED"
+        active_slot=None
         report["books"]={}
         discovery_by_id={}
         for proposal in proposals:
@@ -573,8 +588,10 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             start_slot(slot)
             sent=clock()
             receipt,board_rows=board(api_key,tournament_ids=slot["tournament_ids"],bookmaker=book,
-                timeout=10,max_attempts=1,ledger=binding("QUALIFICATION"),clock=clock)
-            if not sent<=receipt<=clock():
+                timeout=10,max_attempts=1,ledger=binding("QUALIFICATION"),clock=clock,
+                strict_fixture_rows=True,response_observer=record_response)
+            if not isinstance(receipt,datetime) or receipt.utcoffset() is None or not sent<=receipt<=clock():
+                slot["receipt"]=None
                 raise ValueError("invalid board receipt")
             captured=[_board_evidence(row,book,receipt) for row in board_rows
                       if _in_scope(row,slot["tournament_ids"])]
@@ -582,8 +599,7 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
                 candidates=discovery_by_id.get(str(item["fixture"]["fixtureId"]),[])
                 item["identity_status"]=("DUPLICATE_DISCOVERY_ID" if len(candidates)>1 else
                     board_identity_status(candidates[0] if candidates else None,item["fixture"]))
-            slot.update(status="RECEIVED",receipt=receipt.isoformat())
-            active_slot=None
+            slot.update(receipt=receipt.isoformat())
             returned=[item["fixture"]["fixtureId"] for item in captured]
             missing=sorted({p["fixtureId"] for p in proposals if p["fixtureId"] is not None and _in_scope(p,slot["tournament_ids"])}-set(returned),key=str)
             recovery_rows=[]
@@ -605,6 +621,8 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
                 recovery_rows.append(state)
             save("BOARD_RECEIVED",feed=book,slot=slot["slot"],tournament_ids=slot["tournament_ids"],request_started_at=sent.isoformat(),receipt=receipt.isoformat(),
                  rows=captured,scoped_missing_fixture_ids=missing,recovery_rows=recovery_rows)
+            slot["status"]="RECEIVED"
+            active_slot=None
             counts=report["books"].setdefault(book,{"returned_rows":0,"captured_rows":0,"active_pair_reported":0})
             counts["returned_rows"]+=len(board_rows)
             counts["captured_rows"]+=len(captured)

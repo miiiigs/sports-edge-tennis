@@ -377,3 +377,30 @@ def test_missing_board_does_not_carry_forward_open_pair():
     state=recovery_state(item,None,NOW)
     assert state["status"]=="BOARD_FIXTURE_MISSING"
     assert state["review_latched"] and state["watermark"] is None
+
+
+@pytest.mark.parametrize("payload",[[{"fixtureId":"valid"},None],{"fixtures":[42]},[{}]])
+def test_strict_isolated_fixture_parser_does_not_drop_malformed_rows(payload):
+    from sports_edge_tennis.live.oddspapi import _fixture_list
+    from sports_edge_tennis.live.transport import TransportError
+    with pytest.raises(TransportError,match="malformed fixture row"):
+        _fixture_list(payload,strict=True)
+    assert isinstance(_fixture_list(payload),list)
+
+
+@pytest.mark.parametrize("malformed_json",[False,True])
+def test_http_receipt_survives_failed_decode_or_fixture_parse(monkeypatch,malformed_json):
+    from sports_edge_tennis.live import oddspapi
+    from sports_edge_tennis.live.transport import TransportError
+    observed=[]
+    def decode():
+        assert observed==[(200,NOW)]
+        if malformed_json:
+            raise ValueError("synthetic malformed JSON")
+        return {"fixtures":[{"fixtureId":"valid"},None]}
+    monkeypatch.setattr(oddspapi.requests,"get",lambda *args,**kwargs:SimpleNamespace(status_code=200,json=decode))
+    with pytest.raises(TransportError) as error:
+        oddspapi.fetch_oddspapi_tennis_fixtures("synthetic",from_at=NOW,to_at=NOW+timedelta(hours=1),
+            require_odds=False,max_attempts=1,clock=lambda:NOW,strict_fixture_rows=True,
+            response_observer=lambda status,receipt:observed.append((status,receipt)))
+    assert error.value.kind=="PARSE" and observed==[(200,NOW)]
