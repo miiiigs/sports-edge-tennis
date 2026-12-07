@@ -398,7 +398,8 @@ def test_target_mode_zero_consensus_makes_no_oddspapi_calls(monkeypatch, tmp_pat
     assert board_calls == []
 
 
-def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path):
+@pytest.mark.parametrize("busy_slate", [False, True])
+def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path, busy_slate):
     authority = SimpleNamespace(
         data_mode=batch.TARGET_DATA_MODE,
         odds_mode=batch.TARGET_ODDS_MODE,
@@ -436,10 +437,11 @@ def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path):
         "partition_cached_identities",
         lambda conn, candidates, now: (
             {
-                1: SimpleNamespace(
-                    oddspapi_tournament_id=303,
+                i: SimpleNamespace(
+                    oddspapi_tournament_id=303+i-1,
                     oddspapi_event_id="id1200000000000001",
                 )
+                for i in range(1, 7 if busy_slate else 2)
             },
             [],
         ),
@@ -517,7 +519,13 @@ def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path):
 
     assert rc == 0
     assert discovery_calls == []
-    assert board_calls[0]["tournament_ids"] == (303,)
+    assert len(board_calls)==1
+    if busy_slate:
+        assert len(board_calls[0]["tournament_ids"])==5
+        assert set(board_calls[0]["tournament_ids"])<=set(range(303,309))
+        assert board_calls[0]["fallback_budget"]==2
+    else:
+        assert board_calls[0]["tournament_ids"] == (303,)
     # Warm-cache cycle: discovery is skipped, but the qualified board odds must
     # still reach ingestion.
     assert len(ingest_calls) == 1
