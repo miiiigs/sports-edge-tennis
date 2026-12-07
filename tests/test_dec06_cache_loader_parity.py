@@ -166,3 +166,37 @@ def test_result_committed_after_checkpoint_is_not_lost(db, migrated_postgres, ag
         assert encode(actual) == encode(expected)
     finally:
         db.execute("DELETE FROM live_model_state_checkpoints")
+
+
+def test_stats_committed_after_checkpoint_are_not_lost(db, migrated_postgres):
+    import psycopg
+
+    db.execute("DELETE FROM live_model_state_checkpoints")
+    try:
+        match, ids = _seed(db, stats=False)
+        with psycopg.connect(migrated_postgres) as writer:
+            _stats(writer, match, ids, OLD)
+            assert not build_agent2_history_snapshot(db, BEFORE).players
+            writer.commit()
+        expected = _agent2_full_snapshot(db, AFTER)[0]
+        assert expected.players
+        actual = build_agent2_history_snapshot(db, AFTER)
+        assert encode_agent2_snapshot(actual) == encode_agent2_snapshot(expected)
+    finally:
+        db.execute("DELETE FROM live_model_state_checkpoints")
+
+
+@pytest.mark.parametrize("agent", [2, 3])
+def test_unchanged_history_keeps_warm_cache_path(db, capsys, agent):
+    build, cold, encode = {
+        2: (build_agent2_history_snapshot, _agent2_full_snapshot, encode_agent2_snapshot),
+        3: (build_agent3_history_snapshot, _agent3_bootstrap_snapshot, encode_agent3_snapshot),
+    }[agent]
+    with db.transaction(force_rollback=True):
+        db.execute("DELETE FROM live_model_state_checkpoints")
+        _seed(db)
+        assert build(db, BEFORE).players
+        capsys.readouterr()
+        actual = build(db, AFTER)
+        assert "MODEL_CACHE_HIT" in capsys.readouterr().out
+        assert encode(actual) == encode(cold(db, AFTER)[0])

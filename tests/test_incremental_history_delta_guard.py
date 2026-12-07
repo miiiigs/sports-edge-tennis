@@ -61,6 +61,7 @@ def test_agent2_empty_delta_skips_expensive_history_load_but_advances_cutoff(mon
     advanced_snapshot = object()
     saved = {}
 
+    monkeypatch.setattr(inputs, "capture_history_visibility", lambda *args, **kwargs: (0, 0, 0))
     monkeypatch.setattr(inputs, "load_checkpoint", lambda *args, **kwargs: checkpoint)
     monkeypatch.setattr(inputs, "checkpoint_requires_rebuild", lambda *args, **kwargs: None)
     monkeypatch.setattr(inputs, "decode_agent2_snapshot", lambda payload: cached_snapshot)
@@ -101,6 +102,7 @@ def test_agent3_empty_delta_skips_expensive_history_load_but_expires_at_new_cuto
     advanced_snapshot = object()
     saved = {}
 
+    monkeypatch.setattr(inputs, "capture_history_visibility", lambda *args, **kwargs: (0, 0, 0))
     monkeypatch.setattr(inputs, "load_checkpoint", lambda *args, **kwargs: checkpoint)
     monkeypatch.setattr(inputs, "checkpoint_requires_rebuild", lambda *args, **kwargs: None)
     monkeypatch.setattr(inputs, "decode_agent3_snapshot", lambda payload: cached_snapshot)
@@ -142,6 +144,7 @@ def test_real_delta_keeps_existing_agent2_loader_path(monkeypatch):
     observation = SimpleNamespace(visibility_cohort=_utc(1) + timedelta(minutes=30))
     seen = {}
 
+    monkeypatch.setattr(inputs, "capture_history_visibility", lambda *args, **kwargs: (0, 0, 0))
     monkeypatch.setattr(inputs, "load_checkpoint", lambda *args, **kwargs: checkpoint)
     monkeypatch.setattr(inputs, "checkpoint_requires_rebuild", lambda *args, **kwargs: None)
     monkeypatch.setattr(inputs, "decode_agent2_snapshot", lambda payload: cached_snapshot)
@@ -174,6 +177,7 @@ def test_real_delta_keeps_existing_agent3_loader_path(monkeypatch):
     observation = SimpleNamespace(visibility_cohort=_utc(1) + timedelta(minutes=30))
     seen = {}
 
+    monkeypatch.setattr(inputs, "capture_history_visibility", lambda *args, **kwargs: (0, 0, 0))
     monkeypatch.setattr(inputs, "load_checkpoint", lambda *args, **kwargs: checkpoint)
     monkeypatch.setattr(inputs, "checkpoint_requires_rebuild", lambda *args, **kwargs: None)
     monkeypatch.setattr(inputs, "decode_agent3_snapshot", lambda payload: cached_snapshot)

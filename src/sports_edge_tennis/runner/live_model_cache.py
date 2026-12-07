@@ -130,7 +130,14 @@ def save_checkpoint(
     checkpoint_cutoff: datetime,
     observation_count: int,
     payload: bytes,
+    visibility_counts: tuple[int, int, int] | None = None,
 ) -> None:
+    if visibility_counts is not None:
+        # Keep the existing payload codec and table layout. Older readers ignore
+        # this additive JSON field; the digest covers both state and guard.
+        data = _decompress_json(payload)
+        data["history_visibility_counts"] = list(visibility_counts)
+        payload = _compress_json(data)
     digest = hashlib.sha256(payload).hexdigest()
     # Monotonic guard: a checkpoint write may never regress the persisted cutoff.
     # This makes every writer compare-and-swap on cutoff, so a stale or slower
@@ -191,6 +198,38 @@ def save_checkpoint(
         f"observations={observation_count} bytes={len(payload)}",
         flush=True,
     )
+
+
+def capture_history_visibility(
+    conn: psycopg.Connection,
+    *,
+    cutoff: datetime,
+    include_match_stats: bool,
+) -> tuple[int, int, int]:
+    """Count visible source rows before building state, not at checkpoint save.
+
+    Ingestion timestamps can predate commit visibility. For append-only result
+    and statistic observations, a change in the count at the old model cutoff
+    is sufficient to invalidate the derived checkpoint, regardless of clocks.
+    Historical source identities are counted separately (live IDs excluded).
+    All counts use one PostgreSQL statement snapshot.
+    """
+    row = conn.execute(
+        """
+        SELECT
+            (SELECT count(*) FROM player_source_ids
+             WHERE source_system <> ALL(%s)),
+            (SELECT count(*) FROM match_result_observations
+             WHERE source_observed_at <= %s AND as_of <= %s),
+            CASE WHEN %s THEN
+                (SELECT count(*) FROM match_stat_observations
+                 WHERE source_observed_at <= %s AND as_of <= %s)
+            ELSE 0 END
+        """,
+        (list(LIVE_FIXTURE_SOURCE_SYSTEMS), cutoff, cutoff,
+         include_match_stats, cutoff, cutoff),
+    ).fetchone()
+    return int(row[0]), int(row[1]), int(row[2])
 
 
 def checkpoint_requires_rebuild(
@@ -338,6 +377,24 @@ def checkpoint_requires_rebuild(
         ).fetchone()[0]
         if late_stats:
             return "LATE_MATCH_STAT_BACKFILL"
+
+    # Timestamp checks above retain their established reason codes. Advancing
+    # a real checkpoint also requires proof of the source visibility boundary.
+    # Legacy or malformed metadata cannot certify incremental reuse.
+    if current_cutoff > checkpoint.checkpoint_cutoff:
+        try:
+            counts = _decompress_json(checkpoint.payload).get("history_visibility_counts")
+        except (ValueError, TypeError, OSError, EOFError):
+            return "HISTORY_VISIBILITY_GUARD_MISSING"
+        if (not isinstance(counts, list) or len(counts) != 3
+                or any(type(value) is not int or value < 0 for value in counts)):
+            return "HISTORY_VISIBILITY_GUARD_MISSING"
+        current_counts = capture_history_visibility(
+            conn, cutoff=checkpoint.checkpoint_cutoff,
+            include_match_stats=include_match_stats,
+        )
+        if tuple(counts) != current_counts:
+            return "HISTORY_VISIBILITY_CHANGED"
 
     return None
 
