@@ -135,6 +135,37 @@ def checkpoint_sentinels(conn):
             "primary_key": pk}
 
 
+def runtime_role_sentinels(conn):
+    """Report necessary privilege boundaries, without names or credentials.
+
+    A superuser session temporarily using SET ROLE is not proof of a dedicated
+    runtime login. These checks do not certify every required table grant or
+    every inherited role.
+    """
+    role=conn.execute("""
+        SELECT r.rolsuper,r.rolbypassrls,r.rolcreaterole,r.rolcreatedb,r.rolreplication,
+               has_schema_privilege(current_user,'public','CREATE'),
+               has_database_privilege(current_user,current_database(),'CREATE'),
+               s.rolsuper,s.rolbypassrls,s.rolcreaterole,s.rolcreatedb,s.rolreplication,
+               has_schema_privilege(session_user,'public','CREATE'),
+               has_database_privilege(session_user,current_database(),'CREATE')
+        FROM pg_roles r CROSS JOIN pg_roles s
+        WHERE r.rolname=current_user AND s.rolname=session_user
+    """).fetchone()
+    if role is None:
+        return {"current_role_restricted":False,"session_role_restricted":False,
+                "ready":False,"full_privilege_equivalence_verified":False}
+    labels=("superuser","bypass_rls","create_role","create_database","replication",
+            "create_public_schema_objects","create_database_objects")
+    current=dict(zip(labels,map(bool,role[:7])))
+    session=dict(zip(labels,map(bool,role[7:])))
+    return {"current_role":current,"session_role":session,
+            "current_role_restricted":not any(current.values()),
+            "session_role_restricted":not any(session.values()),
+            "ready":not any(current.values()) and not any(session.values()),
+            "full_privilege_equivalence_verified":False}
+
+
 def inspect_runner_schema(conn, *, require_oddspapi=True, require_pinnapi=False, expected_halt_since=None):
     if not conn.autocommit or conn.info.transaction_status.name!="IDLE":
         raise ValueError("dedicated idle autocommit connection required")
@@ -181,7 +212,9 @@ def inspect_runner_schema(conn, *, require_oddspapi=True, require_pinnapi=False,
                     "ready":bool(row and action=="HALT" and row[2] and events==(1,0) and publications==0)}
         reference=reference_data_sentinels(conn,require_oddspapi=require_oddspapi,
                                            require_pinnapi=require_pinnapi)
+        runtime_role=runtime_role_sentinels(conn)
     return {"checks":checks,"ledger":ledger,"checkpoint":checkpoint,"publication_control":action,
+            "runtime_role":runtime_role,"runtime_role_restricted":runtime_role["ready"],
             "sentinels_ready":all(checks.values()),"halt_confirmed":action=="HALT",
             "read_only":True,"provider_calls":0,
             "halt_window":halt_window,
@@ -214,6 +247,7 @@ def main(argv=None):
             report=inspect_runner_schema(conn,require_oddspapi=args.odds_mode=="ODDSPAPI_TENNIS",
                 require_pinnapi=args.odds_mode=="LEGACY_SPLIT",expected_halt_since=since)
         ready=bool(report["sentinels_ready"] and report["reference_data_ready"]
+                   and report["runtime_role_restricted"]
                    and report["halt_confirmed"] and (report["halt_window"] or {}).get("ready"))
         report.update({"observed_at":datetime.now(UTC).isoformat(),"odds_mode":args.odds_mode,
                        "review_prerequisites_ready":ready})

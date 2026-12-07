@@ -155,3 +155,25 @@ def test_checkpoint_preflight_detects_shadowed_search_path(db):
     finally:
         db.execute("RESET search_path")
         db.execute("DROP SCHEMA checkpoint_review_shadow CASCADE")
+
+
+def test_runtime_role_preflight_distinguishes_restricted_set_role_from_login(db):
+    import uuid
+    from psycopg import sql
+    from sports_edge_tennis.validation.runner_release_preflight import runtime_role_sentinels
+    original=runtime_role_sentinels(db)
+    # The isolated test database role can create/drop the temporary role.
+    assert not original["ready"]
+    assert not original["full_privilege_equivalence_verified"]
+    name=sql.Identifier("preflight_review_"+uuid.uuid4().hex)
+    db.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS").format(name))
+    try:
+        db.execute(sql.SQL("SET ROLE {}").format(name))
+        restricted=runtime_role_sentinels(db)
+        assert restricted["current_role_restricted"]
+        assert not restricted["session_role_restricted"]
+        assert not restricted["ready"]
+    finally:
+        db.execute("RESET ROLE")
+        db.execute(sql.SQL("DROP ROLE {}").format(name))
+    assert runtime_role_sentinels(db)==original
