@@ -180,3 +180,35 @@ def test_scheduler_warm_cache_skips_discovery() -> None:
     )
     assert out.needs_discovery is False
     assert out.planned_requests == 4
+
+
+@pytest.mark.parametrize("cold, expected", [(True, 4), (False, 3)])
+def test_bounded_busy_slate_rotates_complete_book_batches(cold, expected):
+    from datetime import timedelta
+    from sports_edge_tennis.live.oddspapi_budget import bounded_qualification_plan
+    ids = tuple(range(1, 7))
+    start = datetime(2026, 12, 7, tzinfo=UTC)
+    seen = set()
+    deferred_seen = set()
+    for hour in range(6):
+        plan, deferred = bounded_qualification_plan(
+            tournament_ids=ids, books=ODDSPAPI_PLAN_BOOKMAKERS,
+            discovery_book="pinnacle+30", policy=OddspapiBudgetPolicy(),
+            discovery_performed=cold, slot=start+timedelta(hours=hour))
+        assert len(plan.tournament_ids)==5
+        assert plan.odds_requests==3 and plan.total_requests==expected
+        assert len(deferred)==1
+        assert set(plan.tournament_ids).isdisjoint(deferred)
+        seen.update(plan.tournament_ids)
+        deferred_seen.update(deferred)
+    assert seen==deferred_seen==set(ids)
+
+
+def test_bounded_plan_reserve_and_empty_discovery():
+    from sports_edge_tennis.live.oddspapi_budget import bounded_qualification_plan
+    kwargs=dict(books=ODDSPAPI_PLAN_BOOKMAKERS, discovery_book="pinnacle+30",
+                slot=datetime(2026,12,7,tzinfo=UTC), discovery_performed=True)
+    p,d=bounded_qualification_plan(tournament_ids=[1,2], policy=OddspapiBudgetPolicy(monthly_limit=2500,reserve=500),**kwargs)
+    assert p.tournament_ids==() and p.total_requests==1 and d==(1,2)
+    p,d=bounded_qualification_plan(tournament_ids=[], policy=OddspapiBudgetPolicy(),**kwargs)
+    assert p.total_requests==1 and not d
