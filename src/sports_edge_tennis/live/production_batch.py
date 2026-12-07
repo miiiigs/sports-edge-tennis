@@ -1118,16 +1118,19 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
     def capture_live_summary(summary: dict[str, int | tuple[int, ...]]) -> None:
         live_summary.update(summary)
 
-    live_status = live_batch_main(
-        argv,
-        summary_sink=capture_live_summary,
-        provider_decision=provider_decision,
-    )
-    publication_halted = bool(live_summary.get("publication_halted", 0))
     terminal_status = 2
-    terminal_reason = "POST_LIVE_EXCEPTION"
+    terminal_reason = "LIVE_BATCH_EXCEPTION"
     pending_refresh_ok = True
     try:
+        # An exception or Python-level interruption during the live stage must
+        # still record failed-cycle health. The outer finally releases the lock.
+        live_status = live_batch_main(
+            argv,
+            summary_sink=capture_live_summary,
+            provider_decision=provider_decision,
+        )
+        publication_halted = bool(live_summary.get("publication_halted", 0))
+        terminal_reason = "POST_LIVE_EXCEPTION"
         _source_attendance_cycle(dsn)
         if live_status != 0 or publication_halted:
             # Odds/fixture failures must not suppress bounded result recovery for
