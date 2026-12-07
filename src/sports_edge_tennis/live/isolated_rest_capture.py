@@ -262,8 +262,8 @@ def board_identity_status(frozen, returned):
 def plan_board_slots(tournament_ids, books, max_board_attempts, *, offset=0):
     """Chunk-first ordering gives each configured feed a turn before next chunk."""
     slots = []
-    for offset in range(0, len(tournament_ids), 5):
-        chunk = list(tournament_ids[offset:offset + 5])
+    for chunk_start in range(0, len(tournament_ids), 5):
+        chunk = list(tournament_ids[chunk_start:chunk_start + 5])
         for book in books:
             slots.append({"slot": len(slots) + 1, "feed": book,
                           "tournament_ids": chunk.copy(),
