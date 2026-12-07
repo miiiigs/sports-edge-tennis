@@ -2,9 +2,9 @@
 
 Status: **isolated PostgreSQL 18 acceptance complete**
 
-Candidate after integration: `34ebfb2a8f3792e781e75b7d7cbb409269be3e72`
+Verified candidate: `95691d1d1ebae66cee515d874287caa3eb661428` (CI run `47837938114`)
+The commit containing this documentation may be a documentation-only follow-up.
 Base candidate / central HALT correction: `bfcd8cb3d27c57811470e9d2fd862d4392b1e698`
-Integration commits: `09f4c4a` (tooling/tests/evidence), `34ebfb2` (pinned evidence hashes)
 Base review head: `282e4aa4ab58ec60ab163ea1b16d8306d4774dfa`
 Dashboard rollback floor: `3ca20c2f853c1d8c4f42b932cdb6efb0484b33c0`
 

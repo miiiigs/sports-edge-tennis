@@ -1,13 +1,7 @@
 {
   "acceptance_date": "2026-12-07",
-  "candidate_head": "34ebfb2a8f3792e781e75b7d7cbb409269be3e72",
-  "base_candidate_head": "bfcd8cb3d27c57811470e9d2fd862d4392b1e698",
   "base_review_head": "282e4aa4ab58ec60ab163ea1b16d8306d4774dfa",
   "central_halt_correction": "bfcd8cb3d27c57811470e9d2fd862d4392b1e698",
-  "integration_commits": [
-    "09f4c4a600f643131baf1f87969ff51ad8f68256",
-    "34ebfb2a8f3792e781e75b7d7cbb409269be3e72"
-  ],
   "dashboard_rollback_floor": "3ca20c2f853c1d8c4f42b932cdb6efb0484b33c0",
   "database": {
     "engine": "PostgreSQL",
