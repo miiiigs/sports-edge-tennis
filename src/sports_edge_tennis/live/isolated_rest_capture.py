@@ -339,6 +339,64 @@ def recovery_state(item, previous, receipt):
             "receipt":stamp,"status":status,"watermark":watermark,"review_latched":hold}
 
 
+def _restore_recovery_record(prior, item):
+    """Retain the conservative history across successive local checkpoints.
+
+    A later checkpoint is not proof of reopening or independent custody.
+    Missing/older/conflicting state cannot erase an earlier watermark or latch.
+    """
+    def validate_watermark(record):
+        marks=record.get("watermark")
+        if marks is None:
+            return
+        if not isinstance(marks,list) or len(marks)!=2:
+            raise ValueError("invalid private recovery watermark")
+        for leg in marks:
+            if not isinstance(leg,dict):
+                raise ValueError("invalid private recovery leg")
+            at=_known_clock(leg.get("changed_at"))
+            source=_known_clock(leg.get("book_changed_at"))
+            receipt=_known_clock(record.get("receipt"))
+            try:
+                price=Decimal(leg["price"])
+            except (KeyError,TypeError,ValueError,ArithmeticError):
+                raise ValueError("invalid private recovery price") from None
+            if (at is None or receipt is None or at>receipt or
+                    (leg.get("book_changed_at") is not None and source is None) or
+                    (source is not None and source>at) or
+                    not price.is_finite() or price<=1):
+                raise ValueError("invalid private recovery watermark clocks or price")
+    validate_watermark(item)
+    if prior is None:
+        return item
+    validate_watermark(prior)
+    previous_clock=_known_clock(prior["receipt"])
+    current_clock=_known_clock(item["receipt"])
+    if current_clock<previous_clock or (current_clock==previous_clock and item!=prior):
+        return {**prior,"review_latched":True,"status":"HISTORY_ORDER_UNKNOWN"}
+    if board_identity_status(prior["fixture"],item["fixture"])!="SUPPLIER_IDENTITY_CONTINUITY_ONLY":
+        return {**prior,"receipt":item["receipt"],"review_latched":True,
+                "status":"HISTORY_IDENTITY_OR_SCHEDULE_REVIEW"}
+    old_marks=prior.get("watermark")
+    new_marks=item.get("watermark")
+    if old_marks:
+        if new_marks is None:
+            return {**item,"watermark":old_marks,"review_latched":True,
+                    "status":"HISTORY_WATERMARK_MISSING"}
+        for old,new in zip(old_marks,new_marks):
+            old_at,new_at=(_known_clock(x["changed_at"]) for x in (old,new))
+            old_src,new_src=(_known_clock(x.get("book_changed_at")) for x in (old,new))
+            if new_at<old_at or (old_src is not None and (new_src is None or new_src<old_src)):
+                return {**item,"watermark":old_marks,"review_latched":True,
+                        "status":"HISTORY_WATERMARK_REGRESSED"}
+            if new_at==old_at and Decimal(new["price"])!=Decimal(old["price"]):
+                return {**item,"watermark":old_marks,"review_latched":True,
+                        "status":"HISTORY_PRICE_CONFLICT"}
+    if prior.get("review_latched") and not item.get("review_latched"):
+        return {**item,"review_latched":True,"status":"HISTORY_LATCH_RETAINED"}
+    return item
+
+
 def read_local_recovery(directory, *, before):
     """Restore only locally persisted diagnostic state; bounded and fail closed."""
     files=list(directory.glob("preissue-*.json"))
@@ -374,16 +432,15 @@ def read_local_recovery(directory, *, before):
             if item["feed"]!=row["feed"] or _known_clock(item["receipt"]) is None or _known_clock(item["receipt"])>stamp:
                 raise ValueError("private recovery record mismatch")
             prior=history.get(key)
-            if prior and prior["receipt"]==item["receipt"] and prior!=item:
-                item={**prior,"review_latched":True,"status":"HISTORY_ORDER_UNKNOWN"}
-            history[key]=item
+            history[key]=_restore_recovery_record(prior,item)
         if "recovery_rows" not in row:
             for item in row.get("rows",[]):
                 fixture=item["fixture"]
                 if fixture.get("fixtureId") is not None:
-                    history[(str(fixture["fixtureId"]),row["feed"])]={
-                        "fixture":fixture,"feed":row["feed"],"receipt":stamp.isoformat(),
-                        "status":"LEGACY_HISTORY_UNKNOWN","watermark":None,"review_latched":True}
+                    key=(str(fixture["fixtureId"]),row["feed"])
+                    item={"fixture":fixture,"feed":row["feed"],"receipt":stamp.isoformat(),
+                          "status":"LEGACY_HISTORY_UNKNOWN","watermark":None,"review_latched":True}
+                    history[key]=_restore_recovery_record(history.get(key),item)
     unresolved=[row for key,row in pending.items() if key not in completed]
     for row in unresolved:
         for key,item in list(history.items()):

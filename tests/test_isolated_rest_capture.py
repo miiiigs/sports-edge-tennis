@@ -418,3 +418,37 @@ def test_http_receipt_survives_failed_decode_or_fixture_parse(monkeypatch,malfor
             require_odds=False,max_attempts=1,clock=lambda:NOW,strict_fixture_rows=True,
             response_observer=lambda status,receipt:observed.append((status,receipt)))
     assert error.value.kind=="PARSE" and observed==[(200,NOW)]
+
+
+def test_restart_chain_never_erases_prior_watermark_or_review_latch(tmp_path):
+    from sports_edge_tennis.live.isolated_rest_capture import (
+        read_local_recovery, persist_private_report,
+    )
+    fixture={"fixtureId":"a","sportId":12,"tournamentId":303,"seasonId":77,
+             "participant1Id":"1","participant2Id":"2","startTime":(NOW+timedelta(hours=1)).isoformat()}
+    feed="bet365"
+    marks=[{"changed_at":NOW.isoformat(),"book_changed_at":NOW.isoformat(),"price":"2.0"}]*2
+    first={"fixture":fixture,"feed":feed,"receipt":NOW.isoformat(),
+           "status":"FIRST_PAIR_OBSERVED","watermark":marks,"review_latched":False}
+    d=tmp_path/"chain";d.mkdir(mode=0o700)
+    def save(item,slot):
+        persist_private_report(d,{"version":VERSION,"phase":"BOARD_RECEIVED","feed":feed,
+            "approval_sha256":"synthetic","slot":slot,"receipt":item["receipt"],"recovery_rows":[item]})
+    save(first,1)
+    # Later suspension-only/legacy state loses its local watermark.
+    save({**first,"receipt":(NOW+timedelta(seconds=1)).isoformat(),
+          "status":"SUSPENSION_OR_INACTIVE_REVIEW","watermark":None,"review_latched":True},2)
+    state,_=read_local_recovery(d,before=NOW+timedelta(seconds=5))
+    assert state[("a",feed)]["watermark"]==marks
+    assert state[("a",feed)]["status"]=="HISTORY_WATERMARK_MISSING"
+    # An allegedly healthy later checkpoint cannot clear the earlier review latch.
+    save({**first,"receipt":(NOW+timedelta(seconds=2)).isoformat()},3)
+    state,_=read_local_recovery(d,before=NOW+timedelta(seconds=5))
+    assert state[("a",feed)]["review_latched"]
+    assert state[("a",feed)]["status"]=="HISTORY_LATCH_RETAINED"
+    # Same provider clock, different value remains contradictory after restart.
+    save({**first,"receipt":(NOW+timedelta(seconds=3)).isoformat(),
+          "watermark":[{**leg,"price":"1.9"} for leg in marks]},4)
+    state,_=read_local_recovery(d,before=NOW+timedelta(seconds=5))
+    assert state[("a",feed)]["watermark"]==marks
+    assert state[("a",feed)]["status"]=="HISTORY_PRICE_CONFLICT"
