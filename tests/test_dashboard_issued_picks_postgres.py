@@ -8,7 +8,7 @@ manager consensus, real persisted BET decisions, and a later degraded run.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import psycopg
@@ -157,7 +157,8 @@ def test_issued_daily_ledger_preserves_run_a_across_degraded_run_b(db: psycopg.C
         prediction_run_id=run_a,
         market_policy_version_id=market_policy,
         decision_as_of=t0,
-        market_execution_now=datetime(2026, 9, 25, 9, 45, tzinfo=UTC),
+        # First issue must occur within the existing quote lifetime.
+        market_execution_now=t0 + timedelta(minutes=5),
         sharp_reference=SHARP,
     )
 
