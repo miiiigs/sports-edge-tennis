@@ -29,6 +29,11 @@ class FrozenTarget:
     a1_p1: float | None
     original_a2_p1: Decimal | None
     uncertainty_block: str | None
+    # Original persisted A2 status is separate from probability availability.
+    # Optional for legacy callers; the strict bound entrypoint requires it.
+    original_a2_status: str | None = None
+    original_a2_abstain_reason: str | None = None
+    original_a2_source_reference: str | None = None
 
 
 @dataclass(frozen=True)

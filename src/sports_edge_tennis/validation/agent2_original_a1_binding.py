@@ -3,12 +3,14 @@
 An external frozen ID register and original A1 records are required. Supplied
 digests/references establish consistency only, not independent attestation.
 """
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 import json
 
+from sports_edge_tennis.agents.abstain_reasons import AGENT_2_ABSTAIN_REASON_CODES
 from sports_edge_tennis.validation.agent2_reviewed_manifest_batch import assemble
 from sports_edge_tennis.validation.agent2_paired_experiment import PairedFixture, evaluate
 
@@ -47,6 +49,55 @@ def binding_reason(target, a1):
         return "A1_ORIGINAL_PROBABILITY_MISMATCH"
     return None
 
+def original_a2_disposition(target):
+    """Classify asserted stored A2 status, not reconstructed model support.
+
+    Legacy abstentions may lack a reason; never infer a reason from newer data.
+    The source reference is an operator assertion, not independent attestation.
+    """
+    if target is None:
+        return "UNKNOWN", "MISSING_FIXTURE_ROW"
+    if not isinstance(target.original_a2_source_reference, str) or not target.original_a2_source_reference.strip():
+        return "UNKNOWN", "MISSING_ORIGINAL_A2_REFERENCE"
+    status = target.original_a2_status
+    p = target.original_a2_p1
+    reason = target.original_a2_abstain_reason
+    if status == "PREDICTED":
+        if not isinstance(p, Decimal) or not p.is_finite() or not 0 < p < 1 or reason is not None:
+            return "UNKNOWN", "INCONSISTENT_ORIGINAL_A2_PREDICTION"
+        return "PREDICTED", None
+    if status == "ABSTAINED":
+        if p is not None:
+            return "UNKNOWN", "INCONSISTENT_ORIGINAL_A2_ABSTENTION"
+        if reason is None:
+            return "ABSTAINED", "UNKNOWN_LEGACY_ABSTENTION_REASON"
+        if not isinstance(reason, str) or reason not in AGENT_2_ABSTAIN_REASON_CODES:
+            return "UNKNOWN", "INVALID_ORIGINAL_A2_ABSTENTION_REASON"
+        return "ABSTAINED", reason
+    return "UNKNOWN", "MISSING_OR_INVALID_ORIGINAL_A2_STATUS"
+
+
+def _participation(target_by_match, expected):
+    counts = Counter()
+    abstain_reasons = Counter()
+    unknown_reasons = Counter()
+    fixture_status = {}
+    for mid in expected:
+        status, reason = original_a2_disposition(target_by_match.get(mid))
+        counts[status] += 1
+        fixture_status[str(mid)] = {"status": status, "reason": reason}
+        if status == "ABSTAINED":
+            abstain_reasons[reason] += 1
+        elif status == "UNKNOWN":
+            unknown_reasons[reason] += 1
+    return {"eligible": len(expected), "predicted": counts["PREDICTED"],
+            "abstained": counts["ABSTAINED"], "unknown": counts["UNKNOWN"],
+            "asserted_status_complete": counts["UNKNOWN"] == 0,
+            "abstention_reasons": dict(abstain_reasons),
+            "unknown_reasons": dict(unknown_reasons), "fixture_status": fixture_status,
+            "independent_original_status_verified": False}
+
+
 def run_bound(targets, reviewed_by_prediction_id, original_a1_by_match, *,
               expected_fixture_ids, expected_membership_sha256, freeze_reference):
     expected=tuple(expected_fixture_ids)
@@ -66,16 +117,24 @@ def run_bound(targets, reviewed_by_prediction_id, original_a1_by_match, *,
     a1_ids=[a.prediction_id for a in original_a1_by_match.values()]
     if len(set(a1_ids))!=len(a1_ids) or set(a1_ids)&set(ids):
         raise ValueError("ambiguous original A1 prediction IDs")
+    participation = _participation({t.match_id: t for t in targets}, expected)
     rows=[]
     for t in targets:
-        reason=binding_reason(t,original_a1_by_match.get(t.match_id))
+        status, status_reason = original_a2_disposition(t)
+        if status == "UNKNOWN":
+            reason = status_reason
+        elif status == "ABSTAINED":
+            reason = "ORIGINAL_A2_ABSTAINED"
+        else:
+            reason = binding_reason(t,original_a1_by_match.get(t.match_id))
         if reason:
             rows.append(PairedFixture(t.match_id,t.tour,t.surface,t.winner_side,None,None,None,
                                       "UNVERIFIED",reason,t.uncertainty_block))
         else:
             rows.append(assemble(t,reviewed_by_prediction_id.get(t.prediction_id)))
     result=evaluate(rows,expected_fixture_ids=expected)
-    result.update(frozen_membership_sha256=expected_membership_sha256,
+    result.update(original_a2_participation=participation,
+                  frozen_membership_sha256=expected_membership_sha256,
                   freeze_reference=freeze_reference, external_freeze_verified=False,
                   original_a1_references_verified=False, production_promotion=False)
     return result
