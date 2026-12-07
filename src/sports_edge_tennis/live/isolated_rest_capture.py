@@ -60,7 +60,7 @@ def load_approval(path, *, now):
                 "allowance_reference","allowance_observed_at","expires_at",
                 "verified_remaining","tournament_ids","window_days","max_attempts",
                 "verified_period_start","verified_period_end"}
-    if set(data) - required - {"partial_schedule"} or not required <= set(data) or data["version"] != VERSION or data["scope"] != "PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER":
+    if set(data) - required - {"partial_schedule","feed_keys","slot_offset"} or not required <= set(data) or data["version"] != VERSION or data["scope"] != "PRIVATE_ENGINEERING_CAPTURE_AND_LEDGER":
         raise ValueError("specific engineering and ledger scope required")
     for key in ("authorization_reference","retention_reference","allowance_reference"):
         if not isinstance(data[key],str) or not data[key].strip():
@@ -74,9 +74,19 @@ def load_approval(path, *, now):
     partial=data.get("partial_schedule",False)
     if type(partial) is not bool:
         raise ValueError("partial_schedule must be boolean")
+    feeds=data.get("feed_keys",list(BOOKS))
+    offset=data.get("slot_offset",0)
+    if partial and "feed_keys" not in data:
+        raise ValueError("explicit entitled feed keys required for partial scheduling")
+    if not isinstance(feeds,list) or not feeds or any(type(feed) is not str or feed not in BOOKS for feed in feeds) or len(set(feeds))!=len(feeds):
+        raise ValueError("feed keys must be exact configured slugs")
+    if type(offset) is not int or offset<0 or (not partial and ("feed_keys" in data or "slot_offset" in data)):
+        raise ValueError("rotation and feed overrides require partial mode")
     ids=data["tournament_ids"]
     if not isinstance(ids,list) or not 1<=len(ids)<=(15 if partial else 5) or len(set(ids))!=len(ids) or any(type(x) is not int or x<=0 for x in ids):
         raise ValueError("one to five explicit provider tournament IDs required (up to 15 in partial mode)")
+    if offset >= ((len(ids)+4)//5)*len(feeds):
+        raise ValueError("slot offset outside approved plan")
     if type(data["window_days"]) is not int or not 1<=data["window_days"]<=7:
         raise ValueError("invalid window")
     if type(data["max_attempts"]) is not int or data["max_attempts"]!=4:
@@ -249,7 +259,7 @@ def board_identity_status(frozen, returned):
     return "SUPPLIER_IDENTITY_CONTINUITY_ONLY"
 
 
-def plan_board_slots(tournament_ids, books, max_board_attempts):
+def plan_board_slots(tournament_ids, books, max_board_attempts, *, offset=0):
     """Chunk-first ordering gives each configured feed a turn before next chunk."""
     slots = []
     for offset in range(0, len(tournament_ids), 5):
@@ -257,7 +267,12 @@ def plan_board_slots(tournament_ids, books, max_board_attempts):
         for book in books:
             slots.append({"slot": len(slots) + 1, "feed": book,
                           "tournament_ids": chunk.copy(),
-                          "status": "NOT_STARTED" if len(slots) < max_board_attempts else "DEFERRED_BUDGET"})
+                          "status": "DEFERRED_BUDGET"})
+    if not 0<=offset<len(slots):
+        raise ValueError("slot offset outside approved plan")
+    slots=slots[offset:]+slots[:offset]
+    for slot in slots[:max_board_attempts]:
+        slot["status"]="NOT_STARTED"
     return slots
 
 
@@ -320,7 +335,8 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     cycle_capacity=min(approval["max_attempts"],budget["cycle_limit"],budget["ledger_remaining"],verified_capacity)
     if cycle_capacity < (1 if partial else approval["max_attempts"]):
         raise OddspapiBudgetExceeded("verified subscription allowance depleted since observation")
-    slots=plan_board_slots(approval["tournament_ids"],BOOKS,cycle_capacity-1)
+    feeds=tuple(approval.get("feed_keys",BOOKS))
+    slots=plan_board_slots(approval["tournament_ids"],feeds,cycle_capacity-1,offset=approval.get("slot_offset",0))
     _claim(directory,approval["sha256"])
     end=cutoff+timedelta(days=approval["window_days"])
     frozen=get_census(source,cutoff=cutoff,start=cutoff,end=end)
@@ -337,6 +353,9 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     report["canonical_census_rows"]=[
         {key:value.isoformat() if isinstance(value,datetime) else value
          for key,value in row.items()} for row in frozen["fixtures"]]
+    report.update(partial_schedule=partial,configured_feeds=list(feeds),
+        excluded_configured_feeds=[book for book in BOOKS if book not in feeds],
+        collection_slots=slots,discovery_slot={"status":"NOT_STARTED"},request_intents=[])
     frozen_path=persist_private_report(directory,{**report,"phase":"FROZEN_BEFORE_DISCOVERY"})
     class ExpiringCap(OddspapiAttemptCap):
         def take(self):
@@ -358,10 +377,6 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             "phase":phase,**fields})
         receipts.append({"phase":phase,"file":path.name,"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
                          "verified_local_readback_at":clock().isoformat()})
-    report["partial_schedule"]=partial
-    report["collection_slots"]=slots
-    report["discovery_slot"]={"status":"NOT_STARTED"}
-    report["request_intents"]=[]
     active_slot=None
     def start_slot(slot):
         # Intent is persisted before invoking transport. A ledger reservation is
@@ -446,16 +461,20 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             slot.update(status="RECEIVED",receipt=receipt.isoformat())
             active_slot=None
             returned=[item["fixture"]["fixtureId"] for item in captured]
-            save("BOARD_RECEIVED",feed=book,request_started_at=sent.isoformat(),receipt=receipt.isoformat(),
+            save("BOARD_RECEIVED",feed=book,slot=slot["slot"],tournament_ids=slot["tournament_ids"],request_started_at=sent.isoformat(),receipt=receipt.isoformat(),
                  rows=captured,scoped_missing_fixture_ids=sorted({p["fixtureId"] for p in proposals if p["fixtureId"] is not None and _in_scope(p,slot["tournament_ids"])}-set(returned),key=str))
-            report["books"][book]={"returned_rows":len(board_rows),"captured_rows":len(captured),
-                "active_pair_reported":sum(x["review"]["status"]=="ACTIVE_PAIR_REPORTED_AT_RECEIPT" for x in captured)}
-        report["status"]=("ENGINEERING_PARTIAL_CAPTURED_UNQUALIFIED" if any(s["status"]=="DEFERRED_BUDGET" for s in slots)
+            counts=report["books"].setdefault(book,{"returned_rows":0,"captured_rows":0,"active_pair_reported":0})
+            counts["returned_rows"]+=len(board_rows)
+            counts["captured_rows"]+=len(captured)
+            counts["active_pair_reported"]+=sum(x["review"]["status"]=="ACTIVE_PAIR_REPORTED_AT_RECEIPT" for x in captured)
+        report["status"]=("ENGINEERING_PARTIAL_CAPTURED_UNQUALIFIED" if partial
                           else "ENGINEERING_CAPTURED_UNQUALIFIED")
     except Exception as exc:
         if active_slot is not None:
             active_slot["status"]="FAILED_OR_BLOCKED"
             active_slot["error_type"]=type(exc).__name__
+            if isinstance(exc,TransportError) and exc.kind=="PARSE":
+                active_slot["first_parser_rejection"]="MALFORMED_RESPONSE"
         # Never persist exception messages, headers, query strings or credentials.
         report["status"]="CAPTURE_STOPPED"
         report["error_type"]=type(exc).__name__
@@ -469,7 +488,7 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
     for slot in slots:
         if slot["status"]=="NOT_STARTED":
             slot["status"]="SKIPPED_AFTER_STOP"
-    report["missing_boards"]=[book for book in BOOKS if book not in report["books"]]
+    report["missing_boards"]=[book for book in feeds if book not in report["books"]]
     report["provider_attempt_slots"]=cap.used
     # Read the actual durable shared ledger. Attempt slots may have been
     # consumed before reservation, so never equate them with HTTP calls.

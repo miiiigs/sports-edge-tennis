@@ -290,7 +290,7 @@ def test_bounded_partial_plan_preserves_deferred_chunks(tmp_path):
     from sports_edge_tennis.live.isolated_rest_capture import plan_board_slots
     with pytest.raises(ValueError):
         approval(tmp_path,tournament_ids=list(range(1,7)))
-    a=approval(tmp_path,tournament_ids=list(range(1,7)),partial_schedule=True)
+    a=approval(tmp_path,tournament_ids=list(range(1,7)),partial_schedule=True,feed_keys=list(BOOKS))
     slots=plan_board_slots(a["tournament_ids"],BOOKS,2)
     assert len(slots)==6
     assert [s["status"] for s in slots]==["NOT_STARTED"]*2+["DEFERRED_BUDGET"]*4
@@ -302,7 +302,7 @@ def test_bounded_partial_plan_preserves_deferred_chunks(tmp_path):
 def test_partial_capture_does_not_exceed_shared_cycle_budget(db,tmp_path,migrated_postgres,monkeypatch):
     import psycopg
     monkeypatch.setenv("ODDSPAPI_PER_CYCLE_LIMIT","2")
-    a=approval(tmp_path,partial_schedule=True,tournament_ids=list(range(1,7)))
+    a=approval(tmp_path,partial_schedule=True,feed_keys=list(BOOKS),tournament_ids=list(range(1,7)))
     d=tmp_path/"partial"; d.mkdir(mode=0o700)
     calls=[]
     def reply(key,**kw):
@@ -322,3 +322,16 @@ def test_partial_capture_does_not_exceed_shared_cycle_budget(db,tmp_path,migrate
     assert r["status"]=="ENGINEERING_PARTIAL_CAPTURED_UNQUALIFIED"
     assert [s["status"] for s in r["collection_slots"]]==["RECEIVED"]+["DEFERRED_BUDGET"]*5
     assert r["original_time_qualified"]==0
+
+
+def test_partial_rotation_and_entitled_slug_validation(tmp_path):
+    from sports_edge_tennis.live.isolated_rest_capture import plan_board_slots
+    with pytest.raises(ValueError,match="explicit entitled"):
+        approval(tmp_path,partial_schedule=True)
+    with pytest.raises(ValueError,match="exact configured"):
+        approval(tmp_path,partial_schedule=True,feed_keys=["pinnacle"])
+    a=approval(tmp_path,partial_schedule=True,feed_keys=["bet365","1xbet"],
+        tournament_ids=list(range(1,7)),slot_offset=2)
+    slots=plan_board_slots(a["tournament_ids"],a["feed_keys"],2,offset=a["slot_offset"])
+    assert [(s["feed"],s["tournament_ids"]) for s in slots[:2]]==[("bet365",[6]),("1xbet",[6])]
+    assert all(s["status"]=="DEFERRED_BUDGET" for s in slots[2:])
