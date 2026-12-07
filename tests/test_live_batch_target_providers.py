@@ -308,7 +308,7 @@ def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path, pe
     assert live_calls[0]["pinnapi_key"] is None
     assert price_calls[0]["source_systems"] == ("SPORTRADAR",)
     assert discovery_calls[0][0] == "odds-key"
-    assert discovery_calls[0][1]["bookmakers"] == ("pinnacle+30",)
+    assert discovery_calls[0][1]["bookmakers"] is None
     assert board_calls[0][0] == "odds-key"
     assert board_calls[0][1]["tournament_ids"] == (303,)
     assert board_calls[0][1]["bookmakers"] == (

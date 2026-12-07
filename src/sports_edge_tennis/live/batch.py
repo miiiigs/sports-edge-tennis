@@ -1058,7 +1058,9 @@ def _run_batch(
                                         oddspapi_key,
                                         from_at=window_start,
                                         to_at=window_end,
-                                        bookmakers=(ODDSPAPI_SHARP_BOOKMAKER,),
+                                        # Discover identity even when no sharp price exists.
+                                        # Same single request; Manager qualification and caps unchanged.
+                                        bookmakers=None,
                                         ledger=discovery_ledger,
                                     )
                                 )

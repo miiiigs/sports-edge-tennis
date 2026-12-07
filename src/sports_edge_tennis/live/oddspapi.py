@@ -44,7 +44,7 @@ def fetch_oddspapi_tennis_fixtures(
     *,
     from_at: datetime,
     to_at: datetime,
-    bookmakers: Sequence[str] = (ODDSPAPI_SHARP_BOOKMAKER,),
+    bookmakers: Sequence[str] | None = (ODDSPAPI_SHARP_BOOKMAKER,),
     timeout: float = DEFAULT_TIMEOUT,
     base_url: str = ODDSPAPI_BASE_URL,
     clock: callable | None = None,
@@ -66,10 +66,14 @@ def fetch_oddspapi_tennis_fixtures(
         "from": _iso_z(from_at),
         "to": _iso_z(to_at),
         "statusId": 0,
-        "hasOdds": "true",
-        "bookmakers": ",".join(_clean_bookmakers(bookmakers)),
         "language": "en",
     }
+    # Identity discovery must not require an existing quote or a particular
+    # bookmaker. None explicitly selects the unpriced fixture discovery path;
+    # preserve the legacy filtered transport for other callers.
+    if bookmakers is not None:
+        params["hasOdds"] = "true"
+        params["bookmakers"] = ",".join(_clean_bookmakers(bookmakers))
     payload = _get_json(
         f"{base_url.rstrip('/')}/fixtures",
         params=params,
