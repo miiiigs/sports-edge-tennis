@@ -129,11 +129,11 @@ def test_issued_daily_ledger_preserves_run_a_across_degraded_run_b(db: psycopg.C
     t0 = datetime(2026, 9, 25, 9, 0, tzinfo=UTC)
     t1 = datetime(2026, 9, 25, 11, 0, tzinfo=UTC)
 
-    m1 = _seed_match(db, "Match One", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
-    m2 = _seed_match(db, "Match Two", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
-    m3 = _seed_match(db, "Match Three", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
-    m4 = _seed_match(db, "Match Four", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
-    m5 = _seed_match(db, "Match Five", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
+    m1 = _seed_match(db, "Match One", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
+    m2 = _seed_match(db, "Match Two", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
+    m3 = _seed_match(db, "Match Three", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
+    m4 = _seed_match(db, "Match Four", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
+    m5 = _seed_match(db, "Match Five", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
 
     # RUN A: m1..m4 Manager CONSENSUS; m1,m3 also a real Value Bet.
     run_a = _seed_run(

@@ -637,3 +637,26 @@ def test_fixture_revision_before_first_publication(db, scenario):
             _run_market(db,run_id)
         assert _fetchval(db,"SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,))==0
         assert _fetchval(db,"SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,))==3
+
+
+@pytest.mark.parametrize("start_offset_seconds", [0, -1])
+def test_first_publication_at_or_after_fixture_start_is_rejected(db, start_offset_seconds):
+    from sports_edge_tennis.publication import validate_fixture_at_publication
+
+    _, match_id = _setup_consensus(db)
+    start = _utc(10, 46) + timedelta(seconds=start_offset_seconds)
+    observed = _utc(10, 44)
+    db.execute("""
+        INSERT INTO match_versions (
+            match_id,player_1_id,player_2_id,match_start_at,tour_scope,
+            competition_tier,surface,round_code,best_of_sets,qualifying_flag,
+            match_status,source_observed_at,as_of)
+        SELECT match_id,player_1_id,player_2_id,%s,tour_scope,
+               competition_tier,surface,round_code,best_of_sets,qualifying_flag,
+               match_status,%s,%s
+        FROM match_versions WHERE match_id=%s
+        ORDER BY as_of DESC,match_version_id DESC LIMIT 1
+    """, (start,observed,observed,match_id))
+    with pytest.raises(PublicationError,match="fixture not scheduled in the future"):
+        validate_fixture_at_publication(db,match_id=match_id,
+            decision_as_of=_utc(10,45),published_at=_utc(10,46))
