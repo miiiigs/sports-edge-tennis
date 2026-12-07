@@ -59,11 +59,17 @@ def original_a2_disposition(target):
         return "UNKNOWN", "MISSING_FIXTURE_ROW"
     if not isinstance(target.original_a2_source_reference, str) or not target.original_a2_source_reference.strip():
         return "UNKNOWN", "MISSING_ORIGINAL_A2_REFERENCE"
-    status = target.original_a2_status
-    p = target.original_a2_p1
-    reason = target.original_a2_abstain_reason
+    if any(type(i) is not int or i <= 0 for i in (target.prediction_id, target.prediction_run_id)):
+        return "UNKNOWN", "INVALID_ORIGINAL_A2_RECORD_ID"
+    return _classify_a2_status(target.original_a2_status, target.original_a2_p1,
+                               target.original_a2_abstain_reason)
+
+
+def _classify_a2_status(status, p, reason):
     if status == "PREDICTED":
-        if not isinstance(p, Decimal) or not p.is_finite() or not 0 < p < 1 or reason is not None:
+        # A stored endpoint probability still counts as participation, even
+        # though the five-arm scorer rejects endpoints for log loss.
+        if not isinstance(p, Decimal) or not p.is_finite() or not 0 <= p <= 1 or reason is not None:
             return "UNKNOWN", "INCONSISTENT_ORIGINAL_A2_PREDICTION"
         return "PREDICTED", None
     if status == "ABSTAINED":
@@ -85,7 +91,10 @@ def _participation(target_by_match, expected):
     for mid in expected:
         status, reason = original_a2_disposition(target_by_match.get(mid))
         counts[status] += 1
-        fixture_status[str(mid)] = {"status": status, "reason": reason}
+        target = target_by_match.get(mid)
+        fixture_status[str(mid)] = {"status": status, "reason": reason,
+                                    "prediction_id": target.prediction_id if target else None,
+                                    "prediction_run_id": target.prediction_run_id if target else None}
         if status == "ABSTAINED":
             abstain_reasons[reason] += 1
         elif status == "UNKNOWN":
@@ -138,3 +147,90 @@ def run_bound(targets, reviewed_by_prediction_id, original_a1_by_match, *,
                   freeze_reference=freeze_reference, external_freeze_verified=False,
                   original_a1_references_verified=False, production_promotion=False)
     return result
+
+
+def load_original_a2_records(conn, anchors):
+    """Read exact same-run A2 rows for frozen A1 anchors; never choose a reissue.
+
+    Anchors are (A1 prediction ID, match ID, run ID, as_of, created_at) tuples
+    extracted from the hash-verified archive by the operator. The caller must
+    use a read-only transaction. This census is not feature/rights/receipt proof.
+    Raw stored probability and selection side are preserved, not reoriented.
+    """
+    anchors = list(anchors)
+    if not anchors:
+        raise ValueError("empty original A1 anchor register")
+    for anchor in anchors:
+        if (len(anchor) != 5 or any(type(i) is not int or i <= 0 for i in anchor[:3])
+                or any(not isinstance(x, datetime) or x.utcoffset() is None for x in anchor[3:])
+                or anchor[3] > anchor[4]):
+            raise ValueError("invalid original A1 anchor")
+    if any(len({a[i] for a in anchors}) != len(anchors) for i in (0, 1)):
+        raise ValueError("duplicate original A1 prediction or fixture")
+    if conn.execute("SHOW transaction_read_only").fetchone()[0] != "on":
+        raise ValueError("original A2 extraction requires a read-only transaction")
+    rows = conn.execute(
+        """
+        WITH anchors AS (
+            SELECT * FROM unnest(%s::bigint[], %s::bigint[], %s::bigint[],
+                                 %s::timestamptz[], %s::timestamptz[])
+            AS f(a1_id, match_id, run_id, cutoff, a1_created_at)
+        )
+        SELECT f.match_id, f.a1_id, f.run_id, a1.prediction_id,
+               a2.prediction_id, a2.prediction_status::text, a2.selection_side,
+               a2.win_probability, a2.probability_representation,
+               a2.abstain_reason_code, a2.as_of, a2.created_at,
+               a2.model_version, a2.feature_version, a2.prediction_locked_at,
+               a2.agent_config_version_id
+        FROM anchors f
+        LEFT JOIN predictions a1 ON a1.prediction_id = f.a1_id
+            AND a1.match_id = f.match_id AND a1.prediction_run_id = f.run_id
+            AND a1.as_of = f.cutoff AND a1.created_at = f.a1_created_at
+            AND a1.agent_code = 'AGENT_1_SURFACE_ELO'
+        LEFT JOIN predictions a2 ON a2.match_id = a1.match_id
+            AND a2.prediction_run_id = a1.prediction_run_id
+            AND a2.agent_code = 'AGENT_2_HIERARCHICAL_MARKOV'
+        ORDER BY f.match_id
+        """,
+        tuple(list(column) for column in zip(*anchors)),
+    ).fetchall()
+    by_match = {a[1]: a for a in anchors}
+    if (len(rows) != len(anchors) or {r[0] for r in rows} != set(by_match)):
+        raise ValueError("original A2 join did not preserve frozen membership")
+    counts = Counter()
+    abstentions = Counter()
+    unknowns = Counter()
+    records = []
+    for row in rows:
+        (mid, a1_id, run_id, matched_a1, a2_id, status, side, probability,
+         representation, reason, cutoff, created, model, feature, locked, config_id) = row
+        if matched_a1 is None:
+            disposition, failure = "UNKNOWN", "ORIGINAL_A1_ANCHOR_NOT_FOUND"
+        elif a2_id is None:
+            disposition, failure = "UNKNOWN", "ORIGINAL_A2_ROW_NOT_FOUND"
+        elif cutoff != by_match[mid][3]:
+            disposition, failure = "UNKNOWN", "ORIGINAL_A2_CUTOFF_MISMATCH"
+        elif (status == "PREDICTED" and side not in (1, 2)) or (status == "ABSTAINED" and side is not None):
+            disposition, failure = "UNKNOWN", "INCONSISTENT_ORIGINAL_A2_SELECTION"
+        else:
+            disposition, failure = _classify_a2_status(status, probability, reason)
+        counts[disposition] += 1
+        if disposition == "UNKNOWN":
+            unknowns[failure] += 1
+        elif disposition == "ABSTAINED":
+            abstentions[failure] += 1
+        records.append({"match_id": mid, "a1_prediction_id": a1_id,
+                        "prediction_run_id": run_id, "a2_prediction_id": a2_id,
+                        "status": disposition, "reason": failure, "stored_status": status,
+                        "stored_selection_side": side, "stored_win_probability": probability,
+                        "probability_representation": representation,
+                        "stored_abstain_reason": reason, "as_of": cutoff,
+                        "created_at": created, "prediction_locked_at": locked,
+                        "model_version": model, "feature_version": feature,
+                        "agent_config_version_id": config_id})
+    return {"eligible": len(anchors), "predicted": counts["PREDICTED"],
+            "abstained": counts["ABSTAINED"], "unknown": counts["UNKNOWN"],
+            "abstention_reasons": dict(abstentions), "unknown_reasons": dict(unknowns),
+            "frozen_membership_sha256": membership_digest(by_match),
+            "records": records, "independent_original_status_verified": False,
+            "production_promotion": False}

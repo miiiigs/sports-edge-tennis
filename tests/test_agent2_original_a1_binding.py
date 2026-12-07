@@ -63,3 +63,55 @@ def test_unknown_or_inconsistent_original_status_never_enters_strict_pair(change
     assert r["original_a2_participation"]["unknown"]==1
     assert r["original_a2_participation"]["unknown_reasons"]=={reason:1}
     assert r["paired_settled"]==0 and r["exclusions"]=={reason:1}
+
+
+def test_persisted_endpoint_is_participation_not_necessarily_scoring_support():
+    from sports_edge_tennis.validation.agent2_original_a1_binding import original_a2_disposition
+    t,_=inputs()
+    for probability in (Decimal("0"), Decimal("1")):
+        assert original_a2_disposition(replace(t,original_a2_status="PREDICTED",
+            original_a2_source_reference="synthetic",original_a2_p1=probability))==("PREDICTED",None)
+
+
+def test_original_a2_extractor_preserves_missing_anchors_on_migrated_postgres(db):
+    from sports_edge_tennis.validation.agent2_original_a1_binding import load_original_a2_records
+    t,_=inputs()
+    anchors=[(89,999,10,t.cutoff,t.original_created_at),
+             (91,1000,10,t.cutoff,t.original_created_at)]
+    with pytest.raises(ValueError,match="read-only"):
+        load_original_a2_records(db,anchors)
+    with db.transaction():
+        db.execute("SET TRANSACTION READ ONLY")
+        result=load_original_a2_records(db,anchors)
+    assert (result["eligible"],result["predicted"],result["abstained"],result["unknown"])==(2,0,0,2)
+    assert result["unknown_reasons"]=={"ORIGINAL_A1_ANCHOR_NOT_FOUND":2}
+    assert [r["match_id"] for r in result["records"]]==[999,1000]
+    assert result["frozen_membership_sha256"]==membership_digest([999,1000])
+
+
+def test_original_a2_extractor_classifies_exact_rows_without_substitution():
+    from unittest.mock import Mock
+    from sports_edge_tennis.validation.agent2_original_a1_binding import load_original_a2_records
+    t,_=inputs()
+    anchors=[(89,999,10,t.cutoff,t.original_created_at),
+             (91,1000,10,t.cutoff,t.original_created_at),
+             (93,1001,10,t.cutoff,t.original_created_at),
+             (95,1002,10,t.cutoff,t.original_created_at)]
+    db=Mock()
+    db.execute.return_value.fetchone.return_value=("on",)
+    db.execute.return_value.fetchall.return_value=[
+        (999,89,10,89,88,"PREDICTED",2,Decimal(".7"),"agent2_raw_probability_v1",None,
+         t.cutoff,t.original_created_at,"model","feature",t.original_created_at,1),
+        (1000,91,10,91,90,"ABSTAINED",None,None,None,None,
+         t.cutoff,t.original_created_at,"model","feature",t.original_created_at,1),
+        (1001,93,10,93,None,None,None,None,None,None,None,None,None,None,None,None),
+        (1002,95,10,95,94,"PREDICTED",1,Decimal(".8"),"agent2_raw_probability_v1",None,
+         t.cutoff+timedelta(seconds=1),t.original_created_at,"model","feature",t.original_created_at,1),
+    ]
+    result=load_original_a2_records(db,anchors)
+    assert (result["predicted"],result["abstained"],result["unknown"])==(1,1,2)
+    assert result["abstention_reasons"]=={"UNKNOWN_LEGACY_ABSTENTION_REASON":1}
+    assert result["unknown_reasons"]=={"ORIGINAL_A2_ROW_NOT_FOUND":1,"ORIGINAL_A2_CUTOFF_MISMATCH":1}
+    assert result["records"][0]["stored_selection_side"]==2
+    assert result["records"][0]["stored_win_probability"]==Decimal(".7")
+    assert not result["independent_original_status_verified"]
