@@ -238,7 +238,7 @@ def load_original_a2_records(conn, anchors):
 
 # Pinned historical A1 archive: census only, not an independently certified A2
 # experiment register or original feature snapshot.
-FROZEN_A1_ARCHIVE_SHA256 = "f354c53ea236360a45f7fe114578985aa9bb5320ef297dc9123eb0f17d349b18"
+FROZEN_A1_ARCHIVE_SHA256 = "0b662ad741b6555f4f0a8aa34c248c3ab013f71dd5ef8783df66478cb5fe0d34"
 FROZEN_A1_ARCHIVE_PATH = "docs/research/evidence/a1_selective_population_20261126.csv"
 
 
