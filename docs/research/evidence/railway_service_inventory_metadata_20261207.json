@@ -1,0 +1,444 @@
+[
+  {
+    "service_id": "3e66e9c3-6bd8-4d12-9982-10f0a7a044f0",
+    "name": "Postgres",
+    "kind": "DATABASE",
+    "source": {
+      "repo": null,
+      "image": "ghcr.io/railwayapp-templates/postgres-ssl:16"
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": false,
+    "cron": null,
+    "replicas": null,
+    "start_command": "docker-entrypoint.sh postgres",
+    "deployment_created_at": "2026-09-07T09:25:27.667Z",
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "51139141-be90-4811-9726-54529f506c31",
+    "name": "Postgres-Sdqz",
+    "kind": "DATABASE",
+    "source": {
+      "repo": null,
+      "image": "ghcr.io/railwayapp-templates/postgres-ssl:18"
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": false,
+    "cron": null,
+    "replicas": null,
+    "start_command": null,
+    "deployment_created_at": "2026-09-07T12:03:56.651Z",
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "8509168d-b6ca-4bf1-854f-5431dfa8db06",
+    "name": "tennis-0021-migration-check-20261030",
+    "kind": "IMAGE_JOB",
+    "source": {
+      "repo": null,
+      "image": "postgres:18"
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "sh -ec 'printf \"%s\\n\" \"$AUDIT_QUERY_SQL\" | psql --dbname=\"$MIGRATION_DB_URL\" -X -v ON_ERROR_STOP=1; echo MATCH_133978_VERIFY_COMPLETE'",
+    "deployment_created_at": "2026-11-19T07:04:09.769Z",
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "e621cbf9-5589-4d20-ae3f-a7ec3588bd52",
+    "name": "tennis-a2-backfill-once",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -c \"print('tennis-a2-backfill-once retired after verified A2 regime; no action')\"",
+    "deployment_created_at": "2026-12-03T08:51:23.219Z",
+    "branch": "main",
+    "commit": "f62a49de0c438e46b1169b072e3ccb2a321fc9bf"
+  },
+  {
+    "service_id": "64226772-33c4-4d86-bcb6-bdc6f9ac8459",
+    "name": "tennis-a2-backfill-run-20260918",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": null,
+    "deployment_stopped": false,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -c \"print('tennis-a2-backfill-run-20260918 retired after verified A2 regime; no action')\"",
+    "deployment_created_at": null,
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "63b1c06a-d5f9-4929-9ab0-1ad3f8a1cfcc",
+    "name": "tennis-aged-results-repair-preview-20261117",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.validation.aged_pending_result_repair",
+    "deployment_created_at": "2026-12-03T08:51:23.219Z",
+    "branch": "fix/tennis-append-only-aged-result-recovery-20261117",
+    "commit": "b52a86c78153573a97aed44cde9a256c5bc20dc0"
+  },
+  {
+    "service_id": "bb3a2bc9-a198-401c-9190-12cbf562f9ba",
+    "name": "tennis-dashboard",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": false,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -m pip install --quiet . && exec python -m uvicorn sports_edge_tennis.dashboard.production_app:app --host 0.0.0.0 --port $PORT",
+    "deployment_created_at": "2026-12-02T13:45:38.376Z",
+    "branch": "review/dec02-dashboard-halt-gate-20261202",
+    "commit": "3ca20c2f853c1d8c4f42b932cdb6efb0484b33c0"
+  },
+  {
+    "service_id": "017a1ffe-25c4-4779-8092-d9281cf7d710",
+    "name": "tennis-identity-backfill-executor",
+    "kind": "IMAGE_JOB",
+    "source": {
+      "repo": null,
+      "image": "python:3.13-slim"
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": 1,
+    "start_command": "sh -lc 'pip install --quiet \"psycopg[binary]\" && python -c \"$IDENTITY_DB_PREVIEW_SCRIPT\"'",
+    "deployment_created_at": "2026-09-22T17:00:38.999Z",
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "2185bc2f-2c9c-4248-a5a7-2063ef4a41fd",
+    "name": "tennis-live-failover-once",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -c \"print('Tennis failover service idle; no batch executed')\"",
+    "deployment_created_at": "2026-12-03T08:51:23.220Z",
+    "branch": "main",
+    "commit": "cbd6635a556bf4e3087d81dff70e673dda0eb302"
+  },
+  {
+    "service_id": "4bf96d81-43e4-4a25-b162-cf20d86ce63b",
+    "name": "tennis-live-runner",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "CRASHED",
+    "deployment_stopped": true,
+    "cron": "0 * * * *",
+    "replicas": 1,
+    "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+    "deployment_created_at": "2026-12-07T10:04:26.774Z",
+    "branch": "fix/tennis-aligned-five-day-rolling-20261028",
+    "commit": "ad65894f553d550d647341bf601e1ef92851b95a"
+  },
+  {
+    "service_id": "cd5cd025-16a0-4080-a3d1-91ce0462d1df",
+    "name": "tennis-oddspapi-shadow-once",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": null,
+    "deployment_stopped": false,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.oddspapi_shadow --days 3",
+    "deployment_created_at": null,
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "a3bef4bc-0004-42f1-bfef-4eea25f07587",
+    "name": "tennis-pre0021-pg-backup-20261030",
+    "kind": "IMAGE_JOB",
+    "source": {
+      "repo": null,
+      "image": "postgres:18"
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "sh -c 'set -eu\necho DEC02_MIGRATION_CATALOG_START\nPGOPTIONS=\"-c default_transaction_read_only=on -c statement_timeout=10000\" PGCONNECT_TIMEOUT=10 psql -X -v ON_ERROR_STOP=1 -d \"$TENNIS_BACKUP_SOURCE_URL\" <<'\\''SQL'\\''\nBEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSELECT now() AT TIME ZONE '\\''UTC'\\'' AS measured_utc, current_setting('\\''transaction_read_only'\\'') AS read_only, current_setting('\\''server_version_num'\\'') AS server_version_num, pg_database_size(current_database()) AS db_bytes;\nWITH required(stage,name) AS (VALUES ('\\''CORE'\\'','\\''players'\\''),('\\''CORE'\\'','\\''predictions'\\''),('\\''CORE'\\'','\\''prediction_runs'\\''),('\\''CORE'\\'','\\''match_versions'\\''),('\\''CORE'\\'','\\''raw_odds_observations'\\''),('\\''CORE'\\'','\\''decisions'\\''),('\\''CORE'\\'','\\''publication_control_events'\\''),('\\''0023'\\'','\\''prediction_feature_snapshots'\\''),('\\''0024'\\'','\\''oddspapi_event_identity_history'\\''),('\\''0025'\\'','\\''player_name_versions'\\''),('\\''0025'\\'','\\''player_alias_versions'\\''),('\\''0025'\\'','\\''identity_resolution_provenance'\\''),('\\''0026'\\'','\\''forward_experiment_freezes'\\''),('\\''0026'\\'','\\''forward_originals'\\''),('\\''0026'\\'','\\''forward_delivery_events'\\''),('\\''0026'\\'','\\''forward_settlement_events'\\''),('\\''0026'\\'','\\''forward_fixture_expectations'\\''))\nSELECT stage,count(*) AS expected,count(t.tablename) AS present,string_agg(r.name,'\\'','\\'' ORDER BY r.name) FILTER(WHERE t.tablename IS NULL) AS missing FROM required r LEFT JOIN pg_catalog.pg_tables t ON t.schemaname='\\''public'\\'' AND t.tablename=r.name GROUP BY stage ORDER BY stage;\nSELECT count(*) AS invalid_public_indexes FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='\\''public'\\'' AND NOT i.indisvalid;\nSELECT count(*) AS blocked_sessions FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0;\nROLLBACK;\nSQL\necho DEC02_MIGRATION_CATALOG_COMPLETE\n'",
+    "deployment_created_at": "2026-12-02T10:12:40.401Z",
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "d2189d18-4aad-4fc4-9062-c6a0e39d7af5",
+    "name": "tennis-provider-rehearsal",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "sh -lc 'python -m pip install . >/dev/null 2>&1 && python -c \"$IDENTITY_DB_PREVIEW_STDERR_SCRIPT\"; rc=$?; echo PREVIEW_RC=$rc >&2; sleep 60; exit $rc'",
+    "deployment_created_at": "2026-09-22T17:50:11.816Z",
+    "branch": "main",
+    "commit": "8ef434ede7f74a47bcfb6c0283ad8d964ae13dc7"
+  },
+  {
+    "service_id": "03b1e12d-3ce0-48e8-959b-a3e6f965354e",
+    "name": "tennis-replay-official",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "echo 'tennis-replay-official scratch service disabled; use PR #184 / tennis-replay-once for V1.1 validation'",
+    "deployment_created_at": "2026-09-26T04:23:22.118Z",
+    "branch": "ops/p2a-official-replay-870870c",
+    "commit": "98a6820c157812430835080d624eb439ed84668b"
+  },
+  {
+    "service_id": "e5d2347a-76fa-468d-8291-e01da3fb7735",
+    "name": "tennis-replay-once",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "echo 'full replay paused: optimize PIT snapshot reuse before rerun'",
+    "deployment_created_at": "2026-09-26T04:23:22.118Z",
+    "branch": "ops/p2a-official-replay-870870c",
+    "commit": "98a6820c157812430835080d624eb439ed84668b"
+  },
+  {
+    "service_id": "d9bb3938-30db-4e00-9e7f-80a5b5e8d514",
+    "name": "tennis-replay-v2-final",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": false,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -m pip install . >/dev/null && python ops/replay/run_current_system_v2_20260926.py && echo REPLAY_ARTIFACT_SERVER_READY && python -m http.server 8080 --directory artifacts/replay-v2-final-a1",
+    "deployment_created_at": "2026-09-26T15:22:19.913Z",
+    "branch": "ops/current-system-replay-v2-final-20260926",
+    "commit": "e1cb79b107081c70cedc3437db3cd447a94063cf"
+  },
+  {
+    "service_id": "e1a993ad-2f57-4fcf-9623-546628d870d8",
+    "name": "tennis-replay-v2-once",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -m pip install --quiet . && python -c \"import os,psycopg,json; from sports_edge_tennis.dashboard.aligned_model_picks import aligned_production_model_picks_cte as cte; c=psycopg.connect(os.environ['TENNIS_DATABASE_URL'],options='-c default_transaction_read_only=on'); print('ODDSPAPI_SOURCE_ID_GLOBAL '+json.dumps(c.execute(\\\"SELECT source_system,count(DISTINCT match_id),count(*) FROM match_source_ids GROUP BY source_system ORDER BY count(DISTINCT match_id) DESC LIMIT 25\\\").fetchall())); q=\\\"WITH \\\"+cte()+\\\" SELECT COALESCE(msi.source_system,'NONE') AS provider,count(DISTINCT p.match_id) AS distinct_first_issued_matches, count(msi.match_source_id) AS source_ids FROM aligned_model_picks p LEFT JOIN match_source_ids msi ON msi.match_id=p.match_id WHERE p.picked_at<='2026-11-20T21:30:00Z' GROUP BY COALESCE(msi.source_system,'NONE') ORDER BY count(DISTINCT p.match_id) DESC\\\"; print('ODDSPAPI_FIRST_ISSUED_MAPS '+json.dumps(c.execute(q).fetchall())); c.close()\"",
+    "deployment_created_at": "2026-12-03T08:51:23.219Z",
+    "branch": "fix/tennis-aligned-five-day-rolling-20261028",
+    "commit": "9801175829b2e0f50d2a714509199e28fbad96c5"
+  },
+  {
+    "service_id": "04018b5b-28b3-4b82-a39e-0ed43dd2729f",
+    "name": "tennis-results-test",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "echo 'temporary validation service disabled'",
+    "deployment_created_at": "2026-09-26T09:18:51.858Z",
+    "branch": "feat/aligned-live-history-20260926",
+    "commit": "648528670ed8c15f5de44a806e5b06b91211c805"
+  },
+  {
+    "service_id": "11d7cda4-efd0-4013-a805-ae8a6ba8c3e8",
+    "name": "tennis-sportradar-identity-apply",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": null,
+    "deployment_stopped": false,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -m pytest -q tests/test_sportradar_identity_apply.py tests/test_sportradar_canonical_link_audit.py",
+    "deployment_created_at": null,
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "29dd8aea-994e-4a84-867d-9fa168daa8a3",
+    "name": "tennis-sportradar-identity-apply-clean",
+    "kind": "IMAGE_JOB",
+    "source": {
+      "repo": null,
+      "image": "python:3.13-slim"
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "sh -lc 'pip install --quiet \"psycopg[binary]\" >/dev/null 2>&1; python -c \"$IDENTITY_DB_PREVIEW_STDERR_SCRIPT\"; rc=$?; echo PREVIEW_RC=$rc >&2; exit $rc'",
+    "deployment_created_at": "2026-09-22T17:49:28.479Z",
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "dead6786-71cd-4975-ad1e-fb961b4d5dac",
+    "name": "tennis-sportradar-identity-apply-v2",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "FAILED",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": 1,
+    "start_command": "python -m pip install . >/dev/null 2>&1 && python ops/validation/sportradar_retirement_detail_probe_20260923.py",
+    "deployment_created_at": "2026-09-22T17:15:24.780Z",
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "18b1a179-a572-4281-99c0-62a5c8cdef43",
+    "name": "tennis-sportradar-probe-once",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": null,
+    "deployment_stopped": false,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -c \"import os,urllib.request,json; b=os.environ['DASH_URL'].rstrip('/'); b=b if b.startswith('http') else 'http://'+b; u=b+'/api/dashboard/today?date=2026-09-27'; data=json.loads(urllib.request.urlopen(u,timeout=20).read()); print('TODAY_API='+json.dumps(data,sort_keys=True))\"",
+    "deployment_created_at": null,
+    "branch": null,
+    "commit": null
+  },
+  {
+    "service_id": "168c014b-9893-4904-a86b-ae4499b839ef",
+    "name": "tennis-sportradar-terminal-probe",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": false,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -c \"print('VALIDATION_IDLE')\"",
+    "deployment_created_at": "2026-09-25T09:16:08.513Z",
+    "branch": "investigate/sportradar-terminal-stats-20260923",
+    "commit": "c9ba062ccd9b549d569eae8e601cb407e7692e40"
+  },
+  {
+    "service_id": "e749a48f-a7d9-4ac1-a62e-2db1e2047d17",
+    "name": "tennis-ui-test",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "echo 'temporary validation service disabled'",
+    "deployment_created_at": "2026-09-26T05:16:42.757Z",
+    "branch": "feat/weak-bet-filter-20260926",
+    "commit": "1acd7c033615c5780503a83406d7080e1a639178"
+  },
+  {
+    "service_id": "548f4310-7872-4efd-a951-ee842da9407e",
+    "name": "tennis-validation-runner",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": "10 8 * * *",
+    "replicas": 1,
+    "start_command": "python -m pip install --quiet . && (python -m sports_edge_tennis.live.history_refresh_dispatch --start-date 2026-01-01 --chunk-days 7 --max-attempts 3 --min-chunk-days 1 --settle-lag-days 2; history_rc=$?; python -m sports_edge_tennis.live.a3_h2h_probe --max-pairs 10 --horizon-days 3 || true; python -c \"import os; from datetime import datetime, timezone; import psycopg; from sports_edge_tennis.settlement import settle_type_a_match_winner_decisions; dsn=os.environ.get('TENNIS_DATABASE_URL') or os.environ.get('DATABASE_URL'); assert dsn, 'NO_DATABASE'; conn=psycopg.connect(dsn, autocommit=True); outcome=settle_type_a_match_winner_decisions(conn, settled_at=datetime.now(timezone.utc)); conn.close(); print(f'SETTLEMENT eligible={outcome.eligible_decisions} pending_results={outcome.pending_results} inserted={outcome.inserted} existing={outcome.existing} won={outcome.won} lost={outcome.lost} void={outcome.void} cancelled={outcome.cancelled}', flush=True)\"; settlement_rc=$?; if [ \"$history_rc\" -ne 0 ]; then exit \"$history_rc\"; fi; exit \"$settlement_rc\")",
+    "deployment_created_at": "2026-12-03T08:51:23.220Z",
+    "branch": "main",
+    "commit": "b6b7e506687172a0b08441bb006013d131a19fcd"
+  },
+  {
+    "service_id": "95d0c5aa-bb1e-485d-b168-450297b500f0",
+    "name": "tennis-walkover-provider-dryrun-20261030",
+    "kind": "APP_SERVICE",
+    "source": {
+      "repo": "miiiigs/sports-edge-tennis",
+      "image": null
+    },
+    "deployment_status": "SUCCESS",
+    "deployment_stopped": true,
+    "cron": null,
+    "replicas": null,
+    "start_command": "python -m pip install --quiet . && python -m sports_edge_tennis.validation.reviewed_pending_result_recovery --apply --expected-proof-sha 6bbbfbc0a879921d90b6150f82788fc704a43f4e049c9421c43ce32209eec59f",
+    "deployment_created_at": "2026-12-03T08:51:23.218Z",
+    "branch": "fix/tennis-aligned-five-day-rolling-20261028",
+    "commit": "291869fb9c4eeec74b69235cec0f7eb69e6dd6e4"
+  }
+]

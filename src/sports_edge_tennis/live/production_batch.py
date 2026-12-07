@@ -953,7 +953,10 @@ def main(argv: list[str] | None = None) -> int:
         f"owner={lock_info.owner} reentrant={int(lock_info.reentrant)}"
     )
     try:
-        status = _run_batch(dsn, argv)
+        from sports_edge_tennis.performance.shadow_strategy import existing_shadow_schema_only
+
+        with existing_shadow_schema_only():
+            status = _run_batch(dsn, argv)
     except Exception as exc:
         _log(
             "PRODUCTION_CYCLE_OUTCOME status=EXCEPTION "
@@ -1025,12 +1028,47 @@ def _settlement_cycle(dsn: str, *, settled_at: datetime) -> bool:
     return True
 
 
+def _verify_existing_runner_schema(conn, *, require_oddspapi: bool):
+    # Lazy import avoids a module cycle with the reused read-only sentinels.
+    from sports_edge_tennis.validation.runner_release_preflight import inspect_runner_schema
+
+    return inspect_runner_schema(conn, require_oddspapi=require_oddspapi)
+
+
 def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
     shadow_cycle_started_at = datetime.now(timezone.utc)
 
     try:
+        configured_authority = load_provider_authority(os.environ)
+    except (ValueError, RuntimeError) as exc:
+        # Preserve the established cutover diagnostic without logging arbitrary
+        # configuration values (which may contain sensitive data).
+        reason = ("TARGET_RUNTIME_NOT_ACTIVATABLE"
+                  if "TARGET_RUNTIME_NOT_ACTIVATABLE" in str(exc)
+                  else "CONFIGURATION_REJECTED")
+        _log(f"PROVIDER_AUTHORITY_BLOCKED error_type={type(exc).__name__} reason={reason}")
+        return 2
+
+    # Check the configured primary prerequisites before resolving the circuit:
+    # recovery probes can contact a provider. Conservative if fallback might
+    # otherwise be usable; schema repair must be an explicit operation.
+    try:
         with psycopg.connect(dsn, autocommit=True) as conn:
-            configured_authority = load_provider_authority(os.environ)
+            report = _verify_existing_runner_schema(
+                conn, require_oddspapi=configured_authority.odds_mode == TARGET_ODDS_MODE
+            )
+    except (psycopg.Error, OSError, RuntimeError, ValueError) as exc:
+        _log(f"SCHEMA_BOOTSTRAP_FAILED error_type={type(exc).__name__} mode=VERIFY_ONLY")
+        return 2
+    missing = sorted(name for name, ready in report["checks"].items() if not ready)
+    if not report["sentinels_ready"] or missing:
+        _log("SCHEMA_BOOTSTRAP_FAILED mode=VERIFY_ONLY missing=" + ",".join(missing))
+        return 2
+    _log("SCHEMA_PREFLIGHT status=EXISTING mode=VERIFY_ONLY "
+         f"publication_control={report['publication_control']}")
+
+    try:
+        with psycopg.connect(dsn, autocommit=True) as conn:
             provider_decision = _resolve_provider_decision(
                 conn, configured_authority, env=os.environ
             )
@@ -1042,65 +1080,15 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
         return 2
 
     provider_authority = provider_decision.authority
+    if (provider_authority.odds_mode == TARGET_ODDS_MODE
+            and configured_authority.odds_mode != TARGET_ODDS_MODE):
+        _log("PROVIDER_AUTHORITY_BLOCKED reason=UNVERIFIED_ODDS_SCOPE")
+        return 2
     _log(
         "PROVIDER_AUTHORITY "
         f"data={provider_authority.data_mode} odds={provider_authority.odds_mode} "
         f"circuit={provider_decision.state} reason={provider_decision.reason}"
     )
-
-    try:
-        with psycopg.connect(dsn, autocommit=True) as conn:
-            schema_status = _ensure_quarter_kelly_schema(conn)
-            publication_control_status = _ensure_publication_control_schema(conn)
-            model_identity_bridge_status = ensure_model_identity_bridge_schema(conn)
-            strict_manager_v2_status = _ensure_strict_manager_v2_schema(conn)
-            prediction_abstention_status = _ensure_prediction_abstention_reason_schema(conn)
-            tournament_identity_corrections_status = (
-                _ensure_tournament_identity_corrections_schema(conn)
-            )
-            provider_fixture_metadata_status = (
-                _ensure_provider_fixture_metadata_schema(conn)
-            )
-            a3_support_diagnostics_status = (
-                _ensure_a3_support_diagnostics_schema(conn)
-            )
-            oddspapi_ledger_status = "SKIPPED_LEGACY_ODDS"
-            if provider_authority.odds_mode == TARGET_ODDS_MODE:
-                oddspapi_ledger_status = _ensure_oddspapi_ledger_schema(conn)
-    except (psycopg.Error, OSError, RuntimeError) as exc:
-        _log(f"SCHEMA_BOOTSTRAP_FAILED error_type={type(exc).__name__}")
-        return 2
-
-    _log(f"SCHEMA_QUARTER_KELLY status={schema_status} migration=0010")
-    _log(
-        "SCHEMA_PUBLICATION_CONTROL "
-        f"status={publication_control_status} migration=0012"
-    )
-    _log(
-        "SCHEMA_MODEL_IDENTITY_BRIDGE "
-        f"status={model_identity_bridge_status} migration=0013"
-    )
-    _log(
-        "SCHEMA_STRICT_MANAGER_V2 "
-        f"status={strict_manager_v2_status} migration=0014 selected={os.environ.get('TENNIS_MANAGER_POLICY_VERSION', 'v1')}"
-    )
-    _log(
-        "SCHEMA_PREDICTION_ABSTENTION "
-        f"status={prediction_abstention_status} migration=0017"
-    )
-    _log(
-        "SCHEMA_TOURNAMENT_IDENTITY_CORRECTIONS "
-        f"status={tournament_identity_corrections_status} migration=0018"
-    )
-    _log(
-        "SCHEMA_PROVIDER_FIXTURE_METADATA "
-        f"status={provider_fixture_metadata_status} migration=0019"
-    )
-    _log(
-        "SCHEMA_A3_SUPPORT_DIAGNOSTICS "
-        f"status={a3_support_diagnostics_status} migration=0020"
-    )
-    _log(f"SCHEMA_ODDSPAPI_LEDGER status={oddspapi_ledger_status} migration=0015")
 
     _live_batch_gap_cycle(
         dsn,
@@ -1130,16 +1118,19 @@ def _run_batch(dsn: str, argv: list[str] | None = None) -> int:
     def capture_live_summary(summary: dict[str, int | tuple[int, ...]]) -> None:
         live_summary.update(summary)
 
-    live_status = live_batch_main(
-        argv,
-        summary_sink=capture_live_summary,
-        provider_decision=provider_decision,
-    )
-    publication_halted = bool(live_summary.get("publication_halted", 0))
     terminal_status = 2
-    terminal_reason = "POST_LIVE_EXCEPTION"
+    terminal_reason = "LIVE_BATCH_EXCEPTION"
     pending_refresh_ok = True
     try:
+        # An exception or Python-level interruption during the live stage must
+        # still record failed-cycle health. The outer finally releases the lock.
+        live_status = live_batch_main(
+            argv,
+            summary_sink=capture_live_summary,
+            provider_decision=provider_decision,
+        )
+        publication_halted = bool(live_summary.get("publication_halted", 0))
+        terminal_reason = "POST_LIVE_EXCEPTION"
         _source_attendance_cycle(dsn)
         if live_status != 0 or publication_halted:
             # Odds/fixture failures must not suppress bounded result recovery for

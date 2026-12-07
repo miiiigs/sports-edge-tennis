@@ -46,15 +46,14 @@ def classify_targets(rows, *, captured_at, end, observed_keys):
     counts = Counter()
     records = []
     seen = set()
+    contradictory = []
     for match_id, run_id, issued, start, tour, edition, first_id in rows:
         key = (match_id, run_id)
         if key in seen:
             raise ValueError("duplicate target identity")
         seen.add(key)
         deadline = start - timedelta(minutes=30) if start is not None else None
-        if key in observed_keys:
-            reason = "OBSERVED"
-        elif issued is None or issued > captured_at:
+        if issued is None or issued > captured_at:
             reason = "FINALIZATION_NOT_AVAILABLE_AT_CAPTURE"
         elif first_id is None:
             reason = "FIRST_RUN_UNRESOLVED"
@@ -72,8 +71,14 @@ def classify_targets(rows, *, captured_at, end, observed_keys):
             reason = "OBSERVATION_AFTER_DEADLINE"
         elif start >= end:
             reason = "BEYOND_OBSERVATION_HORIZON"
+        elif key in observed_keys:
+            reason = "OBSERVED"
         else:
             reason = "NOT_OBSERVED_OTHER_REASON"
+        # An observed record is not proof that its original timing and
+        # first-run identity reconcile. Preserve the exclusion reason.
+        if key in observed_keys and reason != "OBSERVED":
+            contradictory.append({"match_id": match_id, "run_id": run_id, "reason": reason})
         counts[reason] += 1
         records.append({
             "match_id":match_id,"run_id":run_id,"reason":reason,
@@ -88,7 +93,9 @@ def classify_targets(rows, *, captured_at, end, observed_keys):
                   "NOT_OBSERVED_OTHER_REASON"}
     unresolved_count = sum(counts[k] for k in unresolved)
     return {
-        "status":"RECONCILED" if not unmatched and not unresolved_count else "INCOMPLETE",
+        "status":"RECONCILED" if not unmatched and not unresolved_count and not contradictory else "INCOMPLETE",
+        "contradictory_observed_count":len(contradictory),
+        "contradictory_observed_records":contradictory,
         "unresolved_target_count":unresolved_count,
         "completed_run_targets":len(records),
         "counts":dict(sorted(counts.items())),
