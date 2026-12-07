@@ -276,6 +276,125 @@ def plan_board_slots(tournament_ids, books, max_board_attempts, *, offset=0):
     return slots
 
 
+def recovery_state(item, previous, receipt):
+    """Conservative local evidence state: never authorizes reactivation."""
+    previous=previous or {}
+    stamp=receipt.isoformat()
+    prior_clock=_known_clock(previous.get("receipt"))
+    watermark=previous.get("watermark")
+    hold=previous.get("review_latched",False)
+    identity=item.get("identity_status")
+    board=item.get("selected_board",{})
+    rejection=item.get("first_parser_rejection")
+    before=previous.get("fixture")
+    continuity=before is None or board_identity_status(before,item["fixture"])=="SUPPLIER_IDENTITY_CONTINUITY_ONLY"
+    if prior_clock is not None and receipt<prior_clock:
+        status="RECEIPT_CLOCK_REGRESSED"
+        hold=True
+        stamp=previous["receipt"]
+    elif not continuity or identity!="SUPPLIER_IDENTITY_CONTINUITY_ONLY":
+        status=identity if continuity and identity else "IDENTITY_OR_SCHEDULE_REVIEW"
+        hold=True
+    elif board.get("suspended") is True or board.get("bookmakerIsActive") is False:
+        status="SUSPENSION_OR_INACTIVE_REVIEW"
+        hold=True
+    elif rejection:
+        status=rejection
+        hold=hold or watermark is not None or rejection not in {"MISSING_BOOKMAKER","MISSING_MARKET","MISSING_SIDE"}
+    else:
+        legs=[board["markets"]["121"]["outcomes"][side]["players"]["0"] for side in ("121","122")]
+        observed=[_known_clock(leg.get("changedAt")) for leg in legs]
+        source=[_known_clock(leg.get("bookmakerChangedAt")) for leg in legs]
+        if any(x is None or x>receipt for x in observed) or any(
+                (leg.get("bookmakerChangedAt") is not None and src is None) or
+                (src is not None and src>at)
+                for leg,src,at in zip(legs,source,observed)):
+            status="PRICE_CLOCK_UNKNOWN_OR_CONFLICT"
+            hold=True
+        else:
+            current=[{"changed_at":at.isoformat(),"book_changed_at":src.isoformat() if src else None,
+                      "price":str(Decimal(str(leg["price"])))} for leg,at,src in zip(legs,observed,source)]
+            status="PAIR_REOBSERVED" if watermark else ("PAIR_RECOVERED_AFTER_MISSING_REVIEW" if previous else "FIRST_PAIR_OBSERVED")
+            if watermark:
+                for old,new in zip(watermark,current):
+                    old_at,new_at=(_known_clock(x["changed_at"]) for x in (old,new))
+                    old_src,new_src=(_known_clock(x["book_changed_at"]) for x in (old,new))
+                    if new_at<old_at or (old_src and new_src and new_src<old_src):
+                        status="PRICE_WATERMARK_REVERSED"
+                        break
+                    if new_at==old_at and Decimal(new["price"])!=Decimal(old["price"]):
+                        status="CONFLICTING_PRICE_AT_SAME_CLOCK"
+                        break
+            if status in {"PRICE_WATERMARK_REVERSED","CONFLICTING_PRICE_AT_SAME_CLOCK"}:
+                hold=True
+            else:
+                if watermark:
+                    for old,new in zip(watermark,current):
+                        if new["book_changed_at"] is None:
+                            new["book_changed_at"]=old["book_changed_at"]
+                watermark=current
+                if hold:
+                    status="RETURN_AFTER_BLOCK_REVIEW"
+    return {"fixture":before if not continuity else item["fixture"],"feed":item["feed"],
+            "receipt":stamp,"status":status,"watermark":watermark,"review_latched":hold}
+
+
+def read_local_recovery(directory, *, before):
+    """Restore only locally persisted diagnostic state; bounded and fail closed."""
+    files=list(directory.glob("preissue-*.json"))
+    if len(files)>1024 or any(path.is_symlink() for path in files):
+        raise ValueError("private history requires bounded regular files")
+    total=0
+    phases=[]
+    pending={}
+    completed=set()
+    for path in files:
+        size=path.stat().st_size
+        total+=size
+        if size>16_000_000 or total>64_000_000:
+            raise ValueError("private history size limit")
+        row=json.loads(path.read_bytes())
+        phase=row.get("phase")
+        if row.get("version")!=VERSION:
+            continue
+        key=(row.get("approval_sha256"),row.get("slot"))
+        if phase=="REQUEST_INTENT" and row.get("feed"):
+            pending[key]=row
+        if phase!="BOARD_RECEIVED":
+            continue
+        completed.add(key)
+        stamp=_known_clock(row.get("receipt"))
+        if stamp is None or stamp>before:
+            raise ValueError("previous board receipt clock invalid")
+        phases.append((stamp,path.name,row))
+    history={}
+    for stamp,_,row in sorted(phases):
+        for item in row.get("recovery_rows",[]):
+            key=(str(item["fixture"]["fixtureId"]),item["feed"])
+            if item["feed"]!=row["feed"] or _known_clock(item["receipt"]) is None or _known_clock(item["receipt"])>stamp:
+                raise ValueError("private recovery record mismatch")
+            prior=history.get(key)
+            if prior and prior["receipt"]==item["receipt"] and prior!=item:
+                item={**prior,"review_latched":True,"status":"HISTORY_ORDER_UNKNOWN"}
+            history[key]=item
+        if "recovery_rows" not in row:
+            for item in row.get("rows",[]):
+                fixture=item["fixture"]
+                if fixture.get("fixtureId") is not None:
+                    history[(str(fixture["fixtureId"]),row["feed"])]={
+                        "fixture":fixture,"feed":row["feed"],"receipt":stamp.isoformat(),
+                        "status":"LEGACY_HISTORY_UNKNOWN","watermark":None,"review_latched":True}
+    unresolved=[row for key,row in pending.items() if key not in completed]
+    for row in unresolved:
+        for key,item in list(history.items()):
+            if item["feed"]==row["feed"] and _in_scope(item["fixture"],row["tournament_ids"]):
+                intent=_known_clock(row.get("request_intent_at"))
+                last=_known_clock(item["receipt"])
+                if intent is None or last is None or intent>=last:
+                    history[key]={**item,"review_latched":True,"status":"UNRESOLVED_PRIOR_INTENT"}
+    return history,len(unresolved)
+
+
 def _board_evidence(row,book,received):
     rejection=first_parser_rejection(row,book)
     raw=_mapping(_mapping(row.get("bookmakerOdds")).get(book))
@@ -337,6 +456,7 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
         raise OddspapiBudgetExceeded("verified subscription allowance depleted since observation")
     feeds=tuple(approval.get("feed_keys",BOOKS))
     slots=plan_board_slots(approval["tournament_ids"],feeds,cycle_capacity-1,offset=approval.get("slot_offset",0))
+    history,unresolved_intents=read_local_recovery(directory,before=cutoff)
     _claim(directory,approval["sha256"])
     end=cutoff+timedelta(days=approval["window_days"])
     frozen=get_census(source,cutoff=cutoff,start=cutoff,end=end)
@@ -355,7 +475,8 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
          for key,value in row.items()} for row in frozen["fixtures"]]
     report.update(partial_schedule=partial,configured_feeds=list(feeds),
         excluded_configured_feeds=[book for book in BOOKS if book not in feeds],
-        collection_slots=slots,discovery_slot={"status":"NOT_STARTED"},request_intents=[])
+        collection_slots=slots,discovery_slot={"status":"NOT_STARTED"},request_intents=[],
+        prior_recovery_keys=len(history),unresolved_prior_intents=unresolved_intents)
     frozen_path=persist_private_report(directory,{**report,"phase":"FROZEN_BEFORE_DISCOVERY"})
     class ExpiringCap(OddspapiAttemptCap):
         def take(self):
@@ -407,7 +528,10 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
                 if ids:
                     match=reconcile(source,envelope=envelope,candidate_match_ids=ids,as_of=received,persist=False)
                     item.update(resolution=match.status,reason=match.reason,proposed_match_id=match.match_id,
-                        proposed_orientation=match.candidate.provider_orientation if match.candidate else None)
+                        proposed_orientation=match.candidate.provider_orientation if match.candidate else None,
+                        proposed_match_version_id=match.candidate.match_version_id if match.candidate else None,
+                        proposed_canonical_player_1_id=match.candidate.canonical_player_1_id if match.candidate else None,
+                        proposed_canonical_player_2_id=match.candidate.canonical_player_2_id if match.candidate else None)
                 else:
                     item.update(resolution="NO_CANONICAL_COHORT")
             except ValueError:
@@ -461,8 +585,26 @@ def capture_cycle(source,ledger_conn,approval,directory,api_key,*,clock=utcnow,
             slot.update(status="RECEIVED",receipt=receipt.isoformat())
             active_slot=None
             returned=[item["fixture"]["fixtureId"] for item in captured]
+            missing=sorted({p["fixtureId"] for p in proposals if p["fixtureId"] is not None and _in_scope(p,slot["tournament_ids"])}-set(returned),key=str)
+            recovery_rows=[]
+            indexed={}
+            for item in captured:
+                event=item["fixture"]["fixtureId"]
+                if event is not None:
+                    indexed.setdefault(str(event),[]).append(item)
+            for event in missing:
+                indexed[str(event)]=[{"fixture":discovery_by_id[str(event)][0],"feed":book,
+                    "identity_status":"BOARD_FIXTURE_MISSING","first_parser_rejection":"BOARD_FIXTURE_MISSING","selected_board":{}}]
+            for event,items in indexed.items():
+                item=items[0]
+                if len(items)>1:
+                    item={**item,"identity_status":"DUPLICATE_BOARD_FIXTURE"}
+                key=(event,book)
+                state=recovery_state(item,history.get(key),receipt)
+                history[key]=state
+                recovery_rows.append(state)
             save("BOARD_RECEIVED",feed=book,slot=slot["slot"],tournament_ids=slot["tournament_ids"],request_started_at=sent.isoformat(),receipt=receipt.isoformat(),
-                 rows=captured,scoped_missing_fixture_ids=sorted({p["fixtureId"] for p in proposals if p["fixtureId"] is not None and _in_scope(p,slot["tournament_ids"])}-set(returned),key=str))
+                 rows=captured,scoped_missing_fixture_ids=missing,recovery_rows=recovery_rows)
             counts=report["books"].setdefault(book,{"returned_rows":0,"captured_rows":0,"active_pair_reported":0})
             counts["returned_rows"]+=len(board_rows)
             counts["captured_rows"]+=len(captured)

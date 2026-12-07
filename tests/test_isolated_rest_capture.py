@@ -335,3 +335,45 @@ def test_partial_rotation_and_entitled_slug_validation(tmp_path):
     slots=plan_board_slots(a["tournament_ids"],a["feed_keys"],2,offset=a["slot_offset"])
     assert [(s["feed"],s["tournament_ids"]) for s in slots[:2]]==[("bet365",[6]),("1xbet",[6])]
     assert all(s["status"]=="DEFERRED_BUDGET" for s in slots[2:])
+
+
+def test_restart_preserves_watermark_and_suspension_latch(tmp_path):
+    from sports_edge_tennis.live.isolated_rest_capture import (
+        _board_evidence, recovery_state, read_local_recovery, persist_private_report,
+    )
+    fixture={"fixtureId":"a","sportId":12,"tournamentId":303,"seasonId":77,
+             "participant1Id":"1","participant2Id":"2","startTime":(NOW+timedelta(hours=1)).isoformat()}
+    feed="bet365"
+    def item(price=2.0,suspended=False,changed=NOW):
+        legs={str(i):{"players":{"0":{"active":True,"price":price,"changedAt":changed.isoformat()}}}
+              for i in (121,122)}
+        row={**fixture,"bookmakerOdds":{feed:{"bookmakerIsActive":True,"suspended":suspended,
+            "markets":{"121":{"marketActive":True,"outcomes":legs}}}}}
+        return {**_board_evidence(row,feed,NOW+timedelta(minutes=1)),
+                "identity_status":"SUPPLIER_IDENTITY_CONTINUITY_ONLY"}
+    d=tmp_path/"history";d.mkdir(mode=0o700)
+    first=recovery_state(item(),None,NOW)
+    assert first["status"]=="FIRST_PAIR_OBSERVED"
+    suspended=recovery_state(item(suspended=True),first,NOW+timedelta(seconds=1))
+    assert suspended["review_latched"] and suspended["watermark"]==first["watermark"]
+    persist_private_report(d,{"version":VERSION,"phase":"BOARD_RECEIVED","feed":feed,
+        "receipt":suspended["receipt"],"recovery_rows":[suspended]})
+    previous,pending=read_local_recovery(d,before=NOW+timedelta(seconds=2))
+    assert pending==0 and previous[("a",feed)]==suspended
+    conflict=recovery_state(item(price=1.9),previous[("a",feed)],NOW+timedelta(seconds=2))
+    assert conflict["status"]=="CONFLICTING_PRICE_AT_SAME_CLOCK"
+    assert conflict["watermark"]==first["watermark"]
+    recovered=recovery_state(item(price=1.9,changed=NOW+timedelta(seconds=2)),conflict,NOW+timedelta(seconds=3))
+    assert recovered["status"]=="RETURN_AFTER_BLOCK_REVIEW"
+    assert recovered["review_latched"]
+
+
+def test_missing_board_does_not_carry_forward_open_pair():
+    from sports_edge_tennis.live.isolated_rest_capture import recovery_state
+    fixture={"fixtureId":"a","sportId":12,"tournamentId":303,"seasonId":77,
+             "participant1Id":"1","participant2Id":"2","startTime":NOW.isoformat()}
+    item={"fixture":fixture,"feed":"bet365","identity_status":"BOARD_FIXTURE_MISSING",
+          "first_parser_rejection":"BOARD_FIXTURE_MISSING","selected_board":{}}
+    state=recovery_state(item,None,NOW)
+    assert state["status"]=="BOARD_FIXTURE_MISSING"
+    assert state["review_latched"] and state["watermark"] is None
