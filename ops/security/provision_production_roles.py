@@ -47,6 +47,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from sports_edge_tennis.ops.credential_store import (  # noqa: E402
+    load_secrets,
+    persist_secrets,
+    rotate_role_password,
+)
 from sports_edge_tennis.ops.security_roles import (  # noqa: E402
     APP_DELETE_TABLES,
     APP_INSERT_TABLES,
@@ -211,7 +216,7 @@ def privilege_probe(conn: psycopg.Connection, plan: RolePlan) -> dict:
 
 
 def provision(conn: psycopg.Connection, *, database: str, plan: RolePlan,
-              passwords: dict[str, str], transfer: bool) -> dict:
+              passwords: dict[str, str] | None, transfer: bool) -> dict:
     # One transaction: a failure leaves no partial ownership/ACL boundary.
     conn.autocommit = False
     try:
@@ -221,10 +226,13 @@ def provision(conn: psycopg.Connection, *, database: str, plan: RolePlan,
             conn,
             database=database,
             plan=plan,
-            owner_password=passwords[plan.owner],
-            app_password=passwords[plan.app],
-            research_password=passwords[plan.research],
-            dashboard_password=passwords[plan.dashboard],
+            # Credentials are applied afterwards as SCRAM verifiers. Passing
+            # None here guarantees no plaintext password reaches the server
+            # statement, the statement log or an error context.
+            owner_password=None,
+            app_password=None,
+            research_password=None,
+            dashboard_password=None,
             transfer=transfer,
         )
         conn.commit()
@@ -337,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
         secrets_path = Path(secret_out)
         existing: dict[str, str] = {}
         if secrets_path.exists():
-            existing = json.loads(secrets_path.read_text(encoding="utf-8"))
+            existing = load_secrets(secrets_path)
         passwords = {}
         for role in (plan.owner, plan.app, plan.research, plan.dashboard):
             passwords[role] = existing.get(role) or secrets.token_urlsafe(32)
@@ -346,17 +354,25 @@ def main(argv: list[str] | None = None) -> int:
             "reused_existing": sorted(r for r in passwords if r in existing),
             "generated_new": sorted(r for r in passwords if r not in existing),
         }
+        # Roles are created/updated without a password, then each credential is
+        # applied as a client-side SCRAM verifier so plaintext never reaches the
+        # server, a statement log or an error context.
         result["provision"] = provision(conn, database=gates.database, plan=plan,
-                                        passwords=passwords,
+                                        passwords=None,
                                         transfer=not args.no_transfer)
+        result["password_verifiers"] = {
+            role: rotate_role_password(conn, role, password)
+            for role, password in passwords.items()
+        }
         result["roles"] = role_state(conn, plan)
         result["privileges"] = privilege_probe(conn, plan)
 
-        secrets_path.parent.mkdir(parents=True, exist_ok=True)
-        secrets_path.write_text(json.dumps(passwords, indent=2), encoding="utf-8")
-        _restrict(secrets_path)
-        result["secret_file"] = str(secrets_path)
-        result["secret_file_note"] = "0600 / current-user ACL; values never printed"
+        persisted = persist_secrets(secrets_path, passwords)
+        result["secret_file"] = persisted["path"]
+        result["secret_file_acl"] = persisted["acl"]
+        result["secret_file_protection"] = persisted["protection"]
+        result["secret_fingerprints"] = persisted["fingerprints"]
+        result["secret_file_note"] = "DPAPI at rest, ACL verified private before write"
         print(json.dumps(result, indent=2))
     return 0
 

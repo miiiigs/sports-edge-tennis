@@ -52,6 +52,7 @@ APP_INSERT_TABLES = frozenset(
         "identity_resolution_events",
         "ingest_runs",
         "live_model_state_checkpoints",
+        "history_refresh_checkpoints",
         "manager_consensus_results",
         "manager_policy_versions",
         "market_policy_versions",
@@ -103,6 +104,7 @@ APP_UPDATE_TABLES = frozenset(
         "decisions",  # one-way published_at transition
         "ingest_runs",  # RUNNING -> terminal
         "live_model_state_checkpoints",  # derived cache upsert
+        "history_refresh_checkpoints",  # durable refresh progress
         "oddspapi_event_identity_cache",  # verified identity upsert
         "player_aliases",  # last_observed_at upsert
         "prediction_runs",  # RUNNING -> finalized/terminal
@@ -148,6 +150,7 @@ OPTIONAL_LATER_TABLES = frozenset(
 # the matching runner lane in verify-only mode, where it fails closed.
 RUNTIME_PROVISIONED_TABLES = frozenset(
     {
+        "history_refresh_checkpoints",
         "decision_close_evidence",
         "decision_veto_audits",
         "shadow_strategy_clv",
@@ -196,6 +199,13 @@ RESEARCH_TABLES = frozenset(
 
 DASHBOARD_TABLES = frozenset(
     {
+        # Actual authenticated production route reads, verified Dec 8.
+        "player_source_ids",
+        "agent_config_versions",
+        "decision_veto_audits",
+        "oddspapi_request_ledger",
+        "publication_control_events",  # fail-closed current offer containment
+        "decision_close_evidence",  # read-only CLV summary
         "a3_support_diagnostics",
         "data_health_checks",
         "decision_agents",
@@ -256,15 +266,27 @@ def _role_exists(conn: Connection, name: str) -> bool:
 
 
 def _create_login(conn: Connection, name: str, password: str | None) -> bool:
+    """Create or update a login without ever sending a plaintext password.
+
+    The password is converted to a SCRAM-SHA-256 verifier locally, so the value
+    cannot appear in the server statement log, ``pg_stat_activity`` or an error
+    context.
+    """
+    from sports_edge_tennis.ops.credential_store import scram_sha256_verifier
+
     if _role_exists(conn, name):
         if password is not None:
             conn.execute(
                 sql.SQL("ALTER ROLE {} PASSWORD {}").format(
-                    _ident(name), sql.Literal(password)
+                    _ident(name), sql.Literal(scram_sha256_verifier(password))
                 )
             )
         return False
-    secret = sql.Literal(password) if password is not None else sql.SQL("NULL")
+    secret = (
+        sql.Literal(scram_sha256_verifier(password))
+        if password is not None
+        else sql.SQL("NULL")
+    )
     conn.execute(
         sql.SQL(
             "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
