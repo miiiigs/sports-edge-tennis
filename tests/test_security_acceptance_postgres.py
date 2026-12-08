@@ -956,3 +956,54 @@ def test_unfinished_diagnostic_reservation_consumes_allowance_across_restart(lab
             WHERE oddspapi_request_ledger_id=%s
         """, (reservation,)).fetchone() == ("FAILURE",200,"PARSE")
         assert month_to_date_count(restarted, month="2026-09") == 1
+
+
+def test_ledger_never_reserves_inside_rollbackable_outer_transaction(lab, monkeypatch):
+    """Real restricted login: a savepoint cannot authorize a billable socket."""
+    from sports_edge_tennis.live import oddspapi
+    from sports_edge_tennis.live.oddspapi_ledger import OddspapiLedgerBinding
+    dsn = lab.dsns[lab.plan.app]
+    calls = []
+    monkeypatch.setattr(oddspapi.requests, "get", lambda *a, **k: calls.append(a))
+    def invoke(conn):
+        ledger = OddspapiLedgerBinding(conn=conn,
+            config=OddspapiLedgerConfig(monthly_limit=2, reserve=1),
+            request_purpose="DISCOVERY", classification="PRODUCTION",
+            correlation_id="isolated-transaction-boundary")
+        return oddspapi._get_json("https://example.invalid", params={},
+                                  timeout=1, label="synthetic", ledger=ledger)
+    with psycopg.connect(dsn, autocommit=True) as app:
+        with app.transaction():
+            with pytest.raises(RuntimeError, match="idle autocommit"):
+                invoke(app)
+        assert app.execute("SELECT count(*) FROM oddspapi_request_ledger").fetchone()[0] == 0
+    with psycopg.connect(dsn, autocommit=False) as app:
+        with pytest.raises(RuntimeError, match="idle autocommit"):
+            invoke(app)
+    assert calls == []
+
+
+def test_ledger_serializes_last_slot_under_repeatable_read_default(lab):
+    """Independent real logins competing for one remaining reservation."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from psycopg import IsolationLevel
+
+    dsn = lab.dsns[lab.plan.app]
+    barrier = Barrier(2)
+    def compete():
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.isolation_level = IsolationLevel.REPEATABLE_READ
+            barrier.wait(timeout=10)
+            try:
+                reserve_attempt(conn, config=OddspapiLedgerConfig(monthly_limit=2,reserve=1),
+                    endpoint="synthetic-race", request_purpose="DISCOVERY",
+                    classification="PRODUCTION", now=_utc(10))
+            except OddspapiBudgetExceeded:
+                return "blocked"
+            return "reserved"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: compete(), range(2)))
+    assert sorted(outcomes) == ["blocked", "reserved"]
+    with psycopg.connect(dsn,autocommit=True) as conn:
+        assert month_to_date_count(conn,month="2026-09") == 1

@@ -17,6 +17,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from collections.abc import Callable
 
+import psycopg
+from psycopg.pq import TransactionStatus
+
 LEDGER_LOCK_KEY = "oddspapi_request_ledger_v1"
 LEDGER_TABLE = "oddspapi_request_ledger"
 
@@ -77,6 +80,16 @@ def month_to_date_count(conn, *, month: str) -> int:
     return int(row[0])
 
 
+def _require_durable_connection(conn) -> None:
+    # Real PostgreSQL connections must commit the reservation before transport.
+    # A nested transaction is only a savepoint and could erase billable usage.
+    # Lightweight unit-test doubles do not represent real database sessions.
+    if isinstance(conn, psycopg.Connection) and (
+        not conn.autocommit or conn.info.transaction_status != TransactionStatus.IDLE
+    ):
+        raise RuntimeError("OddsPapi ledger requires an idle autocommit connection")
+
+
 def reserve_attempt(
     conn,
     *,
@@ -97,8 +110,12 @@ def reserve_attempt(
         raise ValueError(f"unsupported classification {classification!r}")
     if retry_sequence < 0:
         raise ValueError("retry_sequence must be >= 0")
+    _require_durable_connection(conn)
     month = billing_month(now)
     with conn.transaction():
+        # A fresh READ COMMITTED snapshot after the advisory lock is essential:
+        # a repeatable-read snapshot could miss another worker's reservation.
+        conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (LEDGER_LOCK_KEY,))
         used = month_to_date_count(conn, month=month)
         if would_exceed_monthly(used=used, config=config):
@@ -147,6 +164,7 @@ def record_outcome(
     error_kind: str | None = None,
     retry_sequence: int | None = None,
 ) -> None:
+    _require_durable_connection(conn)
     row = conn.execute(
         f"""
         UPDATE {LEDGER_TABLE}
