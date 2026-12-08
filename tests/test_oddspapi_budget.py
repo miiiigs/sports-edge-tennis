@@ -212,3 +212,25 @@ def test_bounded_plan_reserve_and_empty_discovery():
     assert p.tournament_ids==() and p.total_requests==1 and d==(1,2)
     p,d=bounded_qualification_plan(tournament_ids=[], policy=OddspapiBudgetPolicy(),**kwargs)
     assert p.total_requests==1 and not d
+
+
+@pytest.mark.parametrize("monthly,reserve,expected", [(5000,500,5), (2500,500,2), (500,500,0)])
+def test_physical_attempt_cap_uses_same_reserve_projection_as_plan(monthly,reserve,expected):
+    from sports_edge_tennis.live.oddspapi_budget import bounded_qualification_plan
+    from sports_edge_tennis.live.oddspapi_ledger import OddspapiAttemptCap, OddspapiBudgetExceeded
+    policy = OddspapiBudgetPolicy(monthly_limit=monthly,reserve=reserve)
+    assert policy.effective_cycle_limit == expected
+    cap = OddspapiAttemptCap(policy.effective_cycle_limit)
+    for _ in range(expected):
+        cap.take()
+    with pytest.raises(OddspapiBudgetExceeded):
+        cap.take()
+    plan, _ = bounded_qualification_plan(tournament_ids=[1], books=ODDSPAPI_PLAN_BOOKMAKERS,
+        discovery_book="pinnacle+30", policy=policy, discovery_performed=False,
+        slot=datetime(2026,12,8,tzinfo=UTC))
+    assert plan.total_requests <= expected
+    if not expected:
+        with pytest.raises(OddspapiBudgetError, match="discovery exceeds"):
+            bounded_qualification_plan(tournament_ids=[1], books=ODDSPAPI_PLAN_BOOKMAKERS,
+                discovery_book="pinnacle+30", policy=policy, discovery_performed=True,
+                slot=datetime(2026,12,8,tzinfo=UTC))

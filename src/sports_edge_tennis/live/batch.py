@@ -989,7 +989,7 @@ def _run_batch(
                         # draws from one hard cap, so 429/5xx retries can never
                         # push a cycle past per_cycle_limit.
                         cycle_attempt_cap = OddspapiAttemptCap(
-                            int(budget_policy.per_cycle_limit)
+                            budget_policy.effective_cycle_limit
                         )
                         review_kwargs = (
                             {"before_attempt": pending_review_before_attempt}
@@ -1107,9 +1107,7 @@ def _run_batch(
                             # Extra requests allowed for 404 individual retries stay
                             # inside the same per-cycle OddsPapi cap.
                             fallback_budget = max(
-                                0, min(int(budget_policy.per_cycle_limit),
-                                       budget_policy.usable_monthly // budget_policy.cycles_per_month)
-                                   - int(plan.total_requests)
+                                0, budget_policy.effective_cycle_limit - int(plan.total_requests)
                             )
                             fallback_stats: dict[str, int] = {}
 

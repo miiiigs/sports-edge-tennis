@@ -39,6 +39,13 @@ class OddspapiBudgetPolicy:
     def usable_monthly(self) -> int:
         return max(0, self.monthly_limit - self.reserve)
 
+    @property
+    def effective_cycle_limit(self) -> int:
+        """Same conservative limit for planning, fallbacks and physical attempts."""
+        if self.cycles_per_month < 1 or self.per_cycle_limit < 1:
+            raise ValueError("invalid budget policy")
+        return min(self.per_cycle_limit, self.usable_monthly // self.cycles_per_month)
+
     def projected_monthly(self, requests_per_cycle: int) -> int:
         return int(requests_per_cycle) * self.cycles_per_month
 
@@ -143,8 +150,10 @@ def bounded_qualification_plan(
     clean_books = tuple(dict.fromkeys(str(b).strip() for b in books if str(b).strip()))
     if ids and not clean_books:
         raise ValueError("books must be non-empty when tournaments are planned")
-    limit = min(policy.per_cycle_limit, policy.usable_monthly // policy.cycles_per_month)
+    limit = policy.effective_cycle_limit
     discovery = int(discovery_performed)
+    if discovery > limit:
+        raise OddspapiBudgetError("discovery exceeds effective cycle limit")
     chunks = max(0, limit - discovery) // max(1, len(clean_books))
     capacity = chunks * policy.tournaments_per_call
     if ids and capacity < len(ids):
