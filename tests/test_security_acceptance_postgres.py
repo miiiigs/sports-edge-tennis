@@ -28,7 +28,8 @@ from sports_edge_tennis.live.oddspapi_bootstrap import (
     ensure_oddspapi_bookmaker_mappings,
 )
 from sports_edge_tennis.live.orchestrator import LivePilotSportradarFailed
-from sports_edge_tennis.clv.service import ensure_close_ledger
+from sports_edge_tennis.clv.service import ensure_close_ledger, load_clv_summary
+from sports_edge_tennis.live.history_refresh_resilient import ensure_checkpoint_table as ensure_history_checkpoint
 from sports_edge_tennis.market.persistence import ensure_market_policy_version_v2
 from sports_edge_tennis.market.type_b_persistence import ensure_type_b_ledger
 from sports_edge_tennis.ops.security_roles import (
@@ -208,6 +209,7 @@ def lab():
         _apply_migrations(dsns[plan.owner])
         with psycopg.connect(dsns[plan.owner], autocommit=True) as conn:
             provision_checkpoint_table(conn)
+            ensure_history_checkpoint(conn)
             # Owner-provisioned ledgers that are not in the migration manifest.
             ensure_close_ledger(conn)
             ensure_veto_audit_ledger(conn)
@@ -784,3 +786,59 @@ def test_restricted_oddspapi_cache_expiry_and_recovery(lab):
         _denied(app, "DELETE FROM oddspapi_request_ledger")
         if app.execute("SELECT to_regclass('public.oddspapi_event_identity_history')").fetchone()[0]:
             _denied(app, "DELETE FROM oddspapi_event_identity_history")
+
+
+def test_restricted_history_refresh_checkpoint_resume_without_ddl(lab):
+    from datetime import date
+    from sports_edge_tennis.live.history_refresh import HistoryRefreshChunkOutcome
+    from sports_edge_tennis.live.history_refresh_resilient import (
+        run_resilient_history_refresh, _load_checkpoint,
+    )
+    from sports_edge_tennis.ops.runtime_schema_guard import existing_schema_only
+
+    calls = []
+    def fake_refresh(conn, *, api_key, start_date, end_date):
+        calls.append((start_date, end_date))
+        return HistoryRefreshChunkOutcome(
+            start_date=start_date, end_date=end_date, fixtures_seen=0,
+            fixtures_ingested=0, fixture_rejections=0, terminal_results_seen=0,
+            results_inserted=0, results_unchanged=0, result_rejections=0,
+        )
+
+    with psycopg.connect(lab.dsns[lab.plan.app], autocommit=True) as app:
+        assert not app.execute("SELECT has_schema_privilege(current_user,'public','CREATE')").fetchone()[0]
+        kwargs = dict(api_key="synthetic", start_date=date(2026, 9, 1),
+                      end_date=date(2026, 9, 1), chunk_days=1,
+                      checkpoint_key="ROLE_HISTORY_TEST", refresh_chunk=fake_refresh)
+        with existing_schema_only():
+            run_resilient_history_refresh(app, **kwargs)
+            run_resilient_history_refresh(app, **kwargs)
+        assert len(calls) == 1
+        checkpoint = _load_checkpoint(app, checkpoint_key="ROLE_HISTORY_TEST")
+        assert checkpoint.completed_chunks == 1
+        assert checkpoint.next_start_date == date(2026, 9, 2)
+        _denied(app, "DELETE FROM history_refresh_checkpoints")
+        _denied(app, "DELETE FROM predictions")
+
+    with psycopg.connect(lab.dsns[lab.plan.owner], autocommit=True) as owner:
+        owner.execute("DROP TABLE history_refresh_checkpoints")
+    with psycopg.connect(lab.dsns[lab.plan.app], autocommit=True) as app:
+        with existing_schema_only(), pytest.raises(RuntimeError, match="not owner-provisioned"):
+            run_resilient_history_refresh(app, **kwargs)
+        assert len(calls) == 1  # fail before any provider operation
+
+
+def test_dashboard_can_read_halt_and_close_evidence_without_writes(lab):
+    with psycopg.connect(lab.dsns[lab.plan.owner], autocommit=True) as owner:
+        halt_publication(owner, source="OPERATOR", reason="synthetic role acceptance", actor="test")
+    with psycopg.connect(lab.dsns[lab.plan.dashboard], autocommit=True) as dashboard:
+        assert not load_publication_control_state(dashboard).enabled
+        summary = load_clv_summary(dashboard)
+        assert summary.initialized and summary.close_records == 0
+        dashboard.execute("SET default_transaction_read_only = off")
+        for table in ("publication_control_events", "decision_close_evidence"):
+            _denied(dashboard, f"DELETE FROM {table}")
+            assert not dashboard.execute(
+                "SELECT has_table_privilege(current_user,%s,'INSERT,UPDATE,DELETE,TRUNCATE')",
+                (table,),
+            ).fetchone()[0]

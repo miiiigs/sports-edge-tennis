@@ -52,6 +52,7 @@ APP_INSERT_TABLES = frozenset(
         "identity_resolution_events",
         "ingest_runs",
         "live_model_state_checkpoints",
+        "history_refresh_checkpoints",
         "manager_consensus_results",
         "manager_policy_versions",
         "market_policy_versions",
@@ -103,6 +104,7 @@ APP_UPDATE_TABLES = frozenset(
         "decisions",  # one-way published_at transition
         "ingest_runs",  # RUNNING -> terminal
         "live_model_state_checkpoints",  # derived cache upsert
+        "history_refresh_checkpoints",  # durable refresh progress
         "oddspapi_event_identity_cache",  # verified identity upsert
         "player_aliases",  # last_observed_at upsert
         "prediction_runs",  # RUNNING -> finalized/terminal
@@ -148,6 +150,7 @@ OPTIONAL_LATER_TABLES = frozenset(
 # the matching runner lane in verify-only mode, where it fails closed.
 RUNTIME_PROVISIONED_TABLES = frozenset(
     {
+        "history_refresh_checkpoints",
         "decision_close_evidence",
         "decision_veto_audits",
         "shadow_strategy_clv",
@@ -196,6 +199,8 @@ RESEARCH_TABLES = frozenset(
 
 DASHBOARD_TABLES = frozenset(
     {
+        "publication_control_events",  # fail-closed current offer containment
+        "decision_close_evidence",  # read-only CLV summary
         "a3_support_diagnostics",
         "data_health_checks",
         "decision_agents",
