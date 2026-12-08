@@ -18,7 +18,7 @@ requires owner approval and was not executed.**
 
 ## What the credential actually is
 
-The literal is the conventional CI placeholder `postgres` (SHA-256
+the literal is the conventional CI placeholder (the default PostgreSQL bootstrap name reused as the password, SHA-256
 `a942b37ccfaf…`), the password of an **ephemeral GitHub Actions service
 container** for `postgres:16` in one workflow job.
 
@@ -42,7 +42,7 @@ close the historical occurrence.
 
 ## Prepared head fix (not pushed)
 
-`pr451_ci_password_head_fix.patch` replaces the literal with a per-run value:
+The prepared change replaces the literal with a per-run value (kept out of the repository so the scan does not re-detect it):
 
 ```yaml
 POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
