@@ -531,3 +531,13 @@ def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path, 
     assert len(ingest_calls) == 1
     assert ingest_calls[0]["payload_rows"], "warm-cache board rows were discarded"
     assert ingest_calls[0]["payload_rows"][0]["fixtureId"] == "id1200000000000001"
+
+
+def test_acquisition_correlation_is_unique_per_invocation_and_binds_run_scope():
+    first = batch._new_acquisition_correlation_id(date(2026,12,8), [61,60,60])
+    second = batch._new_acquisition_correlation_id(date(2026,12,8), [60,61])
+    assert first.startswith("live:2026-12-08:60,61:")
+    assert second.startswith("live:2026-12-08:60,61:")
+    assert first != second
+    assert batch._new_acquisition_correlation_id(date(2026,12,8), []).startswith(
+        "live:2026-12-08:none:")

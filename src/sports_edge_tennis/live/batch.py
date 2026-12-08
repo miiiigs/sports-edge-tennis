@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from contextlib import nullcontext
 from typing import Any, Callable
+from uuid import uuid4
 
 import psycopg
 
@@ -117,6 +118,12 @@ def _today_utc() -> date:
 
 def _log(message: str) -> None:
     print(message, flush=True)
+
+
+def _new_acquisition_correlation_id(start_date: date, prediction_run_ids: list[int]) -> str:
+    """A unique acquisition invocation, not a reusable calendar-day label."""
+    run_scope = ",".join(str(i) for i in sorted(set(prediction_run_ids))) or "none"
+    return f"live:{start_date.isoformat()}:{run_scope}:{uuid4().hex}"
 
 
 def _load_manager_reason_counts(
@@ -984,7 +991,14 @@ def _run_batch(
                         )
                     else:
                         ledger_config = _oddspapi_ledger_config_from_env()
-                        correlation_id = f"live:{args.start_date.isoformat()}"
+                        correlation_id = _new_acquisition_correlation_id(
+                            args.start_date, prediction_run_ids)
+                        _log("ODDSPAPI_ACQUISITION_BEGIN " + json.dumps({
+                            "correlation_id": correlation_id,
+                            "prediction_run_ids": sorted(set(prediction_run_ids)),
+                            "consensus_match_ids": sorted({int(x["match_id"]) for x in consensus_context}),
+                            "books": list(ODDSPAPI_PLAN_BOOKMAKERS),
+                        }, separators=(",", ":"), sort_keys=True))
                         # Every billable attempt (retries included) in this cycle
                         # draws from one hard cap, so 429/5xx retries can never
                         # push a cycle past per_cycle_limit.
@@ -1097,6 +1111,13 @@ def _run_batch(
                                 discovery_performed=discovery_performed,
                                 slot=now,
                             )
+                            _log("ODDSPAPI_ACQUISITION_PLAN " + json.dumps({
+                                "correlation_id": correlation_id,
+                                "scheduled_tournament_ids": list(plan.tournament_ids),
+                                "deferred_tournament_ids": list(deferred_tournaments),
+                                "planned_requests": plan.total_requests,
+                                "discovery_performed": discovery_performed,
+                            }, separators=(",", ":"), sort_keys=True))
                             if deferred_tournaments:
                                 _log(
                                     "ODDSPAPI_QUALIFICATION_DEFERRED "
@@ -1188,7 +1209,8 @@ def _run_batch(
                                 f"conflict={oddspapi.conflict_events} "
                                 f"quotes={oddspapi.normalized_quotes} "
                                 f"unknown_bookmaker={oddspapi.unknown_bookmaker_groups} "
-                                f"unknown_participant={oddspapi.unknown_participant_groups}"
+                                f"unknown_participant={oddspapi.unknown_participant_groups} "
+                                f"correlation_id={correlation_id}"
                             )
                         except (OddspapiBudgetError, OddspapiBudgetExceeded) as exc:
                             # Fail closed: no OddsPapi quotes, so no sharp
