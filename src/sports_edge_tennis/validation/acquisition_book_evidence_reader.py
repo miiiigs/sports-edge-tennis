@@ -9,7 +9,7 @@ from hashlib import sha256
 import json
 
 MAX_KEYS = 300
-BOOKS = {"bet365", "pinnacle+30"}
+BOOKS = {"bet365", "1xbet", "pinnacle+30"}
 
 SQL = """
 WITH keys AS (
@@ -79,8 +79,22 @@ def read_book_evidence(conn, *, keys, expected_digest, window_start, cutoff):
         conn.execute("SET LOCAL statement_timeout='15s'")
         if conn.execute("SHOW transaction_read_only").fetchone()[0]!="on":
             raise RuntimeError("read-only transaction required")
-        rows=conn.execute(SQL,{"matches":[k[0] for k in keys],"books":[k[1] for k in keys],
-                              "window_start":window_start,"cutoff":cutoff}).fetchall()
+        result = read_stored_rows(conn, keys=keys, window_start=window_start, cutoff=cutoff)
+    return {"key_digest":expected_digest,"cutoff":cutoff.isoformat(),"window_start":window_start.isoformat(),
+            "rows":result,"read_only":True,"provider_calls":0,"supplier_absence_verified":False,
+            "ordered_identity_verified":False,"provider_generation_verified":False,
+            "market_available_verified":False,"actual_commit_time_verified":False,
+            "request_scope_verified":False,"independent_archive_verified":False}
+
+
+def read_stored_rows(conn, *, keys, window_start, cutoff):
+    """Internal bounded reader in caller's verified read-only transaction."""
+    if not keys or len(keys)>MAX_KEYS:
+        raise ValueError("bounded nonempty chunk required")
+    if conn.execute("SHOW transaction_read_only").fetchone()[0]!="on":
+        raise RuntimeError("read-only transaction required")
+    rows=conn.execute(SQL,{"matches":[k[0] for k in keys],"books":[k[1] for k in keys],
+                           "window_start":window_start,"cutoff":cutoff}).fetchall()
     if len(rows)!=len(keys) or {(r[0],r[1]) for r in rows}!=set(keys):
         raise RuntimeError("fixture/book population mismatch")
     result=[]
@@ -94,8 +108,4 @@ def read_book_evidence(conn, *, keys, expected_digest, window_start, cutoff):
                        "observation_time_basis":basis,"raw_created_at":created.isoformat() if created else None,
                        "normalized_snapshot_count":n,"open_side_count":sides,
                        "snapshot_group_count":groups,"stored_presence_state":state})
-    return {"key_digest":expected_digest,"cutoff":cutoff.isoformat(),"window_start":window_start.isoformat(),
-            "rows":result,"read_only":True,"provider_calls":0,"supplier_absence_verified":False,
-            "ordered_identity_verified":False,"provider_generation_verified":False,
-            "market_available_verified":False,"actual_commit_time_verified":False,
-            "request_scope_verified":False,"independent_archive_verified":False}
+    return result
