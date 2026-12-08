@@ -525,3 +525,71 @@ def test_held_writer_rejects_conflict_or_rolls_back(gate,monkeypatch,failure):
         assert not allowed(reader,[(1,"offered"),(1,"reference")])
         assert reader.execute("""SELECT count(*) FROM pending_book_scope_prototype
             WHERE state='PENDING'""").fetchone()[0]==2
+
+
+def test_interrupted_broad_scope_recovery_is_exact_and_never_reopens(gate):
+    """Separate sessions recover only a completely attested acquisition group."""
+    from sports_edge_tennis.live.pending_acquisition_review import (
+        list_pending_broad_scopes, recover_interrupted_broad_scope,
+    )
+    reader,dsn=gate
+    seed(reader)
+    books=("offered","reference")
+    keys=[(1,b) for b in books]
+    with psycopg.connect(dsn,autocommit=True) as owner:
+        old=ReviewPendingAcquisition(owner,books)
+        old.before_attempt()
+        tokens=old.tokens
+        scopes=list_pending_broad_scopes(reader)
+        assert len(scopes)==1
+        scope_id,found=next(iter(scopes.items()))
+        assert found==tokens
+        assert not allowed(reader,keys)
+    # Synthetic worker is stopped; no HTTP work existed. Connection closure
+    # by itself is deliberately NOT sufficient evidence for a real recovery.
+    with psycopg.connect(dsn,autocommit=True) as restarted:
+        def recover(expected, attested=True):
+            return recover_interrupted_broad_scope(restarted,scope_id=scope_id,
+                expected_tokens=expected,worker_stopped_and_transport_joined=attested,
+                evidence_ref="synthetic-independent-stop")
+        with pytest.raises(ValueError,match="stopped worker"):
+            recover(tokens,False)
+        with pytest.raises(PendingScopeBusy,match="incomplete"):
+            recover({"offered":tokens["offered"]})
+        with pytest.raises(PendingScopeBusy,match="ownership lost"):
+            recover({**tokens,"reference":tokens["reference"]+1})
+        assert list_pending_broad_scopes(restarted)=={scope_id:tokens}
+        assert not allowed(reader,keys)
+        result=recover(tokens)
+        assert result["reopened_markets"]==0 and result["disposition"]=="HELD"
+        assert list_pending_broad_scopes(restarted)=={}
+        assert reader.execute("""SELECT state,evidence_ref FROM pending_market_gate_prototype
+            ORDER BY bookmaker""").fetchall()==[("HELD","synthetic-independent-stop")]*2
+        new=ReviewPendingAcquisition(restarted,books)
+        new.before_attempt()
+        assert new.tokens=={b:g+1 for b,g in tokens.items()}
+        with pytest.raises(PendingScopeBusy,match="ownership lost"):
+            recover(tokens)
+        new_scopes=list_pending_broad_scopes(restarted)
+        assert len(new_scopes)==1 and scope_id not in new_scopes
+        assert not allowed(reader,keys)
+
+
+def test_recovery_cannot_combine_two_independent_acquisition_groups(gate):
+    from sports_edge_tennis.live.pending_acquisition_review import (
+        list_pending_broad_scopes, recover_interrupted_broad_scope,
+    )
+    reader,dsn=gate
+    seed(reader)
+    with psycopg.connect(dsn,autocommit=True) as owner:
+        offered=begin_broad_many(owner,["offered"])
+        reference=begin_broad_many(owner,["reference"])
+        scopes=list_pending_broad_scopes(owner)
+        assert len(scopes)==2
+        first=next(k for k,v in scopes.items() if v==offered)
+        with pytest.raises(PendingScopeBusy,match="scope mismatch"):
+            recover_interrupted_broad_scope(owner,scope_id=first,
+                expected_tokens={**offered,**reference},
+                worker_stopped_and_transport_joined=True,evidence_ref="synthetic")
+        assert list_pending_broad_scopes(owner)==scopes
+        assert not allowed(reader,[(1,"offered"),(1,"reference")])

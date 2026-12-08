@@ -15,5 +15,8 @@ CREATE TABLE pending_market_gate_prototype (
 CREATE TABLE pending_book_scope_prototype (
     bookmaker text PRIMARY KEY,
     generation bigint NOT NULL CHECK (generation >= 0),
-    state text NOT NULL CHECK (state IN ('IDLE','PENDING'))
+    state text NOT NULL CHECK (state IN ('IDLE','PENDING')),
+    scope_id uuid,
+    CHECK (state <> 'PENDING' OR scope_id IS NOT NULL)
 );
+CREATE INDEX pending_book_scope_prototype_scope_idx ON pending_book_scope_prototype(scope_id);

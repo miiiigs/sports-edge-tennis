@@ -6,6 +6,7 @@ Caller must supply an independent autocommit connection to a test database.
 """
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
+from uuid import UUID, uuid4
 
 
 class PendingScopeBusy(RuntimeError):
@@ -31,6 +32,7 @@ def begin_broad_many(conn, books):
     if not books or len(set(books)) != len(books) or any(not b for b in books):
         raise ValueError("nonempty unique book scope required")
     tokens = {}
+    scope_id = uuid4()
     with conn.transaction():
         for book in sorted(books):
             _, state = lock_book_scope(conn, book)
@@ -41,7 +43,7 @@ def begin_broad_many(conn, books):
             conn.execute("""UPDATE pending_market_gate_prototype
                 SET state='HELD',evidence_ref=NULL WHERE bookmaker=%s""",(book,))
             row = conn.execute("""UPDATE pending_book_scope_prototype SET generation=generation+1,
-                state='PENDING' WHERE bookmaker=%s RETURNING generation""",(book,)).fetchone()
+                state='PENDING',scope_id=%s WHERE bookmaker=%s RETURNING generation""",(scope_id,book)).fetchone()
             tokens[book] = row[0]
     return tokens
 
@@ -146,26 +148,86 @@ class ReviewPendingAcquisition:
             raise PendingScopeBusy("no active review ownership")
         if transport_joined is not True or not isinstance(evidence_ref,str) or not evidence_ref.strip():
             raise ValueError("joined transport and terminal evidence reference required")
-        with self._conn.transaction():
-            for book in sorted(self._tokens):
-                row=self._conn.execute("""SELECT generation,state FROM pending_book_scope_prototype
-                    WHERE bookmaker=%s FOR UPDATE""",(book,)).fetchone()
-                if row!=(self._tokens[book],"PENDING"):
-                    raise PendingScopeBusy("pending acquisition ownership lost")
-                if self._conn.execute("""SELECT 1 FROM pending_market_gate_prototype
-                    WHERE bookmaker=%s AND state <> 'HELD' LIMIT 1""",(book,)).fetchone():
-                    raise PendingScopeBusy("unexpected market state during disposition")
-            for book in sorted(self._tokens):
-                self._conn.execute("""UPDATE pending_market_gate_prototype
-                    SET evidence_ref=%s WHERE bookmaker=%s AND state='HELD'""",(evidence_ref,book))
-                row=self._conn.execute("""UPDATE pending_book_scope_prototype SET state='IDLE'
-                    WHERE bookmaker=%s AND generation=%s AND state='PENDING'
-                    RETURNING generation""",(book,self._tokens[book])).fetchone()
-                if row!=(self._tokens[book],):
-                    raise PendingScopeBusy("pending acquisition ownership lost")
+        result = _dispose_broad_as_held(self._conn, self._tokens, evidence_ref=evidence_ref)
         self._closed=True
-        return {"disposition":"HELD","tokens":self.tokens,"evidence_ref":evidence_ref,
-                "reopened_markets":0}
+        return result
+
+
+def list_pending_broad_scopes(conn):
+    """Read durable review scope identities after a process restart.
+
+    A scope ID is a local acquisition identity, not a supplier generation.
+    A pending scope alone is never evidence that the previous worker stopped.
+    """
+    require_idle(conn)
+    rows = conn.execute("""SELECT scope_id,bookmaker,generation
+        FROM pending_book_scope_prototype WHERE state='PENDING'
+        ORDER BY scope_id,bookmaker""").fetchall()
+    scopes = {}
+    for scope_id, book, generation in rows:
+        scopes.setdefault(scope_id, {})[book] = generation
+    return scopes
+
+
+def _dispose_broad_as_held(conn, tokens, *, evidence_ref, expected_scope_id=None):
+    require_idle(conn)
+    tokens = dict(tokens)
+    if not tokens or any(not isinstance(b,str) or not b.strip() or
+                         type(g) is not int or g <= 0 for b,g in tokens.items()):
+        raise ValueError("exact positive generation map required")
+    if not isinstance(evidence_ref,str) or not evidence_ref.strip():
+        raise ValueError("terminal evidence reference required")
+    with conn.transaction():
+        # Lock complete declared scope in the same order as the acquisition.
+        # No disposition is allowed if any token is stale, missing, or belongs
+        # to another acquisition. Reject partial group recovery as well.
+        group = expected_scope_id
+        for book in sorted(tokens):
+            row=conn.execute("""SELECT generation,state,scope_id
+                FROM pending_book_scope_prototype WHERE bookmaker=%s FOR UPDATE""",
+                (book,)).fetchone()
+            if row is None or row[:2]!=(tokens[book],"PENDING") or row[2] is None:
+                raise PendingScopeBusy("pending acquisition ownership lost")
+            if group is None:
+                group = row[2]
+            if row[2] != group:
+                raise PendingScopeBusy("pending acquisition scope mismatch")
+        members=conn.execute("""SELECT bookmaker,generation,state
+            FROM pending_book_scope_prototype WHERE scope_id=%s ORDER BY bookmaker""",
+            (group,)).fetchall()
+        if members != [(b,tokens[b],"PENDING") for b in sorted(tokens)]:
+            raise PendingScopeBusy("incomplete pending acquisition scope")
+        for book in sorted(tokens):
+            if conn.execute("""SELECT 1 FROM pending_market_gate_prototype
+                WHERE bookmaker=%s AND state <> 'HELD' LIMIT 1""",(book,)).fetchone():
+                raise PendingScopeBusy("unexpected market state during disposition")
+        for book in sorted(tokens):
+            conn.execute("""UPDATE pending_market_gate_prototype
+                SET evidence_ref=%s WHERE bookmaker=%s AND state='HELD'""",(evidence_ref,book))
+            row=conn.execute("""UPDATE pending_book_scope_prototype SET state='IDLE'
+                WHERE bookmaker=%s AND generation=%s AND state='PENDING' AND scope_id=%s
+                RETURNING generation""",(book,tokens[book],group)).fetchone()
+            if row!=(tokens[book],):
+                raise PendingScopeBusy("pending acquisition ownership lost")
+    return {"disposition":"HELD","tokens":tokens,"evidence_ref":evidence_ref,
+            "reopened_markets":0}
+
+
+def recover_interrupted_broad_scope(conn, *, scope_id, expected_tokens,
+                                    worker_stopped_and_transport_joined, evidence_ref):
+    """Review-only operator recovery, never positive completion.
+
+    The external attestation must cover the previous worker and all transport
+    work; the database cannot establish that fact or supplier ordering.
+    No timeout, connection death, or local receipt permits automatic recovery.
+    """
+    if worker_stopped_and_transport_joined is not True:
+        raise ValueError("independently stopped worker and joined transport required")
+    if not isinstance(scope_id, UUID):
+        raise ValueError("explicit durable scope UUID required")
+    return _dispose_broad_as_held(conn, expected_tokens, evidence_ref=evidence_ref,
+                                  expected_scope_id=scope_id)
+
 
 
 def lock_verified_pair(conn, *, match_id, offered_book, reference_book):
