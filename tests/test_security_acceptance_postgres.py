@@ -28,12 +28,16 @@ from sports_edge_tennis.live.oddspapi_bootstrap import (
     ensure_oddspapi_bookmaker_mappings,
 )
 from sports_edge_tennis.live.orchestrator import LivePilotSportradarFailed
+from sports_edge_tennis.clv.service import ensure_close_ledger
 from sports_edge_tennis.market.persistence import ensure_market_policy_version_v2
+from sports_edge_tennis.market.type_b_persistence import ensure_type_b_ledger
 from sports_edge_tennis.ops.security_roles import (
     RolePlan,
     provision_checkpoint_table,
     provision_roles,
 )
+from sports_edge_tennis.performance.shadow_strategy import ensure_shadow_strategy_schema
+from sports_edge_tennis.veto.service import ensure_veto_audit_ledger
 from sports_edge_tennis.publication_control import (
     halt_publication,
     load_publication_control_state,
@@ -204,6 +208,11 @@ def lab():
         _apply_migrations(dsns[plan.owner])
         with psycopg.connect(dsns[plan.owner], autocommit=True) as conn:
             provision_checkpoint_table(conn)
+            # Owner-provisioned ledgers that are not in the migration manifest.
+            ensure_close_ledger(conn)
+            ensure_veto_audit_ledger(conn)
+            ensure_type_b_ledger(conn)
+            ensure_shadow_strategy_schema(conn)
         # Role attributes/grants are applied by the separate security
         # administrator inside the target database, not by the migration owner.
         with psycopg.connect(_dsn(admin_base, dbname=database), autocommit=True) as conn:
