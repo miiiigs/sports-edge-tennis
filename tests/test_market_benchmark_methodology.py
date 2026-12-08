@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from dataclasses import replace
+import pytest
 
 from sports_edge_tennis.validation.market_benchmark_methodology import (
     BenchmarkFixture,
     MarketQuotePair,
     benchmark_report,
+    clv,
     duplicate_price_pair_accounting,
     market_probability,
     mcnemar_exact,
@@ -27,6 +30,10 @@ def pair(match_id: int, p1: float, p2: float, *, book: str = "PINNACLE",
         observed_at=observed_at,
         ingested_at=observed_at,
         provenance=provenance,
+        available_at=observed_at,
+        earliest_observed_at=observed_at,
+        forecast_issued_at=T,
+        scheduled_start_at=T + timedelta(hours=1),
     )
 
 
@@ -61,7 +68,8 @@ def test_reference_bookmaker_uses_latest_original_time_quote():
 
 def test_benchmark_report_scores_identical_and_common_fixtures_without_edge_claim():
     fixtures = [
-        BenchmarkFixture(match_id=i, winner=1, model_p1=p)
+        BenchmarkFixture(match_id=i, winner=1, model_p1=p, forecast_issued_at=T,
+                         scheduled_start_at=T + timedelta(hours=1))
         for i, p in enumerate((0.4, 0.6, 0.4, 0.8), start=1)
     ]
     quotes = {i: [pair(i, 1.4, 2.9)] for i in range(1, 5)}
@@ -101,3 +109,43 @@ def test_odds_distribution_and_mcnemar_are_explicit():
     assert result["b"] == 5 and result["c"] == 3
     assert abs(result["p_value"] - 0.7265625) < 1e-12
     assert mcnemar_exact(0, 0)["p_value"] == 1.0
+
+
+@pytest.mark.parametrize("price", [float("nan"), float("inf"), float("-inf"), 1.0, 0.0])
+@pytest.mark.parametrize("side", [1, 2])
+def test_invalid_prices_fail_closed(price, side):
+    with pytest.raises(ValueError):
+        pair(1, price if side == 1 else 2.0, price if side == 2 else 2.0)
+    with pytest.raises(ValueError):
+        clv(price if side == 1 else 2.0, price if side == 2 else 2.0)
+
+
+@pytest.mark.parametrize("changes", [
+    {"available_at": None},
+    {"earliest_observed_at": None},
+    {"forecast_issued_at": None},
+    {"scheduled_start_at": None},
+    {"ingested_at": T + timedelta(seconds=1)},
+    {"available_at": T + timedelta(seconds=1)},
+    {"earliest_observed_at": T - timedelta(hours=7)},
+    {"earliest_observed_at": T - timedelta(minutes=36)},
+    {"ingested_at": T - timedelta(hours=1)},
+    {"scheduled_start_at": T},
+    {"market_status": "SUSPENDED"},
+])
+def test_original_time_label_cannot_override_clocks(changes):
+    q = replace(pair(1, 1.5, 2.6), **changes)
+    assert not q.is_original_time
+    assert market_probability([q]) is None
+
+
+def test_report_binds_quote_to_exact_fixture_and_issue():
+    fixture = BenchmarkFixture(1, 1, .7, T + timedelta(hours=1), T)
+    q = pair(1, 1.5, 2.6)
+    assert benchmark_report(fixtures=[fixture], quotes_by_match={1: [q]})["fixtures_with_original_time_quote"] == 1
+    for wrong in (replace(q, match_id=2), replace(q, forecast_issued_at=T + timedelta(seconds=1))):
+        report = benchmark_report(fixtures=[fixture], quotes_by_match={1: [wrong]})
+        assert report["fixtures_with_original_time_quote"] == 0
+        assert report["comparisons"]["B_all_common"]["available"] is False
+    missing = replace(fixture, forecast_issued_at=None)
+    assert benchmark_report(fixtures=[missing], quotes_by_match={1: [q]})["fixtures_with_original_time_quote"] == 0

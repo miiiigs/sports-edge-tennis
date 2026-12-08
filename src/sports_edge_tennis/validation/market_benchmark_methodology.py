@@ -25,10 +25,12 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
-BENCHMARK_VERSION = "MARKET_BENCHMARK_METHODOLOGY_V1"
+BENCHMARK_VERSION = "MARKET_BENCHMARK_METHODOLOGY_V2"
+MAX_QUOTE_AGE = timedelta(hours=6)
+MAX_SIDE_SPAN = timedelta(minutes=5)
 MIN_ORIGINAL_TIME_FIXTURES = 100
 MIN_ORIGINAL_TIME_FIXTURES_FOR_ASSISTED = 200
 BOOTSTRAP_ITERATIONS = 4000
@@ -67,16 +69,23 @@ class MarketQuotePair:
     ingested_at: datetime
     provenance: str
     market_status: str = "OPEN"
+    available_at: datetime | None = None
+    earliest_observed_at: datetime | None = None
+    forecast_issued_at: datetime | None = None
+    scheduled_start_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        if self.player_1_price <= 1 or self.player_2_price <= 1:
-            raise ValueError("decimal prices must be greater than 1")
+        if not all(math.isfinite(p) and p > 1 for p in (self.player_1_price, self.player_2_price)):
+            raise ValueError("decimal prices must be finite and greater than 1")
         if self.provenance not in (
             "ORIGINAL_TIME", "LATE", "BACKFILLED", "RETROSPECTIVE_ONLY",
         ):
             raise ValueError(f"unsupported provenance {self.provenance!r}")
         _utc(self.observed_at)
         _utc(self.ingested_at)
+        for stamp in (self.available_at, self.earliest_observed_at, self.forecast_issued_at, self.scheduled_start_at):
+            if stamp is not None:
+                _utc(stamp)
 
     @property
     def booksum(self) -> float:
@@ -96,7 +105,16 @@ class MarketQuotePair:
 
     @property
     def is_original_time(self) -> bool:
-        return self.provenance == "ORIGINAL_TIME"
+        # A provenance label is not evidence of chronology. Missing clocks fail closed.
+        if self.provenance != "ORIGINAL_TIME" or self.market_status != "OPEN":
+            return False
+        clocks = (self.available_at, self.earliest_observed_at, self.forecast_issued_at, self.scheduled_start_at)
+        if any(stamp is None for stamp in clocks):
+            return False
+        available, earliest, issue, start = map(_utc, clocks)
+        observed, ingested = _utc(self.observed_at), _utc(self.ingested_at)
+        return (issue < start and issue - MAX_QUOTE_AGE <= earliest <= observed <= ingested <= issue
+                and observed <= available <= issue and observed - earliest <= MAX_SIDE_SPAN)
 
 
 @dataclass(frozen=True)
@@ -105,8 +123,12 @@ class BenchmarkFixture:
     winner: int
     model_p1: float
     scheduled_start_at: datetime | None = None
+    forecast_issued_at: datetime | None = None
 
     def __post_init__(self) -> None:
+        for stamp in (self.scheduled_start_at, self.forecast_issued_at):
+            if stamp is not None:
+                _utc(stamp)
         if self.winner not in (1, 2):
             raise ValueError("winner must be 1 or 2")
         if not 0 < self.model_p1 < 1:
@@ -364,6 +386,18 @@ def _paired_bootstrap(
     }
 
 
+def _fixture_quotes(fixture: BenchmarkFixture, quotes: Sequence[MarketQuotePair]) -> list[MarketQuotePair]:
+    """Bind claimed original-time evidence to the exact forecast and fixture clocks."""
+    return [q for q in quotes if q.match_id == fixture.match_id and (
+        q.provenance != "ORIGINAL_TIME" or (
+            q.is_original_time and fixture.forecast_issued_at is not None
+            and fixture.scheduled_start_at is not None
+            and q.forecast_issued_at == fixture.forecast_issued_at
+            and q.scheduled_start_at == fixture.scheduled_start_at
+        )
+    )]
+
+
 def _common_rows(
     fixtures: Sequence[BenchmarkFixture],
     quotes_by_match: Mapping[int, Sequence[MarketQuotePair]],
@@ -373,7 +407,7 @@ def _common_rows(
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for fixture in fixtures:
-        quotes = quotes_by_match.get(fixture.match_id, ())
+        quotes = _fixture_quotes(fixture, quotes_by_match.get(fixture.match_id, ()))
         market = market_probability(
             quotes, method=method, reference_bookmaker=reference_bookmaker,
             provenance=provenance,
@@ -408,8 +442,8 @@ def top_k_accuracy(rows: Sequence[Mapping[str, Any]], p_key: str, k: int) -> dic
 
 def clv(entry_price: float, closing_price: float) -> dict[str, float]:
     """Closing-line value in probability and price terms."""
-    if entry_price <= 1 or closing_price <= 1:
-        raise ValueError("prices must be greater than 1")
+    if not all(math.isfinite(p) and p > 1 for p in (entry_price, closing_price)):
+        raise ValueError("prices must be finite and greater than 1")
     return {
         "entry_implied_probability": 1 / entry_price,
         "closing_implied_probability": 1 / closing_price,
@@ -441,7 +475,7 @@ def benchmark_report(
         fixture for fixture in fixtures
         if any(
             quote.is_original_time
-            for quote in quotes_by_match.get(fixture.match_id, ())
+            for quote in _fixture_quotes(fixture, quotes_by_match.get(fixture.match_id, ()))
         )
     ]
     report: dict[str, Any] = {
@@ -453,7 +487,8 @@ def benchmark_report(
         "comparisons": {},
         "market_definitions": {},
         "limitations": [
-            "Only ORIGINAL_TIME quotes may support a market-edge claim.",
+            "Original-time quotes require a matching forecast cutoff and explicit source, availability and ingestion clocks.",
+            "Chronology checks alone do not establish independent provider identity or actual match-start precision.",
             "Late or backfilled quotes are descriptive retrospective evidence.",
             "Duplicate price pairs are not independent information.",
             "No profitability or market-superiority claim is made from retrospective quotes.",
@@ -558,7 +593,7 @@ def benchmark_report(
 
     all_quotes = [
         quote for fixture in fixtures
-        for quote in quotes_by_match.get(fixture.match_id, ())
+        for quote in _fixture_quotes(fixture, quotes_by_match.get(fixture.match_id, ()))
     ]
     report["odds_distribution"] = odds_distribution(all_quotes)
     report["duplicate_pairs"] = duplicate_price_pair_accounting(all_quotes)
@@ -573,7 +608,7 @@ def benchmark_report(
             fixture for fixture in fixtures
             if not any(
                 quote.is_original_time
-                for quote in quotes_by_match.get(fixture.match_id, ())
+                for quote in _fixture_quotes(fixture, quotes_by_match.get(fixture.match_id, ()))
             ) and any(
                 quote.provenance in ("LATE", "BACKFILLED", "RETROSPECTIVE_ONLY")
                 for quote in quotes_by_match.get(fixture.match_id, ())
