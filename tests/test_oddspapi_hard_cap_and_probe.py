@@ -435,8 +435,8 @@ def test_local_probe_wrapper_refuses_an_explicit_dsn():
         wrapper.main(["--dsn", "somewhere-else"])
 
 
-def test_answered_diagnostic_attempts_draw_from_the_monthly_allowance(db: psycopg.Connection):
-    """A probe request OddsPapi answered is billed; an unsent synthetic reservation is not."""
+def test_all_diagnostic_reservations_draw_from_the_monthly_allowance(db: psycopg.Connection):
+    """A durable reservation is charged even if its worker never records an outcome."""
     from sports_edge_tennis.live.oddspapi_ledger import (
         month_to_date_count,
         record_outcome,
@@ -461,12 +461,12 @@ def test_answered_diagnostic_attempts_draw_from_the_monthly_allowance(db: psycop
 
     record_outcome(db, ledger_id=_reserve("DIAGNOSTIC"), success=True, http_status=200)
     record_outcome(db, ledger_id=_reserve("DIAGNOSTIC"), success=False, http_status=429)
-    _reserve("DIAGNOSTIC")  # synthetic: never sent, no outcome
     assert month_to_date_count(db, month=month) == 2
-
-    _reserve("PRODUCTION")  # reserved before the socket opens: always counted
+    _reserve("DIAGNOSTIC")  # outcome unknown: reserve conservatively
     assert month_to_date_count(db, month=month) == 3
-    with pytest.raises(OddspapiBudgetExceeded):
-        _reserve("PRODUCTION")
+    for classification in ("PRODUCTION", "DIAGNOSTIC", "SHADOW"):
+        with pytest.raises(OddspapiBudgetExceeded):
+            _reserve(classification)
+    assert month_to_date_count(db, month=month) == 3
 
     db.execute("DELETE FROM oddspapi_request_ledger WHERE billing_month = %s", (month,))
