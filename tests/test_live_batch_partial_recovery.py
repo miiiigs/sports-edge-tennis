@@ -86,6 +86,7 @@ def test_later_api_tennis_failure_does_not_discard_successful_market_run(monkeyp
     assert "failed_slates=1" in out
     assert summaries == [
         {
+            "prediction_run_ids": (60,),
             "slates": 2,
             "failed_slates": 1,
             "fixtures": 10,
@@ -129,4 +130,30 @@ def test_all_api_tennis_slates_failed_still_fails_closed(monkeypatch, tmp_path, 
     out = capsys.readouterr().out
     assert out.count("SLATE_UNAVAILABLE") == 3
     assert "LIVE_BATCH_FAILED_NO_SUCCESSFUL_SLATES" in out
+    assert "LIVE_BATCH_SUCCESS" not in out
+
+
+def test_intentional_halt_preserves_summary_and_stops_remaining_commercial_work(monkeypatch,tmp_path,capsys):
+    from sports_edge_tennis.publication import PublicationHalted
+    summaries=[]
+    monkeypatch.setattr(batch,"load_secret",lambda name:"api-key" if name=="API_TENNIS_API_KEY" else None)
+    monkeypatch.setattr(batch.psycopg,"connect",_Connect())
+    monkeypatch.setattr(batch,"_load_manager_reason_counts",lambda *a:())
+    monkeypatch.setattr(batch,"load_price_scanner_candidate_match_ids",lambda *a,**k:())
+    monkeypatch.setattr(batch,"ensure_market_policy_version_v2",lambda conn:SimpleNamespace(market_policy_version_id=77))
+    monkeypatch.setattr(batch,"run_live_mvp",lambda conn,slate_date,**kwargs:_result(slate_date,prediction_run_id=60,targets=25,consensus=1))
+    def stopped(*args,**kwargs):
+        raise PublicationHalted("test hold")
+    monkeypatch.setattr(batch,"evaluate_and_persist_market_slate",stopped)
+    def forbidden(*a,**k):
+        raise AssertionError("commercial continuation after HALT")
+    monkeypatch.setattr(batch,"scan_type_b_value_signals",forbidden)
+    monkeypatch.setattr(batch,"finalize_closing_evidence",forbidden)
+    rc=batch.main(["--start-date","2026-09-10","--days","1","--dsn","postgresql://example","--artifacts-dir",str(tmp_path)],summary_sink=summaries.append)
+    assert rc==0
+    assert summaries[0]["publication_halted"]==1
+    assert summaries[0]["prediction_run_ids"]
+    assert summaries[0]["targets"]==25
+    out=capsys.readouterr().out
+    assert "LIVE_BATCH_HALTED" in out
     assert "LIVE_BATCH_SUCCESS" not in out

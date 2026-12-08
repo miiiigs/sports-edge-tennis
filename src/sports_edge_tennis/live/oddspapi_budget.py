@@ -119,6 +119,52 @@ def enforce_oddspapi_budget(
         )
 
 
+def bounded_qualification_plan(
+    *,
+    tournament_ids: Iterable[int],
+    books: Sequence[str],
+    discovery_book: str,
+    policy: OddspapiBudgetPolicy,
+    discovery_performed: bool,
+    slot: datetime,
+) -> tuple[OddspapiRequestPlan, tuple[int, ...]]:
+    """Choose complete multi-book tournament batches, never an over-cap plan.
+
+    Preserve the existing request ledger and physical attempt cap. The
+    calendar projection is a conservative planning bound, not account usage.
+    Rotate the deterministic ordering each UTC hour for stable busy slates;
+    changing slate membership does not guarantee a maximum wait.
+    """
+    if slot.tzinfo is None or slot.utcoffset() is None:
+        raise ValueError("slot must be timezone-aware")
+    if policy.tournaments_per_call < 1 or policy.cycles_per_month < 1 or policy.per_cycle_limit < 1:
+        raise ValueError("invalid budget policy")
+    ids = tuple(sorted({int(value) for value in tournament_ids}))
+    clean_books = tuple(dict.fromkeys(str(b).strip() for b in books if str(b).strip()))
+    if ids and not clean_books:
+        raise ValueError("books must be non-empty when tournaments are planned")
+    limit = min(policy.per_cycle_limit, policy.usable_monthly // policy.cycles_per_month)
+    discovery = int(discovery_performed)
+    chunks = max(0, limit - discovery) // max(1, len(clean_books))
+    capacity = chunks * policy.tournaments_per_call
+    if ids and capacity < len(ids):
+        # datetime.timestamp is UTC-normalized for aware datetimes.
+        offset = int(slot.timestamp() // 3600) % len(ids)
+        ordered = ids[offset:] + ids[:offset]
+        selected = ordered[:capacity]
+    else:
+        selected = ids
+    plan = plan_oddspapi_qualification(
+        tournament_ids=selected, books=clean_books, discovery_book=discovery_book,
+        policy=policy, include_discovery=discovery_performed,
+    )
+    # Discovery may already have occurred even when no identity was mapped.
+    if discovery_performed and not selected:
+        plan = OddspapiRequestPlan((), (), 1, 0, 1)
+    enforce_oddspapi_budget(plan, policy=policy)
+    return plan, tuple(value for value in ids if value not in selected)
+
+
 def qualification_odds_required(*, manager_consensus_count: int) -> bool:
     """Rule A: zero Manager consensus means zero qualification odds requests."""
     return int(manager_consensus_count) > 0
@@ -208,6 +254,7 @@ __all__ = [
     "OddspapiRequestPlan",
     "SchedulingItem",
     "SchedulingOutcome",
+    "bounded_qualification_plan",
     "enforce_oddspapi_budget",
     "plan_oddspapi_qualification",
     "qualification_odds_required",

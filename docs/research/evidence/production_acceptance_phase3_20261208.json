@@ -1,0 +1,311 @@
+{
+  "document": "Sports Edge Tennis production acceptance phase 3 \u2014 scheduler, PR457 separation, credential surface",
+  "executed_at_utc": "2026-12-08T09:00:00Z",
+  "continuation_of": [
+    "docs/research/evidence/production_cutover_20261208.json",
+    "docs/research/evidence/production_acceptance_phase2_20261208.json"
+  ],
+  "heads": {
+    "pr456_release_branch": {
+      "sha": "416eb90c1eb59b98837604f2b6f6bcc540b6dbea",
+      "composition": [
+        "27905a6 bounded rotating qualification scheduler (cherry-pick of PR451 a8b29e9)",
+        "5fafe27 / PR457 restricted history-refresh checkpoint and dashboard read-path acceptance (merge)"
+      ],
+      "ci": "GitGuardian red on the branch range because of an earlier docs commit; postgres-foundation and rollback review green on the constituent commits"
+    },
+    "pr451": {
+      "sha": "5ef56acb31a0454bb4e3a6f25c78926e6e1068f9",
+      "note": "head after the workflow correction commit; the original literal commit e9704ca remains in the PR range",
+      "ci": "GitGuardian still fails on the historical commit; other checks green"
+    },
+    "pr457": {
+      "sha": "5fafe27ce9abfa9a106ea3ae6742dc9803a2a80f",
+      "base": "review/dec06-integrated-runner-acceptance",
+      "ci": {
+        "postgres-foundation": "SUCCESS (2,460 tests)",
+        "GitGuardian": "SUCCESS",
+        "runner-rollback-build-review": "SKIPPED"
+      },
+      "merged_as": "416eb90"
+    }
+  },
+  "gitguardian": {
+    "resolution_attempted": true,
+    "available_access": "none \u2014 no GITGUARDIAN_API_KEY, no ggshield, no authenticated dashboard session in the execution environment",
+    "incident": 36533543,
+    "occurrence": 322024179,
+    "classification": "ephemeral CI service-container placeholder, not a production credential",
+    "pr451_head_fix_pushed": "5ef56ac (workflow uses github.run_id/github.run_attempt)",
+    "pr451_gate": "still red: the historical commit is inside the scanned range",
+    "pr456_gate": "red on commit 899dd24 from phase 2; the tip is clean",
+    "force_push_or_rewrite": "not performed (prohibited by operator instruction)",
+    "required_action": "resolve incident 36533543 (and the phase-2 docs occurrence) in the GitGuardian workspace as verified test placeholders; scanning stays enabled"
+  },
+  "bounded_acquisition_scheduler": {
+    "source_commit": "a8b29e93bea8f8d019797f0f2104e9844d4f5638 (PR451)",
+    "integrated_as": "27905a6",
+    "tests": "tests/test_oddspapi_budget.py 15 passed; batch/odds regression 35 passed",
+    "production_policy": {
+      "per_cycle_limit": 5,
+      "tournaments_per_call": 5,
+      "plan_books": 3,
+      "effective_limit": 5
+    },
+    "unbounded_plan": {
+      "total_requests": 7,
+      "discovery": 1,
+      "odds": 6,
+      "within_budget": false
+    },
+    "bounded_plan": {
+      "total_requests": 4,
+      "discovery": 1,
+      "odds": 3,
+      "scheduled_tournaments": 5,
+      "deferred_tournaments": 2,
+      "within_budget": true
+    },
+    "rotation": {
+      "hour_00": {
+        "scheduled": [
+          102,
+          103,
+          104,
+          105,
+          106
+        ],
+        "deferred": [
+          101,
+          107
+        ]
+      },
+      "hour_01": {
+        "scheduled": [
+          103,
+          104,
+          105,
+          106,
+          107
+        ],
+        "deferred": [
+          101,
+          102
+        ]
+      },
+      "hour_02": {
+        "scheduled": [
+          101,
+          104,
+          105,
+          106,
+          107
+        ],
+        "deferred": [
+          102,
+          103
+        ]
+      },
+      "hour_03": {
+        "scheduled": [
+          101,
+          102,
+          105,
+          106,
+          107
+        ],
+        "deferred": [
+          103,
+          104
+        ]
+      }
+    },
+    "spending_limits_preserved": true
+  },
+  "dashboard_role_separation": {
+    "composition_verified": "production_app.py installs HTTP Basic (TENNIS_DASHBOARD_BASIC_AUTH_USERNAME/PASSWORD); dashboard/auth.py and owner_access.py are not imported by production_app or app.py",
+    "role": "tennis_dashboard",
+    "deployment": "3e0cba95-d3d0-411b-bd13-dc46d9c8efc0",
+    "commit": "3ca20c2f853c1d8c4f42b932cdb6efb0484b33c0",
+    "grants_added": [
+      "SELECT publication_control_events (PR457, HALT containment)",
+      "SELECT decision_close_evidence (PR457, CLV summary)",
+      "SELECT player_source_ids",
+      "SELECT agent_config_versions",
+      "SELECT decision_veto_audits",
+      "SELECT oddspapi_request_ledger"
+    ],
+    "static_audit": {
+      "relations_referenced": 17,
+      "missing_before_empirical_test": 0
+    },
+    "empirical_route_results": {
+      "200": [
+        "/healthz",
+        "/api/dashboard/bet-history",
+        "/api/dashboard/value-bet-results",
+        "/api/dashboard/model-pick-results",
+        "/api/dashboard/model-evidence",
+        "/api/dashboard/sharp-blockers",
+        "/api/dashboard/agent-abstention",
+        "/api/dashboard/result-coverage",
+        "/api/dashboard/pending-results",
+        "/api/dashboard/calibration-health",
+        "/api/dashboard/paper-bankroll",
+        "/api/dashboard/monitoring-summary",
+        "/bet-history",
+        "/model-pick-results"
+      ],
+      "503_intentional_halt_containment": [
+        "/api/dashboard/pick-lifecycle",
+        "/api/dashboard/opportunity-evidence"
+      ],
+      "unauthenticated": 401
+    },
+    "permission_errors_after_grants": 0
+  },
+  "history_refresh_role_separation": {
+    "service": "tennis-validation-runner",
+    "service_id": "548f4310-7872-4efd-a951-ee842da9407e",
+    "previous_state": "branch main @ b6b7e50, crashed 2026-12-08T08:13Z with password authentication failed for user postgres (stale superuser credential after rotation)",
+    "new_state": {
+      "branch": "review/dec06-integrated-runner-acceptance",
+      "commit": "416eb90",
+      "deployment": "2b8c34da",
+      "role": "tennis_app",
+      "status": "SUCCESS"
+    },
+    "run": {
+      "id": "e3d2948f",
+      "status": "EXITED",
+      "duration_s": 52,
+      "permission_errors": 0
+    },
+    "checkpoint": {
+      "before": {
+        "next_start_date": "2026-12-07",
+        "completed_chunks": 113
+      },
+      "after": {
+        "next_start_date": "2026-12-08",
+        "completed_chunks": 114
+      }
+    },
+    "ddl_attempted": false,
+    "a3_probe": "targets=10 successes=10 writes=0",
+    "settlement": "eligible=719 pending_results=0 inserted=0 existing=519 won=272 lost=401 void=39 cancelled=7 (idempotent)"
+  },
+  "credential_surface_review": {
+    "pg_hba": {
+      "local": "trust",
+      "127.0.0.1/32": "trust",
+      "::1/128": "trust",
+      "all_other_hosts": "scram-sha-256"
+    },
+    "ssh_trust_path": "the Railway SSH gateway lands on the container loopback, which is trust-authenticated; access is gated by the Railway SSH key and project membership, not by the database password",
+    "public_tcp_proxy": {
+      "id": "5ee43fa9-b6d3-4de5-8d64-cda17d7fa3b1",
+      "endpoint": "zephyr.proxy.rlwy.net:45070",
+      "target": "5432",
+      "auth": "scram-sha-256",
+      "status": "ACTIVE",
+      "created": "2026-09-07"
+    },
+    "remaining_superuser_consumers": [
+      "Postgres-Sdqz (its own DATABASE_URL)",
+      "tennis-replay-v2-final (resident evidence server, not restarted)"
+    ],
+    "moved_off_superuser_this_phase": [
+      "tennis-dashboard",
+      "tennis-validation-runner"
+    ],
+    "actions_taken": "none on pg_hba or the proxy (review only, to preserve authorised access)"
+  },
+  "halt": {
+    "control_events": 1,
+    "enable_events": 0,
+    "published": 610,
+    "max_published_at": "2026-12-02T00:02:09.540899+08:00",
+    "public_tables": 56
+  },
+  "blockers": [
+    "GitGuardian incident resolution requires workspace access that this environment does not have; PR451 and the PR456 branch range stay red until an authorised reviewer resolves them.",
+    "tennis-replay-v2-final still consumes the shared superuser credential and has not been restarted.",
+    "Public TCP proxy remains active and should be removed if no external tool depends on it.",
+    "Loopback trust authentication in pg_hba means the database password is not enforced on the SSH path.",
+    "No customer publication, model promotion or supplier limit increase was performed."
+  ],
+  "checkpoint_invalidation": {
+    "observed": "live_model_state_checkpoints rows 2 -> 0 after the 08:28 history refresh",
+    "cause": "history_refresh deletes affected model cache keys when new history is ingested (history_refresh.py:367)",
+    "impact": "next runner cycle reloads full history instead of incremental; no correctness change",
+    "benign": true
+  },
+  "scheduled_acquisition_0900": {
+    "tick_utc": "2026-12-08T09:00:04Z",
+    "run": "f89ef389",
+    "deployment": "1123e817-b32e-405e-94d8-45cd6024ba9e",
+    "image_commit": "27905a6721aa5dcf634d74230eb70e83de3c9a61",
+    "status": "EXITED",
+    "duration_s": 246,
+    "exit_code": 0,
+    "terminal_reason": "HALTED_RECOVERY_ONLY",
+    "health": "WARNING/FRESH completed_runs=3 targets=87 errors=0",
+    "identity_cache": {
+      "warm": 8,
+      "cold": 5,
+      "cold_discovered": 3,
+      "cold_rejected": 26
+    },
+    "acquisition": {
+      "provider": "ODDSPAPI_TENNIS",
+      "requests": 4,
+      "planned": 4,
+      "consensus_matches": 13,
+      "tournaments": 5,
+      "events": 53,
+      "exact": 30,
+      "existing": 14,
+      "unmatched": 7,
+      "conflict": 2,
+      "quotes": 198,
+      "unknown_bookmaker": 0,
+      "unknown_participant": 0,
+      "within_cycle_limit": true
+    },
+    "deferred_tournaments": 0,
+    "deferral_note": "the slate held exactly five tournament ids, so one chunk covered all of them; deferral is exercised only above five and is verified by unit test and hourly rotation",
+    "ledger": [
+      {
+        "purpose": "DISCOVERY",
+        "status": "SUCCESS",
+        "http": 200,
+        "count": 1
+      },
+      {
+        "purpose": "QUALIFICATION",
+        "status": "SUCCESS",
+        "http": 200,
+        "count": 3
+      }
+    ],
+    "month_to_date_requests": 450,
+    "today_requests": 25,
+    "publications": 0
+  },
+  "deployed_images": {
+    "tennis-live-runner": {
+      "deployment": "1123e817-b32e-405e-94d8-45cd6024ba9e",
+      "commit": "27905a6721aa5dcf634d74230eb70e83de3c9a61",
+      "note": "scheduler build that served the 09:00 cycle; later commits produced skipped builds"
+    },
+    "tennis-dashboard": {
+      "deployment": "3e0cba95-d3d0-411b-bd13-dc46d9c8efc0",
+      "commit": "3ca20c2f853c1d8c4f42b932cdb6efb0484b33c0"
+    },
+    "tennis-validation-runner": {
+      "deployment": "2b8c34da",
+      "commit": "416eb90c1eb59b98837604f2b6f6bcc540b6dbea"
+    }
+  }
+}
