@@ -1009,6 +1009,9 @@ def _run_batch(
                             {"before_attempt": pending_review_before_attempt}
                             if pending_review_before_attempt is not None else {}
                         )
+                        def trace_attempt(fields):
+                            _log("ODDSPAPI_ATTEMPT_EVIDENCE " + json.dumps(
+                                fields, separators=(",", ":"), sort_keys=True))
                         discovery_ledger = OddspapiLedgerBinding(
                             conn=conn,
                             config=ledger_config,
@@ -1016,6 +1019,7 @@ def _run_batch(
                             classification="PRODUCTION",
                             correlation_id=correlation_id,
                             attempt_cap=cycle_attempt_cap,
+                            trace_sink=trace_attempt,
                             **review_kwargs,
                         )
                         qualification_ledger = OddspapiLedgerBinding(
@@ -1025,6 +1029,7 @@ def _run_batch(
                             classification="PRODUCTION",
                             correlation_id=correlation_id,
                             attempt_cap=cycle_attempt_cap,
+                            trace_sink=trace_attempt,
                             **review_kwargs,
                         )
                         try:

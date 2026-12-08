@@ -231,6 +231,7 @@ class OddspapiLedgerBinding:
         correlation_id: str,
         attempt_cap: OddspapiAttemptCap | None = None,
         before_attempt: Callable[[], None] | None = None,
+        trace_sink: Callable[[dict], None] | None = None,
     ) -> None:
         if request_purpose not in REQUEST_PURPOSES:
             raise ValueError(f"unsupported request_purpose {request_purpose!r}")
@@ -243,6 +244,12 @@ class OddspapiLedgerBinding:
         self.correlation_id = correlation_id
         self.attempt_cap = attempt_cap
         self.before_attempt = before_attempt
+        self.trace_sink = trace_sink
+
+    def trace_attempt(self, **fields):
+        if self.trace_sink is not None:
+            self.trace_sink({"correlation_id": self.correlation_id,
+                             "request_purpose": self.request_purpose, **fields})
 
     def reserve(
         self,

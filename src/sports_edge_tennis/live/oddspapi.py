@@ -74,16 +74,17 @@ def fetch_oddspapi_tennis_fixtures(
     if bookmakers is not None:
         params["hasOdds"] = "true"
         params["bookmakers"] = ",".join(_clean_bookmakers(bookmakers))
+    receipts = []
     payload = _get_json(
         f"{base_url.rstrip('/')}/fixtures",
         params=params,
         timeout=timeout,
         label="oddspapi fixtures",
         ledger=ledger,
+        receipt_clock=clock,
+        receipt_sink=receipts.append,
     )
-    received_at = clock()
-    rows = _fixture_list(payload)
-    return received_at, rows
+    return receipts[-1], _fixture_list(payload)
 
 
 def fetch_oddspapi_tennis_odds_by_tournaments(
@@ -119,6 +120,7 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
         "verbosity": 3,
         "oddsFormat": "decimal",
     }
+    receipts = []
     payload = _get_json(
         f"{base_url.rstrip('/')}/odds-by-tournaments",
         params=params,
@@ -127,9 +129,10 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
         ledger=ledger,
         bookmaker=book,
         chunk_size=len(ids),
+        receipt_clock=clock,
+        receipt_sink=receipts.append,
     )
-    received_at = clock()
-    return received_at, _fixture_list(payload)
+    return receipts[-1], _fixture_list(payload)
 
 
 _FALLBACK_STAT_KEYS = (
@@ -523,7 +526,18 @@ def _get_json(
     ledger: Any | None = None,
     bookmaker: str | None = None,
     chunk_size: int | None = None,
+    receipt_clock: Any = None,
+    receipt_sink: Any = None,
 ) -> Any:
+    # Only explicit request scope metadata; never the URL, API key, headers,
+    # response payload, player names, prices, or exception messages.
+    scope = {k:params[k] for k in ("sportId","from","to","statusId","hasOdds",
+                                  "bookmakers","tournamentIds","bookmaker") if k in params}
+    def trace(stage, **fields):
+        callback = getattr(ledger, "trace_attempt", None)
+        if callable(callback):
+            callback(stage=stage, ledger_id=ledger_id, endpoint=label,
+                     retry_sequence=attempt-1, **fields)
     max_attempts = 3
     for attempt in range(1, max_attempts + 1):
         ledger_id: int | None = None
@@ -534,6 +548,7 @@ def _get_json(
                 chunk_size=chunk_size,
                 retry_sequence=attempt - 1,
             )
+        trace("REQUEST_START", at=_utc_now().isoformat(), scope=scope)
         try:
             response = requests.get(url, params=dict(params), timeout=timeout)
         except requests.exceptions.Timeout as exc:
@@ -544,16 +559,27 @@ def _get_json(
             if ledger_id is not None:
                 ledger.record(ledger_id, success=False, error_kind="NETWORK", retry_sequence=attempt - 1)
             raise TransportError("NETWORK", f"{label} request failed") from exc
+        receipt = (receipt_clock or _utc_now)()
+        if receipt.tzinfo is None or receipt.utcoffset() is None:
+            raise ValueError("aware response receipt required")
+        trace("HTTP_RECEIPT", at=receipt.isoformat(), http_status=response.status_code)
         if response.status_code == 200:
             try:
                 payload = response.json()
-            except ValueError as exc:
+                # Validate the envelope before the ledger can claim successful
+                # parsing. A malformed mixed list cannot silently lose rows.
+                rows = _fixture_list(payload)
+            except (ValueError, TransportError) as exc:
                 if ledger_id is not None:
                     ledger.record(ledger_id, success=False, http_status=200,
                                   error_kind="PARSE", retry_sequence=attempt - 1)
-                raise TransportError("PARSE", f"{label} response was not valid JSON") from exc
+                trace("PARSE_REJECTED", at=_utc_now().isoformat())
+                raise TransportError("PARSE", f"{label} response was not valid fixture JSON") from exc
             if ledger_id is not None:
                 ledger.record(ledger_id, success=True, http_status=200, retry_sequence=attempt - 1)
+            trace("PARSE_ACCEPTED", at=_utc_now().isoformat(), row_count=len(rows))
+            if receipt_sink is not None:
+                receipt_sink(receipt)
             return payload
         if attempt < max_attempts and (
             response.status_code == 429 or 500 <= response.status_code < 600
@@ -588,14 +614,14 @@ def _get_json(
 
 
 def _fixture_list(payload: Any) -> list[dict[str, Any]]:
-    if isinstance(payload, list):
-        return [dict(row) for row in payload if isinstance(row, Mapping)]
     if isinstance(payload, Mapping):
         if payload.get("fixtureId") is not None:
             return [dict(payload)]
-        fixtures = payload.get("fixtures")
-        if isinstance(fixtures, list):
-            return [dict(row) for row in fixtures if isinstance(row, Mapping)]
+        payload = payload.get("fixtures")
+    if isinstance(payload, list):
+        if any(not isinstance(row, Mapping) for row in payload):
+            raise TransportError("PARSE", "oddspapi response contained malformed fixture rows")
+        return [dict(row) for row in payload]
     raise TransportError("PARSE", "oddspapi response did not contain fixture rows")
 
 
