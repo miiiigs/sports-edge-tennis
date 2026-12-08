@@ -251,6 +251,7 @@ def validate_fixture_at_publication(conn, *, match_id, decision_as_of, published
     row = conn.execute("""
         WITH baseline AS (
             SELECT player_1_id,player_2_id,match_start_at,match_status,
+                   tour_scope,competition_tier,surface,round_code,best_of_sets,qualifying_flag,
                    as_of,source_observed_at,match_version_id
             FROM match_versions
             WHERE match_id=%s AND as_of<=%s AND source_observed_at<=%s
@@ -268,9 +269,11 @@ def validate_fixture_at_publication(conn, *, match_id, decision_as_of, published
                        OR (v.ingested_at<=%s AND v.created_at<=%s
                            AND (v.ingested_at>%s OR v.created_at>%s))
                      )
-                     AND (v.player_1_id,v.player_2_id,v.match_start_at,v.match_status)
+                     AND (v.player_1_id,v.player_2_id,v.match_start_at,v.match_status,
+                          v.tour_scope,v.competition_tier,v.surface,v.round_code,v.best_of_sets,v.qualifying_flag)
                          IS DISTINCT FROM
-                         (b.player_1_id,b.player_2_id,b.match_start_at,b.match_status)
+                         (b.player_1_id,b.player_2_id,b.match_start_at,b.match_status,
+                          b.tour_scope,b.competition_tier,b.surface,b.round_code,b.best_of_sets,b.qualifying_flag)
                )
         FROM baseline b
     """, (match_id,decision_as_of,decision_as_of,decision_as_of,decision_as_of,

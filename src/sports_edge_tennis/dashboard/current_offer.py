@@ -68,6 +68,7 @@ def current_offer_deadline(conn, decision, *, now, pending_review_fence=None):
         JOIN market_policy_versions mp ON mp.market_policy_version_id=d.market_policy_version_id
         JOIN LATERAL (
           SELECT player_1_id,player_2_id,match_start_at,match_status,
+                 tour_scope,competition_tier,surface,round_code,best_of_sets,qualifying_flag,
                  as_of,source_observed_at,match_version_id FROM match_versions
           WHERE match_id=d.match_id AND as_of<=d.as_of AND source_observed_at<=d.as_of
             AND ingested_at<=d.as_of AND created_at<=d.as_of
@@ -92,13 +93,16 @@ def current_offer_deadline(conn, decision, *, now, pending_review_fence=None):
           AND NOT EXISTS (
             SELECT 1 FROM match_versions v
             WHERE v.match_id=d.match_id
-              AND (v.as_of,v.source_observed_at,v.match_version_id) >
-                  (old.as_of,old.source_observed_at,old.match_version_id)
+              AND ((v.as_of,v.source_observed_at,v.match_version_id) >
+                   (old.as_of,old.source_observed_at,old.match_version_id)
+                   OR v.ingested_at>d.as_of OR v.created_at>d.as_of)
               AND v.as_of<=%s AND v.source_observed_at<=%s
               AND v.ingested_at<=%s AND v.created_at<=%s
-              AND (v.player_1_id,v.player_2_id,v.match_start_at,v.match_status)
+              AND (v.player_1_id,v.player_2_id,v.match_start_at,v.match_status,
+                   v.tour_scope,v.competition_tier,v.surface,v.round_code,v.best_of_sets,v.qualifying_flag)
                   IS DISTINCT FROM
-                  (old.player_1_id,old.player_2_id,old.match_start_at,old.match_status)
+                  (old.player_1_id,old.player_2_id,old.match_start_at,old.match_status,
+                   old.tour_scope,old.competition_tier,old.surface,old.round_code,old.best_of_sets,old.qualifying_flag)
           )
         """,
         (now,now,now,now,decision.decision_id,decision.match_id,decision.prediction_run_id,

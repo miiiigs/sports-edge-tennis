@@ -660,3 +660,35 @@ def test_first_publication_at_or_after_fixture_start_is_rejected(db, start_offse
     with pytest.raises(PublicationError,match="fixture not scheduled in the future"):
         validate_fixture_at_publication(db,match_id=match_id,
             decision_as_of=_utc(10,45),published_at=_utc(10,46))
+
+
+@pytest.mark.parametrize("field,value", [
+    ("surface", "CLAY"),
+    ("best_of_sets", "5"),
+    ("round_code", "R16"),
+    ("qualifying_flag", "TRUE"),
+])
+def test_model_context_revision_blocks_first_publication(db, field, value):
+    """A same-player/same-start revision can invalidate the model context."""
+    from psycopg import sql
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    columns = ("match_id", "player_1_id", "player_2_id", "match_start_at",
+               "tour_scope", "competition_tier", "surface", "round_code",
+               "best_of_sets", "qualifying_flag", "match_status")
+    # Fixed test-only allowlist; quoted literal is cast by INSERT into its
+    # target column. Avoid mutating the immutable original row.
+    expressions = [sql.Literal(int(value) if field == "best_of_sets" else
+                   True if field == "qualifying_flag" else value)
+                   if column == field else sql.Identifier(column) for column in columns]
+    at = _utc(10,45) + timedelta(seconds=10)
+    db.execute(sql.SQL("""
+        INSERT INTO match_versions ({columns},source_observed_at,as_of)
+        SELECT {expressions},%s,%s FROM match_versions
+        WHERE match_id=%s ORDER BY as_of DESC,match_version_id DESC LIMIT 1
+    """).format(columns=sql.SQL(",").join(map(sql.Identifier,columns)),
+                expressions=sql.SQL(",").join(expressions)),(at,at,match_id))
+    with pytest.raises(PublicationError, match="material fixture revision"):
+        _run_market(db,run_id)
+    assert _fetchval(db,"SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,))==0
+    assert _fetchval(db,"SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,))==3
