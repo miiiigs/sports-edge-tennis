@@ -81,6 +81,19 @@ APP_INSERT_TABLES = frozenset(
         "tournament_identity_corrections",
         "tournament_source_ids",
         "tournaments",
+        # Append-only operational lanes added after the original matrix review.
+        # Confirmed runtime write targets (INSERT only, append-only guarded):
+        "decision_close_evidence",
+        "decision_veto_audits",
+        "shadow_strategy_clv",
+        "shadow_strategy_observation_odds",
+        "shadow_strategy_observations",
+        "shadow_strategy_positions",
+        "shadow_strategy_registry",
+        "shadow_strategy_runs",
+        "shadow_strategy_settlements",
+        "type_b_scan_runs",
+        "type_b_value_signals",
     }
 )
 
@@ -100,11 +113,52 @@ APP_UPDATE_TABLES = frozenset(
 # Only the derived checkpoint cache may be deleted by the runtime.
 APP_DELETE_TABLES = frozenset({"live_model_state_checkpoints"})
 
+# Row-lock-only tables. The runtime must be able to take a `SELECT ... FOR
+# UPDATE` lock on these rows because an owner-provisioned guard trigger does so
+# while inserting their children (``guard_market_decision_insert`` locks the
+# ``manager_consensus_results`` parent of a market decision). These tables are
+# append-only and carry ``trg_*_append_only_mutation`` triggers, so the grant
+# enables row locking and cannot be used to mutate or delete history: an actual
+# UPDATE or DELETE still raises from the trigger regardless of the grant.
+APP_LOCK_ONLY_TABLES = frozenset({"manager_consensus_results"})
+
+# Column-level UPDATE for lifecycle transitions that must not become a general
+# row-write grant. The OddsPapi request ledger reserves an attempt and then
+# finalises exactly these four columns (``record_outcome``); endpoint, bookmaker,
+# correlation id and billing month stay immutable after reservation.
+APP_COLUMN_UPDATE: dict[str, tuple[str, ...]] = {
+    "oddspapi_request_ledger": (
+        "attempt_status",
+        "http_status",
+        "error_kind",
+        "retry_sequence",
+    ),
+}
+
 # The checkpoint table is provisioned by the owner, not created at runtime.
 CHECKPOINT_TABLE = "live_model_state_checkpoints"
 
 OPTIONAL_LATER_TABLES = frozenset(
     {"prediction_feature_snapshots", "oddspapi_event_identity_history"}
+)
+
+# Ledgers provisioned by explicit owner setup tooling rather than the migration
+# manifest. Grants are applied only for tables that exist; a fresh schema leaves
+# the matching runner lane in verify-only mode, where it fails closed.
+RUNTIME_PROVISIONED_TABLES = frozenset(
+    {
+        "decision_close_evidence",
+        "decision_veto_audits",
+        "shadow_strategy_clv",
+        "shadow_strategy_observation_odds",
+        "shadow_strategy_observations",
+        "shadow_strategy_positions",
+        "shadow_strategy_registry",
+        "shadow_strategy_runs",
+        "shadow_strategy_settlements",
+        "type_b_scan_runs",
+        "type_b_value_signals",
+    }
 )
 
 RESEARCH_TABLES = frozenset(
@@ -363,9 +417,10 @@ def provision_roles(
     ).fetchall()]
     available = set(tables)
     missing = (
-        (APP_INSERT_TABLES | APP_UPDATE_TABLES | APP_DELETE_TABLES)
+        (APP_INSERT_TABLES | APP_UPDATE_TABLES | APP_DELETE_TABLES | APP_LOCK_ONLY_TABLES)
         - available
         - OPTIONAL_LATER_TABLES
+        - RUNTIME_PROVISIONED_TABLES
         - {CHECKPOINT_TABLE}
     )
     if missing:
@@ -389,6 +444,9 @@ def provision_roles(
         conn, plan.app, APP_UPDATE_TABLES & available, "UPDATE"
     )
     report.app_tables += _grant_tables(
+        conn, plan.app, APP_LOCK_ONLY_TABLES & available, "UPDATE"
+    )
+    report.app_tables += _grant_tables(
         conn, plan.app, APP_DELETE_TABLES & available, "DELETE"
     )
     # Publication control: runtime may append HALT records but must not supply
@@ -404,6 +462,22 @@ def provision_roles(
             "ON public.publication_control_events TO {}"
         ).format(_ident(plan.app))
     )
+    # Ledger lifecycle: column-level UPDATE only (see APP_COLUMN_UPDATE).
+    for table, columns in APP_COLUMN_UPDATE.items():
+        if table not in available:
+            continue
+        conn.execute(
+            sql.SQL("REVOKE UPDATE ON public.{} FROM {}").format(
+                _ident(table), _ident(plan.app)
+            )
+        )
+        conn.execute(
+            sql.SQL("GRANT UPDATE ({}) ON public.{} TO {}").format(
+                sql.SQL(", ").join(_ident(c) for c in columns),
+                _ident(table),
+                _ident(plan.app),
+            )
+        )
     conn.execute(
         sql.SQL(
             "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}"

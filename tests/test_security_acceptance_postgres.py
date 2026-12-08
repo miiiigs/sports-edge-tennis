@@ -28,12 +28,20 @@ from sports_edge_tennis.live.oddspapi_bootstrap import (
     ensure_oddspapi_bookmaker_mappings,
 )
 from sports_edge_tennis.live.orchestrator import LivePilotSportradarFailed
+from sports_edge_tennis.clv.service import ensure_close_ledger
+from sports_edge_tennis.live.oddspapi_ledger import (
+    OddspapiLedgerConfig, OddspapiBudgetExceeded, month_to_date_count,
+    reserve_attempt, record_outcome,
+)
 from sports_edge_tennis.market.persistence import ensure_market_policy_version_v2
+from sports_edge_tennis.market.type_b_persistence import ensure_type_b_ledger
 from sports_edge_tennis.ops.security_roles import (
     RolePlan,
     provision_checkpoint_table,
     provision_roles,
 )
+from sports_edge_tennis.performance.shadow_strategy import ensure_shadow_strategy_schema
+from sports_edge_tennis.veto.service import ensure_veto_audit_ledger
 from sports_edge_tennis.publication_control import (
     halt_publication,
     load_publication_control_state,
@@ -204,6 +212,11 @@ def lab():
         _apply_migrations(dsns[plan.owner])
         with psycopg.connect(dsns[plan.owner], autocommit=True) as conn:
             provision_checkpoint_table(conn)
+            # Ledgers are provisioned by the isolated migration owner, not the app.
+            ensure_close_ledger(conn)
+            ensure_veto_audit_ledger(conn)
+            ensure_type_b_ledger(conn)
+            ensure_shadow_strategy_schema(conn)
         # Role attributes/grants are applied by the separate security
         # administrator inside the target database, not by the migration owner.
         with psycopg.connect(_dsn(admin_base, dbname=database), autocommit=True) as conn:
@@ -780,3 +793,39 @@ def _read_state(dsn: str, scope: str) -> str:
         state = pc.PostgresCircuitStateStore(conn).load(scope)
     assert state is not None
     return state.state
+
+
+def test_restricted_oddspapi_ledger_reserve_finalize_and_budget(lab):
+    """Exercise real restricted login with synthetic attempts; no HTTP calls."""
+    with psycopg.connect(lab.dsns[lab.plan.app], autocommit=True) as app:
+        config = OddspapiLedgerConfig(monthly_limit=3, reserve=1)
+        def reserve(retry=0):
+            return reserve_attempt(
+                app, config=config, endpoint="/synthetic-fixture", 
+                request_purpose="QUALIFICATION", classification="PRODUCTION",
+                now=_utc(10), bookmaker="synthetic", correlation_id="role-ledger-test",
+                retry_sequence=retry,
+            )
+        first = reserve()
+        assert month_to_date_count(app, month="2026-09") == 1
+        record_outcome(app, ledger_id=first, success=True, http_status=200)
+        second = reserve(1)
+        record_outcome(app, ledger_id=second, success=False, http_status=503,
+                       error_kind="synthetic", retry_sequence=2)
+        rows = app.execute(
+            "SELECT attempt_status, http_status, error_kind, retry_sequence, endpoint "
+            "FROM oddspapi_request_ledger WHERE oddspapi_request_ledger_id IN (%s,%s) "
+            "ORDER BY oddspapi_request_ledger_id", (first, second)
+        ).fetchall()
+        assert rows == [
+            ("SUCCESS", 200, None, 0, "/synthetic-fixture"),
+            ("FAILURE", 503, "synthetic", 2, "/synthetic-fixture"),
+        ]
+        assert month_to_date_count(app, month="2026-09") == 2
+        with pytest.raises(OddspapiBudgetExceeded):
+            reserve()
+        for column in ("endpoint", "bookmaker", "billing_month", "correlation_id",
+                       "requested_at", "classification", "request_purpose"):
+            _denied(app, f"UPDATE oddspapi_request_ledger SET {column} = {column}")
+        _denied(app, "DELETE FROM oddspapi_request_ledger")
+        assert month_to_date_count(app, month="2026-09") == 2
