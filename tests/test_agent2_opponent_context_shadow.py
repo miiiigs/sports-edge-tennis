@@ -66,3 +66,44 @@ def test_abstaining_control_never_widens_coverage():
     req=replace(request(),surface=None)
     r=compare([],[],req)
     assert r["status"]=="CONTROL_ABSTAINED" and r["candidate_p1"] is None
+
+
+def shared_history_inputs():
+    a,b=history(1,1),history(2,11)
+    a[0]=replace(a[0],opponent_id=2)
+    b[0]=replace(b[0],match_id=a[0].match_id,opponent_id=1)
+    return a,b
+
+
+def compare_shared(a,b):
+    return compare_request(request(),a,b,
+        player_1_expected_ids=[r.match_id for r in a],
+        player_2_expected_ids=[r.match_id for r in b])
+
+
+def test_consistent_shared_match_preserves_fixed_support():
+    a,b=shared_history_inputs()
+    r=compare_shared(a,b)
+    assert r["status"]=="RESEARCH_PAIR"
+    assert r["control_p1"]==r["candidate_p1"]==Decimal("0.500000")
+
+
+@pytest.mark.parametrize("change,reason",[
+    ({"opponent_id":100},"identity mismatch"),
+    ({"match_start":NOW-timedelta(days=2,hours=1)},"metadata mismatch"),
+])
+def test_reject_conflicting_shared_history_even_when_marginal_counts_match(change,reason):
+    a,b=shared_history_inputs()
+    b[0]=replace(b[0],**change)
+    with pytest.raises(ValueError,match=reason):
+        compare_shared(a,b)
+
+
+def test_reject_reciprocal_point_conflict_hidden_by_matching_marginal_totals():
+    a,b=shared_history_inputs()
+    # Preserve all original overall and surface point counts. Only the
+    # match-specific allocation is inconsistent with the opponent's record.
+    b[0]=replace(b[0],return_won=36)
+    b[1]=replace(b[1],return_won=34)
+    with pytest.raises(ValueError,match="reciprocal point totals"):
+        compare_shared(a,b)

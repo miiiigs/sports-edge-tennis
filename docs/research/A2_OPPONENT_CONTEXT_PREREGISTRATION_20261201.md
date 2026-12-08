@@ -49,3 +49,8 @@ The existing five-arm strict evaluator now has a hash-bound CLI. The operator su
 `python -m sports_edge_tennis.validation.agent2_reviewed_experiment_cli --manifest <private-reviewed-json> --sha256 <externally-recorded-bytes-digest> --membership-sha256 <external-frozen-membership-digest>`
 
 Stdout is aggregate-only; no private input or per-fixture status census is emitted. Hash consistency is not proof of rights, external freezing or original visibility. No source access, model activation, or real five-arm result is claimed. Do not commit private manifests. Existing missing lawful original inputs remain the critical dependency.
+
+
+## Shared-history identity integrity
+
+The shadow evaluator also validates the intersection of the two reviewed player histories. The same canonical historical match must identify reciprocal opponents, the same surface and start, and complementary serve/return point counts. Matching each player's marginal totals alone is insufficient to demonstrate coherent match-level evidence. An inconsistent shared record excludes the reviewed input; no repair, imputation or widened support is performed. Non-overlapping history is unchanged. This is an integrity gate for the existing frozen experiment, not a change in opponent-strength estimation, thresholds or production scoring. Synthetic tests only; actual lawful original-time context and external review remain required.
