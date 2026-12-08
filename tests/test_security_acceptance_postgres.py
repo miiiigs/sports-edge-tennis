@@ -932,3 +932,27 @@ def test_dashboard_can_read_halt_and_close_evidence_without_writes(lab):
                 "SELECT has_table_privilege(current_user,%s,'INSERT,UPDATE,DELETE,TRUNCATE')",
                 (table,),
             ).fetchone()[0]
+
+
+def test_unfinished_diagnostic_reservation_consumes_allowance_across_restart(lab):
+    """A crash after reservation must not create free quota for diagnostics."""
+    config = OddspapiLedgerConfig(monthly_limit=2, reserve=1)
+    dsn = lab.dsns[lab.plan.app]
+    args = dict(config=config, endpoint="synthetic-probe", request_purpose="DIAGNOSTIC",
+                classification="DIAGNOSTIC", now=_utc(10))
+    with psycopg.connect(dsn, autocommit=True) as first:
+        reservation = reserve_attempt(first, **args)
+        assert month_to_date_count(first, month="2026-09") == 1
+    with psycopg.connect(dsn, autocommit=True) as restarted:
+        assert month_to_date_count(restarted, month="2026-09") == 1
+        with pytest.raises(OddspapiBudgetExceeded):
+            reserve_attempt(restarted, **args)
+        record_outcome(restarted, ledger_id=reservation, success=False,
+                       http_status=200, error_kind="PARSE")
+        with pytest.raises(RuntimeError, match="already finalized"):
+            record_outcome(restarted, ledger_id=reservation, success=True, http_status=200)
+        assert restarted.execute("""
+            SELECT attempt_status,http_status,error_kind FROM oddspapi_request_ledger
+            WHERE oddspapi_request_ledger_id=%s
+        """, (reservation,)).fetchone() == ("FAILURE",200,"PARSE")
+        assert month_to_date_count(restarted, month="2026-09") == 1

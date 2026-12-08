@@ -417,3 +417,30 @@ def test_identity_discovery_does_not_require_existing_odds(monkeypatch):
     assert rows == [fixture]
     assert seen["params"]["sportId"] == 12 and seen["params"]["statusId"] == 0
     assert "hasOdds" not in seen["params"] and "bookmakers" not in seen["params"]
+
+
+@pytest.mark.parametrize("payload,expected_success", [([], True), (ValueError("bad JSON"), False)])
+def test_http_200_ledger_outcome_includes_decode_status(monkeypatch, payload, expected_success):
+    class Ledger:
+        def __init__(self):
+            self.reservations = []
+            self.outcomes = []
+        def reserve(self, **kwargs):
+            self.reservations.append(kwargs)
+            return 77
+        def record(self, ledger_id, **kwargs):
+            self.outcomes.append((ledger_id, kwargs))
+    ledger = Ledger()
+    monkeypatch.setattr(oddspapi.requests, "get", lambda *a, **k: _Response(200, payload))
+    kwargs = dict(params={}, timeout=1, label="synthetic-fixtures", ledger=ledger)
+    if expected_success:
+        assert oddspapi._get_json("https://example.invalid", **kwargs) == []
+    else:
+        with pytest.raises(TransportError) as exc:
+            oddspapi._get_json("https://example.invalid", **kwargs)
+        assert exc.value.kind == "PARSE"
+    assert len(ledger.reservations) == len(ledger.outcomes) == 1
+    expected = dict(success=expected_success, http_status=200, retry_sequence=0)
+    if not expected_success:
+        expected["error_kind"] = "PARSE"
+    assert ledger.outcomes == [(77, expected)]

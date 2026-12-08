@@ -61,15 +61,14 @@ def would_exceed_monthly(*, used: int, config: OddspapiLedgerConfig) -> bool:
 
 
 def month_to_date_count(conn, *, month: str) -> int:
-    # OddsPapi bills every request it receives, including diagnostic probes. A
-    # DIAGNOSTIC row is skipped only while it is still RESERVED with no recorded
-    # provider outcome (synthetic ledger tests); once it records SUCCESS/FAILURE
-    # it was a real provider attempt and draws from the allowance.
+    # Every durable reservation consumes allowance, including a diagnostic
+    # whose worker crashes before recording an outcome. A missing outcome is
+    # not proof that no billable request occurred. Synthetic tests belong in
+    # isolated databases, never as exemptions from the production budget.
     row = conn.execute(
         f"""
         SELECT count(*) FROM {LEDGER_TABLE}
         WHERE billing_month = %s
-          AND (classification <> 'DIAGNOSTIC' OR attempt_status <> 'RESERVED')
         """,
         (month,),
     ).fetchone()
@@ -148,14 +147,15 @@ def record_outcome(
     error_kind: str | None = None,
     retry_sequence: int | None = None,
 ) -> None:
-    conn.execute(
+    row = conn.execute(
         f"""
         UPDATE {LEDGER_TABLE}
         SET attempt_status = %s,
             http_status = %s,
             error_kind = %s,
             retry_sequence = COALESCE(%s, retry_sequence)
-        WHERE oddspapi_request_ledger_id = %s
+        WHERE oddspapi_request_ledger_id = %s AND attempt_status = 'RESERVED'
+        RETURNING oddspapi_request_ledger_id
         """,
         (
             "SUCCESS" if success else "FAILURE",
@@ -164,7 +164,9 @@ def record_outcome(
             retry_sequence,
             ledger_id,
         ),
-    )
+    ).fetchone()
+    if row is None:
+        raise RuntimeError("OddsPapi attempt missing or already finalized")
 
 
 def projected_monthly(*, requests_per_cycle: int, cycles_per_month: int) -> int:

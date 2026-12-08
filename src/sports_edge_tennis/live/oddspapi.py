@@ -545,12 +545,16 @@ def _get_json(
                 ledger.record(ledger_id, success=False, error_kind="NETWORK", retry_sequence=attempt - 1)
             raise TransportError("NETWORK", f"{label} request failed") from exc
         if response.status_code == 200:
+            try:
+                payload = response.json()
+            except ValueError as exc:
+                if ledger_id is not None:
+                    ledger.record(ledger_id, success=False, http_status=200,
+                                  error_kind="PARSE", retry_sequence=attempt - 1)
+                raise TransportError("PARSE", f"{label} response was not valid JSON") from exc
             if ledger_id is not None:
                 ledger.record(ledger_id, success=True, http_status=200, retry_sequence=attempt - 1)
-            try:
-                return response.json()
-            except ValueError as exc:
-                raise TransportError("PARSE", f"{label} response was not valid JSON") from exc
+            return payload
         if attempt < max_attempts and (
             response.status_code == 429 or 500 <= response.status_code < 600
         ):
