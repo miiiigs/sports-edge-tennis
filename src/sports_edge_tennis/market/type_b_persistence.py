@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -8,6 +10,19 @@ import psycopg
 from sports_edge_tennis.market.contracts import SharpReferenceSpec
 from sports_edge_tennis.market.pricing import snapshot_lineage_hash
 from sports_edge_tennis.market.type_b import TypeBValueSignal
+
+_VERIFY_EXISTING_TYPE_B = ContextVar("verify_existing_type_b", default=False)
+
+_TYPE_B_TABLES = ("type_b_scan_runs", "type_b_value_signals")
+_TYPE_B_INDEXES = (
+    "idx_type_b_scan_runs_as_of",
+    "idx_type_b_value_signals_match",
+    "idx_type_b_value_signals_scan",
+)
+_TYPE_B_TRIGGERS = (
+    "trg_type_b_scan_runs_append_only",
+    "trg_type_b_value_signals_append_only",
+)
 
 
 _LEDGER_DDL = """
@@ -92,8 +107,48 @@ def ensure_type_b_ledger(conn: psycopg.Connection) -> None:
     This is intentionally isolated from the legacy `decisions` table because that
     table's V1 BET constraints require Manager/model consensus fields and therefore
     cannot represent an independent Type B price-dispersion signal truthfully.
+
+    Under ``existing_type_b_schema_only()`` the runtime verifies the owner-provisioned
+    ledger and never issues DDL. A restricted non-owner role has no ``CREATE`` on the
+    schema, so runtime DDL would fail the whole cycle instead of failing closed.
     """
-    conn.execute(_LEDGER_DDL)
+    if not _VERIFY_EXISTING_TYPE_B.get():
+        conn.execute(_LEDGER_DDL)
+        return
+    tables = {r[0] for r in conn.execute(
+        """SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+           WHERE n.nspname='public' AND c.relkind='r' AND c.relname = ANY(%s)""",
+        (list(_TYPE_B_TABLES),)).fetchall()}
+    indexes = {r[0] for r in conn.execute(
+        """SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+           JOIN pg_index i ON i.indexrelid=c.oid
+           WHERE n.nspname='public' AND c.relname = ANY(%s)
+             AND i.indisvalid AND i.indisready""",
+        (list(_TYPE_B_INDEXES),)).fetchall()}
+    triggers = {r[0] for r in conn.execute(
+        """SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+           JOIN pg_namespace n ON n.oid=c.relnamespace
+           WHERE n.nspname='public' AND NOT t.tgisinternal AND t.tgname = ANY(%s)""",
+        (list(_TYPE_B_TRIGGERS),)).fetchall()}
+    missing = (
+        [f"table:{name}" for name in sorted(set(_TYPE_B_TABLES) - tables)]
+        + [f"index:{name}" for name in sorted(set(_TYPE_B_INDEXES) - indexes)]
+        + [f"trigger:{name}" for name in sorted(set(_TYPE_B_TRIGGERS) - triggers)]
+    )
+    if missing:
+        raise RuntimeError(
+            "Type B ledger is not owner-provisioned: " + ", ".join(missing)
+        )
+
+
+@contextmanager
+def existing_type_b_schema_only():
+    """Scoped production-runner guard; explicit setup tools keep full DDL."""
+    token = _VERIFY_EXISTING_TYPE_B.set(True)
+    try:
+        yield
+    finally:
+        _VERIFY_EXISTING_TYPE_B.reset(token)
 
 
 def _scan_key(

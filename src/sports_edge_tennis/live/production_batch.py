@@ -954,8 +954,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         from sports_edge_tennis.performance.shadow_strategy import existing_shadow_schema_only
+        from sports_edge_tennis.market.type_b_persistence import existing_type_b_schema_only
 
-        with existing_shadow_schema_only():
+        with existing_shadow_schema_only(), existing_type_b_schema_only():
             status = _run_batch(dsn, argv)
     except Exception as exc:
         _log(
