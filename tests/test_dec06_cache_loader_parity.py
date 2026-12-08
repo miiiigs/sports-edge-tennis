@@ -23,7 +23,7 @@ BEFORE = OLD + timedelta(days=7)
 AFTER = BEFORE + timedelta(days=1)
 
 
-def _seed(db, *, result=True, stats=True):
+def _seed(db, *, result=True, stats=True, version_at=OLD):
     ids = []
     for n in (1, 2):
         player = db.execute(
@@ -52,7 +52,7 @@ def _seed(db, *, result=True, stats=True):
           match_status, source_observed_at, as_of)
         VALUES (%s, %s, %s, %s, 'ATP_MAIN', 'ATP_250', 'HARD', 'R32', 3, FALSE,
           'COMPLETED', %s, %s)
-        """, (match, *ids, OLD, OLD, OLD)
+        """, (match, *ids, OLD, version_at, version_at)
     )
     if result:
         _result(db, match, "COMPLETED", 1, OLD, OLD)
@@ -213,7 +213,7 @@ def test_compatible_fixture_version_committed_after_checkpoint_rebuilds(db, migr
     }[agent]
     db.execute("DELETE FROM live_model_state_checkpoints")
     try:
-        match, _ = _seed(db)
+        match, _ = _seed(db, version_at=OLD-timedelta(hours=1))
         with psycopg.connect(migrated_postgres) as writer:
             writer.execute("""
                 INSERT INTO match_versions (match_id, player_1_id, player_2_id, match_start_at,
@@ -221,9 +221,9 @@ def test_compatible_fixture_version_committed_after_checkpoint_rebuilds(db, migr
                     qualifying_flag, match_status, source_observed_at, as_of)
                 SELECT match_id,player_1_id,player_2_id,match_start_at,tour_scope,
                     competition_tier,'CLAY',round_code,best_of_sets,qualifying_flag,
-                    match_status,source_observed_at,as_of
+                    match_status,%s,%s
                 FROM match_versions WHERE match_id=%s
-            """,(match,))
+            """,(OLD,OLD,match))
             previous = build(db, BEFORE)
             assert previous.players
             writer.commit()
