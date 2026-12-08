@@ -468,3 +468,94 @@ no BET candidates.
    stopped.
 7. No merge to main: main is 322 commits behind and PR456 targets a review base.
 8. No model promotion and no customer publication.
+
+## 7. Phase 2 — identity cache, credential hygiene and rotation (2026-12-08, later)
+
+Heads: PR456 `f2931878090c6256a5144930a966c557dff526ef` and its follow-up
+`b757777ae90a96455a92f8531e3639ce811f386d` are fully green. PR451
+`e11fe035ecefee7a9b948c5d0dfc648af8f9cb89` passes `postgres-foundation` and
+`postgres-chromium` but still fails GitGuardian, so it stays NO-GO.
+
+Machine-readable evidence:
+`docs/research/evidence/production_acceptance_phase2_20261208.json`.
+
+### 7.1 Derived-cache permission
+
+The 05:02 and 06:03 cycles failed bookmaker acquisition with
+`InsufficientPrivilege` while deleting expired `oddspapi_event_identity_cache`
+rows. Only the narrow grant was applied:
+
+```sql
+GRANT DELETE ON public.oddspapi_event_identity_cache TO tennis_app;
+```
+
+The table is a derived cache with no append-only trigger, and
+`oddspapi_event_identity_history` is not provisioned in production, so no
+canonical identity history is reachable through it. The runtime now has `DELETE`
+on exactly two derived tables: `live_model_state_checkpoints` and
+`oddspapi_event_identity_cache`.
+
+### 7.2 Invalidation and recovery through the runtime login
+
+Against production, as `tennis_app`, inside a rolled-back transaction: an
+expired entry is upserted, `load_cached_identity` returns it,
+`partition_cached_identities` invalidates it (warm `{}`, cold `[match]`) and the
+row is removed; a fresh identity is then upserted and returned warm with an
+exact round-trip. `DELETE` on `predictions`, `decisions`,
+`decision_settlements`, `match_source_ids`, `identity_resolution_events`,
+`oddspapi_request_ledger`, `publication_control_events` and
+`match_stat_observations` is still refused with `42501`.
+
+### 7.3 GitGuardian finding on PR451
+
+Incident `36533543`, occurrence `322024179`, detector Generic Password, commit
+`e9704ca15d71218f603810d3df3ce7e50a85b40e`, file
+`.github/workflows/integrated-pricing-browser.yml` line 27: the CI service
+container's `POSTGRES_PASSWORD`. The literal is the conventional CI placeholder
+(`sha256 a942b37c…`) and matches no production credential; the identical value
+is the repo-wide test placeholder on `origin/main`. There is nothing to revoke.
+A head fix is prepared (`pr451_ci_password_head_fix.patch`, per-run value) but
+not pushed, because the gate scans the whole PR range. Closing it needs either a
+GitGuardian incident resolution or an approved branch rewrite; see
+`pr451_gitguardian_remediation_20261208.md`. No force-push was performed.
+
+### 7.4 Credential persistence and SQL logging
+
+`log_min_error_statement=error`, so a failing `ALTER ROLE … PASSWORD` would have
+written the plaintext into the server log. Role passwords are now applied as
+client-computed SCRAM-SHA-256 verifiers; the catalog stores the verifier
+(`SCRAM-SHA-256$4096:…`), the plaintext never enters SQL text, and a login with
+the plaintext succeeds while a wrong password is rejected. Secrets are persisted
+DPAPI-protected into a file whose ACL is made private and verified *before* the
+first byte is written, then re-verified; a widened ACL aborts the write. The
+production secret file was migrated to that format.
+
+### 7.5 Shared credential rotation
+
+`postgres` was rotated with a verifier (fingerprint `122afe787f5a`), verified
+over the password-enforcing TCP path: the new credential authenticates and the
+previous one is rejected. Retired bindings were removed from nine service
+variables across eight stopped or never-deployed services, none of which woke.
+Active dependencies updated: `Postgres-Sdqz` (`POSTGRES_PASSWORD`, `PGPASSWORD`,
+`DATABASE_URL`), `tennis-dashboard`, `tennis-replay-v2-final`. The dashboard was
+redeployed on its unchanged rollback-floor commit `3ca20c2` and is healthy
+(`/healthz` 200, no startup errors). `tennis-replay-v2-final` was not restarted;
+its resident process keeps its existing connection and the new credential applies
+on its next start.
+
+Two environment facts: the Railway SSH tunnel into the container is a `trust`
+path where passwords are not enforced, so credential proof must use a real TCP
+path; and `Postgres-Sdqz` currently exposes a public TCP proxy that should be
+reviewed for removal.
+
+### 7.6 Scheduled acquisition after the fix
+
+The 07:01 UTC tick ran on its own: exit 0, health `WARNING/FRESH`,
+`completed_runs=1 targets=65 errors=0`, no permission errors. Acquisition made
+exactly one discovery request (`SUCCESS`, HTTP 200) and then
+`ODDSPAPI_BUDGET_BLOCKED oddspapi_cycle_budget_exceeded planned=7 worst_case=7
+limit=5`. Ledger rows for the 07:00 bucket are now finalised `SUCCESS` rather
+than stranded `RESERVED`, which is the direct improvement from the grant.
+
+HALT is unchanged: one `HALT`, zero `ENABLE`, 610 published decisions with the
+latest at `2026-12-01T16:02:09Z`, and 56 public tables throughout (no DDL).
