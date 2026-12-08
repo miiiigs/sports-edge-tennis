@@ -130,7 +130,7 @@ def save_checkpoint(
     checkpoint_cutoff: datetime,
     observation_count: int,
     payload: bytes,
-    visibility_counts: tuple[int, int, int] | None = None,
+    visibility_counts: tuple[int, int, int, int] | None = None,
 ) -> None:
     if visibility_counts is not None:
         # Keep the existing payload codec and table layout. Older readers ignore
@@ -205,13 +205,15 @@ def capture_history_visibility(
     *,
     cutoff: datetime,
     include_match_stats: bool,
-) -> tuple[int, int, int]:
+) -> tuple[int, int, int, int]:
     """Count visible source rows before building state, not at checkpoint save.
 
     Ingestion timestamps can predate commit visibility. For append-only result
     and statistic observations, a change in the count at the old model cutoff
     is sufficient to invalidate the derived checkpoint, regardless of clocks.
     Historical source identities are counted separately (live IDs excluded).
+    Count compatible historical fixture versions too: a late-visible correction
+    can change the surface or participants without a new result or stat row.
     All counts use one PostgreSQL statement snapshot.
     """
     row = conn.execute(
@@ -224,12 +226,20 @@ def capture_history_visibility(
             CASE WHEN %s THEN
                 (SELECT count(*) FROM match_stat_observations
                  WHERE source_observed_at <= %s AND as_of <= %s)
-            ELSE 0 END
+            ELSE 0 END,
+            (SELECT count(*) FROM match_versions mv
+             WHERE mv.source_observed_at <= %s AND mv.as_of <= %s
+               AND EXISTS (
+                   SELECT 1 FROM match_result_observations mro
+                   WHERE mro.match_id = mv.match_id
+                     AND mro.source_observed_at <= %s AND mro.as_of <= %s
+                     AND mv.source_observed_at <= mro.source_observed_at
+                     AND mv.as_of <= mro.as_of))
         """,
         (list(LIVE_FIXTURE_SOURCE_SYSTEMS), cutoff, cutoff,
-         include_match_stats, cutoff, cutoff),
+         include_match_stats, cutoff, cutoff, cutoff, cutoff, cutoff, cutoff),
     ).fetchone()
-    return int(row[0]), int(row[1]), int(row[2])
+    return int(row[0]), int(row[1]), int(row[2]), int(row[3])
 
 
 def checkpoint_requires_rebuild(
@@ -386,7 +396,7 @@ def checkpoint_requires_rebuild(
             counts = _decompress_json(checkpoint.payload).get("history_visibility_counts")
         except (ValueError, TypeError, OSError, EOFError):
             return "HISTORY_VISIBILITY_GUARD_MISSING"
-        if (not isinstance(counts, list) or len(counts) != 3
+        if (not isinstance(counts, list) or len(counts) != 4
                 or any(type(value) is not int or value < 0 for value in counts)):
             return "HISTORY_VISIBILITY_GUARD_MISSING"
         current_counts = capture_history_visibility(

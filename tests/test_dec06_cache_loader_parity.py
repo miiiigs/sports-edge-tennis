@@ -200,3 +200,38 @@ def test_unchanged_history_keeps_warm_cache_path(db, capsys, agent):
         actual = build(db, AFTER)
         assert "MODEL_CACHE_HIT" in capsys.readouterr().out
         assert encode(actual) == encode(cold(db, AFTER)[0])
+
+
+@pytest.mark.parametrize("agent", [2, 3])
+def test_compatible_fixture_version_committed_after_checkpoint_rebuilds(db, migrated_postgres, capsys, agent):
+    """Historical fixture correction changes the cached surface without a result delta."""
+    import psycopg
+
+    build, cold, encode = {
+        2: (build_agent2_history_snapshot, _agent2_full_snapshot, encode_agent2_snapshot),
+        3: (build_agent3_history_snapshot, _agent3_bootstrap_snapshot, encode_agent3_snapshot),
+    }[agent]
+    db.execute("DELETE FROM live_model_state_checkpoints")
+    try:
+        match, _ = _seed(db)
+        with psycopg.connect(migrated_postgres) as writer:
+            writer.execute("""
+                INSERT INTO match_versions (match_id, player_1_id, player_2_id, match_start_at,
+                    tour_scope, competition_tier, surface, round_code, best_of_sets,
+                    qualifying_flag, match_status, source_observed_at, as_of)
+                SELECT match_id,player_1_id,player_2_id,match_start_at,tour_scope,
+                    competition_tier,'CLAY',round_code,best_of_sets,qualifying_flag,
+                    match_status,source_observed_at,as_of
+                FROM match_versions WHERE match_id=%s
+            """,(match,))
+            previous = build(db, BEFORE)
+            assert previous.players
+            writer.commit()
+        expected = cold(db, AFTER)[0]
+        assert expected.players and encode(previous) != encode(expected)
+        capsys.readouterr()
+        actual = build(db, AFTER)
+        assert "reason=HISTORY_VISIBILITY_CHANGED" in capsys.readouterr().out
+        assert encode(actual) == encode(expected)
+    finally:
+        db.execute("DELETE FROM live_model_state_checkpoints")
