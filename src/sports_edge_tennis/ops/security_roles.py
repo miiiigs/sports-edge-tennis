@@ -256,15 +256,27 @@ def _role_exists(conn: Connection, name: str) -> bool:
 
 
 def _create_login(conn: Connection, name: str, password: str | None) -> bool:
+    """Create or update a login without ever sending a plaintext password.
+
+    The password is converted to a SCRAM-SHA-256 verifier locally, so the value
+    cannot appear in the server statement log, ``pg_stat_activity`` or an error
+    context.
+    """
+    from sports_edge_tennis.ops.credential_store import scram_sha256_verifier
+
     if _role_exists(conn, name):
         if password is not None:
             conn.execute(
                 sql.SQL("ALTER ROLE {} PASSWORD {}").format(
-                    _ident(name), sql.Literal(password)
+                    _ident(name), sql.Literal(scram_sha256_verifier(password))
                 )
             )
         return False
-    secret = sql.Literal(password) if password is not None else sql.SQL("NULL")
+    secret = (
+        sql.Literal(scram_sha256_verifier(password))
+        if password is not None
+        else sql.SQL("NULL")
+    )
     conn.execute(
         sql.SQL(
             "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
