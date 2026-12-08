@@ -10,8 +10,8 @@ The grant matrix is derived from the actual SQL paths under ``src``:
 * the live runner appends predictions, odds, identity, health and ledger rows;
 * lifecycle tables (``ingest_runs``, ``prediction_runs``) and publication state
   are updated in place;
-* ``live_model_state_checkpoints`` is a derived cache and the only table the
-  runtime may delete from;
+* ``live_model_state_checkpoints`` and ``oddspapi_event_identity_cache`` are
+  derived caches; the runtime may delete stale entries from these only;
 * historical observation tables are append-only and never deleted at runtime.
 
 Broad ``SELECT`` is deliberate: candidate selection, history reads and
@@ -110,8 +110,9 @@ APP_UPDATE_TABLES = frozenset(
     }
 )
 
-# Only the derived checkpoint cache may be deleted by the runtime.
-APP_DELETE_TABLES = frozenset({"live_model_state_checkpoints"})
+# Only derived caches may be deleted by the runtime. Identity invalidation
+# removes a stale mapping, not canonical identity or append-only history.
+APP_DELETE_TABLES = frozenset({"live_model_state_checkpoints", "oddspapi_event_identity_cache"})
 
 # Row-lock-only tables. The runtime must be able to take a `SELECT ... FOR
 # UPDATE` lock on these rows because an owner-provisioned guard trigger does so

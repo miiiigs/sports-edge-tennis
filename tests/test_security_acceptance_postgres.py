@@ -829,3 +829,42 @@ def test_restricted_oddspapi_ledger_reserve_finalize_and_budget(lab):
             _denied(app, f"UPDATE oddspapi_request_ledger SET {column} = {column}")
         _denied(app, "DELETE FROM oddspapi_request_ledger")
         assert month_to_date_count(app, month="2026-09") == 2
+
+
+def test_restricted_oddspapi_cache_expiry_and_recovery(lab):
+    """Expired derived cache entries must not kill bookmaker acquisition."""
+    from sports_edge_tennis.live.oddspapi_identity_cache import (
+        OddspapiCachedIdentity, load_cached_identity, partition_cached_identities,
+        upsert_cached_identity,
+    )
+
+    match, _, _ = _seed_core_prediction(lab.dsns[lab.plan.owner])
+    with psycopg.connect(lab.dsns[lab.plan.app], autocommit=True) as app:
+        old = OddspapiCachedIdentity(
+            canonical_match_id=match, sportradar_event_id=None,
+            oddspapi_event_id="synthetic-old", betradar_id=None,
+            oddspapi_tournament_id=1, player_orientation="DIRECT",
+            resolution_status="EXACT", scheduled_start=_utc(12),
+            resolved_at=_utc(10) - timedelta(days=2),
+            last_verified_at=_utc(10) - timedelta(days=2),
+        )
+        upsert_cached_identity(app, old)
+        assert load_cached_identity(app, match_id=match) == old
+        warm, cold = partition_cached_identities(
+            app, candidates=[(match, None, _utc(12))], now=_utc(10),
+        )
+        assert warm == {} and cold == [match]
+        assert load_cached_identity(app, match_id=match) is None
+        from dataclasses import replace
+        fresh = replace(old, oddspapi_event_id="synthetic-new",
+                        resolved_at=_utc(10), last_verified_at=_utc(10))
+        upsert_cached_identity(app, fresh)
+        warm, cold = partition_cached_identities(
+            app, candidates=[(match, None, _utc(12))], now=_utc(10),
+        )
+        assert warm == {match: fresh} and cold == []
+        _denied(app, "DELETE FROM predictions")
+        _denied(app, "DELETE FROM match_source_ids")
+        _denied(app, "DELETE FROM oddspapi_request_ledger")
+        if app.execute("SELECT to_regclass('public.oddspapi_event_identity_history')").fetchone()[0]:
+            _denied(app, "DELETE FROM oddspapi_event_identity_history")
