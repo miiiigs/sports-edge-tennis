@@ -829,6 +829,8 @@ def test_restricted_history_refresh_checkpoint_resume_without_ddl(lab):
 
 
 def test_dashboard_can_read_halt_and_close_evidence_without_writes(lab):
+    with psycopg.connect(lab.dsns[lab.plan.owner], autocommit=True) as owner:
+        halt_publication(owner, source="OPERATOR", reason="synthetic role acceptance", actor="test")
     with psycopg.connect(lab.dsns[lab.plan.dashboard], autocommit=True) as dashboard:
         assert not load_publication_control_state(dashboard).enabled
         summary = load_clv_summary(dashboard)
