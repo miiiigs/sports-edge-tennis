@@ -483,7 +483,26 @@ def test_role_boundaries_are_enforced_for_real_logins(lab):
                 " freshness_state, status) VALUES ('X','Y',%s,'UNKNOWN','ERROR')",
                 (_utc(10),),
             )
+        # Dec9 reader uses this exact mapping join. The ledger contains only
+        # request metadata, not credentials or raw supplier payloads.
+        assert research.execute(
+            "SELECT count(*) FROM odds_snapshots o"
+            " JOIN provider_bookmaker_mappings b USING (provider_bookmaker_mapping_id)"
+            " WHERE FALSE"
+        ).fetchone()[0] == 0
+        assert research.execute(
+            "SELECT count(*) FROM oddspapi_request_ledger WHERE FALSE"
+        ).fetchone()[0] == 0
         research.execute("SET default_transaction_read_only = off")
+        for table in ("provider_bookmaker_mappings", "oddspapi_request_ledger"):
+            assert research.execute(
+                "SELECT has_table_privilege(current_user,%s,'SELECT')", (table,)
+            ).fetchone()[0] is True
+            for privilege in ("INSERT", "UPDATE", "DELETE", "TRUNCATE", "TRIGGER"):
+                assert research.execute(
+                    "SELECT has_table_privilege(current_user,%s,%s)", (table, privilege)
+                ).fetchone()[0] is False
+            _denied(research, f"DELETE FROM {table} WHERE FALSE")
         _denied(research, "INSERT INTO predictions (match_id) VALUES (%s)", (match,))
         _denied(research, "UPDATE predictions SET win_probability = 0.1")
         _denied(research, "DELETE FROM predictions")

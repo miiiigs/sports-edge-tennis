@@ -167,6 +167,10 @@ RUNTIME_PROVISIONED_TABLES = frozenset(
 
 RESEARCH_TABLES = frozenset(
     {
+        # Dec9 independent stored-evidence reader joins normalized book mappings;
+        # the request ledger supports restricted read-only quota reconciliation.
+        "provider_bookmaker_mappings",
+        "oddspapi_request_ledger",
         "a2_history_data_regimes",
         "decision_agents",
         "decision_clv",
