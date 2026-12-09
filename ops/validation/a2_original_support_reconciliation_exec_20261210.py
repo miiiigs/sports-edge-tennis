@@ -28,10 +28,10 @@ from sports_edge_tennis.validation.agent2_specialist_audit import (
 from sports_edge_tennis.validation.agent2_paired_experiment import PairedFixture, evaluate
 from sports_edge_tennis.validation.manager_c_identity_comparison import build_rows
 from sports_edge_tennis.validation.manager_c_original_source import (
-    HISTORICAL_AS_OF, TRAIN_START, VALIDATION_END, read, select_cohorts,
+    HISTORICAL_AS_OF, TRAIN_START, VALIDATION_END, read, research_snapshot, select_cohorts,
 )
 
-VERSION = "A2_ORIGINAL_SUPPORT_RECONCILIATION_EXEC_V1"
+VERSION = "A2_ORIGINAL_SUPPORT_RECONCILIATION_EXEC_V2"
 A1 = "AGENT_1_SURFACE_ELO"
 A2 = "AGENT_2_HIERARCHICAL_MARKOV"
 EXPECTED = {
@@ -49,14 +49,9 @@ PUBLISHED_BRIER = {
 
 def _dsn() -> str:
     direct = os.environ.get("TENNIS_DATABASE_URL")
-    if direct:
-        return direct
-    return (
-        f"host={os.environ['PGHOST']} port={os.environ['PGPORT']} "
-        f"user={os.environ['PGUSER']} password={os.environ['PGPASSWORD']} "
-        f"dbname={os.environ['PGDATABASE']} sslmode=require connect_timeout=20"
-    )
-
+    if not direct:
+        raise SystemExit("authorized restricted TENNIS_DATABASE_URL required")
+    return direct
 
 def _sha256(data: bytes) -> str:
     return sha256(data).hexdigest()
@@ -170,8 +165,10 @@ def main(argv=None) -> int:
     outdir.mkdir(parents=True, exist_ok=True)
 
     started = datetime.now(UTC)
-    with psycopg.connect(_dsn(), autocommit=True, connect_timeout=30) as conn:
-        conn.execute("SET default_transaction_read_only=on")
+    with psycopg.connect(_dsn(), autocommit=True, connect_timeout=30,
+                         options="-c default_transaction_read_only=on") as conn, research_snapshot(conn, timeout_seconds=180):
+        if conn.execute("SELECT current_user, session_user").fetchone() != ("tennis_research", "tennis_research"):
+            raise SystemExit("dedicated restricted research login required")
         read_only = conn.execute("SHOW transaction_read_only").fetchone()[0]
         if read_only != "on":
             raise SystemExit("read-only transaction not established")
@@ -206,6 +203,9 @@ def main(argv=None) -> int:
             ).fetchone()[0],
         }
 
+        if not (sentinel["select_predictions"] and sentinel["select_agent_config_versions"]
+                and sentinel["select_match_version_sources"]) or sentinel["insert_predictions"]:
+            raise SystemExit("restricted research role lacks required read-only access")
         data = read(conn, start=TRAIN_START, end=VALIDATION_END, as_of=HISTORICAL_AS_OF)
         cohorts = select_cohorts(data)
         settled = [r for r in cohorts["later"] if r["winner"] in (1, 2)]
@@ -368,7 +368,7 @@ def main(argv=None) -> int:
                 clock_counts["cutoff_before_lock_before_start"] += 1
 
         def control(rows):
-            return {"a1": _metrics(rows, "a1_p1"), "a2_stored_control": _metrics(rows, "a2_p1")}
+            return {"a1_identity_bridged_replay": _metrics(rows, "a1_p1"), "a2_stored_control": _metrics(rows, "a2_p1")}
 
         minimum = [r for r in recovered if r["old_label"] == "MET_OLD_MINIMUM"]
         strong = [r for r in recovered if r["old_strong"]]
@@ -382,13 +382,9 @@ def main(argv=None) -> int:
                 "server_version": server[2].split(",")[0],
                 "transaction_read_only": read_only,
                 "restricted_role_sentinel": sentinel,
-                "restricted_role_used_for_read": False,
-                "restricted_role_gap": (
-                    "tennis_research is SELECT-only on predictions but lacks SELECT on "
-                    "agent_config_versions and match_version_sources, so the frozen "
-                    "evidence join ran as the authorised owner inside a read-only "
-                    "repeatable-read transaction."
-                ),
+                "restricted_role_used_for_read": True,
+                "transaction_isolation": conn.execute("SHOW transaction_isolation").fetchone()[0],
+                "restricted_role_gap": None,
             },
             "counts": {"settled": len(settled), "a2_present": len(recovered),
                        "a2_absent": len(settled) - len(recovered), **labels},
