@@ -33,8 +33,8 @@ The full sanitized inventory is in `docs/operations/evidence/credential_dependen
 ### 2.1 Pre-flight
 
 1. Confirm the authorization window and that HALT is still the latest publication-control action.
-2. Take a fresh backup of the `Postgres-Sdqz` volume. Record only the backup ID/status and checksum metadata, never credential values.
-3. Rehearse restore to a new isolated PostgreSQL service and verify table counts for `predictions`, `prediction_runs`, `match_result_observations` and `publication_control_events`. Do not repoint production at the rehearsal service.
+2. Confirm available backup/restore method, storage capacity, isolation and cost. Obtain explicit approval for any paid temporary resource. Take a fresh backup of the `Postgres-Sdqz` volume. Record only the backup ID/status and checksum metadata, never credential values.
+3. Rehearse restore in an approved isolated environment without supplier connectivity, scheduled jobs or customer routes. Verify required schema, role boundaries, HALT/decision-history integrity, row counts/digests and exact recovery time. Do not repoint production at the rehearsal service. Backup restore does not by itself demonstrate previous built application artifact/configuration rollback.
 4. Confirm the only application owner-credential dependent is `tennis-replay-v2-final`. Re-run the dependency inventory immediately before rotation; stop if a new owner-credential dependent appears.
 5. Schedule outside the hourly `tennis-live-runner` run and the daily `tennis-validation-runner` run, or temporarily pause those schedules with separate approval. HALT already blocks publication, but the runner still opens database connections.
 6. Confirm an admin workstation with `psql` or the Railway database console is available for `\password`. Keep the approved secret store open; do not put the new password on a command line, in shell history, in a file, or in chat.
@@ -51,7 +51,7 @@ railway connect Postgres-Sdqz --environment production
 
 The new secret must come directly from the approved secret store. Do not paste it into a shell command.
 
-**Checkpoint:** before changing any Railway variable, open a new session with the new owner secret and run `SELECT 1`. If this fails, stop: the old credential is still active and no variable has been changed yet.
+**Checkpoint:** before changing any Railway variable, keep the original authenticated admin session available and open a separate connection with the new owner secret. Run `SELECT 1`. If this fails, stop variable changes. A successful password change may already have invalidated the old credential; do not assume it works. Use the retained authenticated admin session to set a fresh secret or escalate through the authorized recovery path. Never restore the exposed password. Close the retained session only after verifying the replacement connection.
 
 ### 2.3 Update the primary database service variables
 
@@ -84,30 +84,20 @@ The 12 non-owner application services do not need credential changes. Monitor th
    railway redeploy --service tennis-replay-v2-final --environment production --yes
    ```
 
-2. Do not restart `Postgres-Sdqz` unless Railway requires it. The role password was already changed; the variable update is for clients and future recovery.
-3. Terminate remaining owner sessions that authenticated with the old password, using the new owner secret and excluding the current session:
-
-   ```text
-   psql "<NEW_OWNER_DSN_FROM_APPROVED_SECRET_STORE>" -X -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename='postgres' AND pid <> pg_backend_pid();"
-   ```
+2. Do not restart `Postgres-Sdqz` unless separately required and authorized. The role password was already changed; the variable update is for clients and future recovery.
+3. In the retained/new verified admin session, inspect only sanitized connection metadata (PID, role, backend type, backend start and application name). Capture the database-server rotation boundary before changing the password. Identify pre-rotation owner client sessions and unexpected owner sessions; reconcile the known dependent service and admin connection. Terminate only identified stale client PIDs after confirming scope and service impact. Never terminate all owner backends blindly; never terminate the current recovery session, internal workers or newly verified service connections. If a suspicious session cannot safely be classified, escalate incident containment rather than treating rotation as complete. Password rotation alone does not invalidate already authenticated sessions.
 
 ### 2.6 Verify old credential rejection
 
-Attempt one connection with the quarantined exposed DSN from an isolated client. Record only the boolean rejection and SQLSTATE (`28P01`/password authentication failed). Do not print the DSN or the server error body.
-
-```text
-psql "<OLD_EXPOSED_DSN_FROM_QUARANTINE>" -X -c "SELECT 1"
-```
-
-Expected: nonzero exit and authentication failure. If the old credential still works, stop and escalate; do not continue acceptance.
+From isolated clients, use the approved secret store's protected connection mechanism (e.g. an ephemeral, access-restricted libpq passfile and non-secret connection parameters). Never expand a DSN or password into process arguments. Test the replacement first against the same endpoint and role, then make one attempt using the quarantined old credential. Record only the boolean outcome and sanitized authentication error/SQLSTATE. A network, TLS, DNS or authorization failure is not proof of password invalidation. If authentication with the old credential succeeds, stop and escalate. Inspect available access audit records for unexpected owner connections or changes; absence of retained logs is not proof of no misuse.
 
 ## 3. Recovery procedure
 
 | Failure point | Recovery |
 |---|---|
-| New password does not work before variables change | Old credential is still active. Re-enter `\password postgres` carefully or abandon the rotation window; no variable has changed. |
+| New password does not work before variables change | Do not assume the old password is valid. Keep the authenticated admin session; correct the replacement secret and prove a fresh login, or escalate authorized recovery. |
 | Password changed, variable update fails | Use the new secret to set the remaining keys. The old password is already invalid; do not revert the role password. |
-| New secret lost after `ALTER ROLE` | Use Railway's native credential reset if available; otherwise restore the pre-rotation volume backup to a new service, repoint `DATABASE_URL`/`TENNIS_DATABASE_URL`, verify, and rotate again. Never restore the old password. |
+| New secret lost after `ALTER ROLE` | Use the retained authorized admin session or provider-supported reset. If unavailable, stop for separate disaster-recovery/cutover approval. An isolated restore is not authority to repoint production. Never restore the old password. |
 | `tennis-replay-v2-final` fails after redeploy | Fix its two DSNs and redeploy. Do not roll back to a deployment that embeds the compromised credential. If it cannot be fixed, leave it stopped; it is an artifact server, not the betting publication path. |
 | A non-owner application fails | It uses `tennis_app`/`tennis_dashboard`, not the rotated owner login. Investigate separately; do not revert the owner password. |
 | New secret leaks during the window | Treat as a second incident: rotate again immediately to a new secret, repeat variable updates and rejection tests. |
