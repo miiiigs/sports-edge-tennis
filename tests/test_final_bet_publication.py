@@ -692,3 +692,40 @@ def test_model_context_revision_blocks_first_publication(db, field, value):
         _run_market(db,run_id)
     assert _fetchval(db,"SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,))==0
     assert _fetchval(db,"SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,))==3
+
+
+def test_same_price_new_offered_generation_requires_fresh_decision(db):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    moved_at = _utc(10, 45) + timedelta(seconds=30)
+    db.execute(
+        """INSERT INTO odds_snapshots
+           (match_id,source_system,bookmaker_code,market_type,selection_type,
+            decimal_price,market_status,source_snapshot_id,source_record_hash,
+            source_observed_at,as_of,ingested_at)
+           VALUES (%s,'SOFT','BOOK_A','MATCH_WINNER','PLAYER_1',
+                   2.20,'OPEN','offer-new-generation','offer-new-generation-p1',
+                   %s,%s,%s)""",
+        (match_id,moved_at,moved_at,moved_at))
+    with pytest.raises(PublicationError, match="offered observation changed"):
+        _run_market(db,run_id)
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",
+                      (run_id,)).fetchone()[0] == 0
+
+
+def test_same_price_observation_after_publication_cutoff_does_not_rewrite_issue(db):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    later = _utc(10, 47)
+    db.execute(
+        """INSERT INTO odds_snapshots
+           (match_id,source_system,bookmaker_code,market_type,selection_type,
+            decimal_price,market_status,source_snapshot_id,source_record_hash,
+            source_observed_at,as_of,ingested_at)
+           VALUES (%s,'SOFT','BOOK_A','MATCH_WINNER','PLAYER_1',
+                   2.20,'OPEN','offer-future-generation','offer-future-generation-p1',
+                   %s,%s,%s)""",
+        (match_id,later,later,later))
+    assert _run_market(db,run_id).qualified_bet_count == 1
+    assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",
+                      (run_id,)).fetchone()[0] == _utc(10, 46)
