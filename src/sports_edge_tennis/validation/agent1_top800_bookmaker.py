@@ -234,17 +234,40 @@ def _latest_stored_pairs(quotes, *, cutoff, freshness=None):
         same_group = [q for q in rows if (q.get("receipt_id"), q.get("snapshot_group")) == group]
         if len(same_group) != 2 or {q["side"] for q in same_group} != {"PLAYER_1","PLAYER_2"}:
             continue
-        # Different receipts with equal source times have unresolved ordering.
-        # as_of and receipt IDs cannot stand in for a trusted supplier sequence.
-        # Likewise, reversed receipt or stored-clock order must not establish
-        # reopening. Storage timestamps still are NOT actual commit receipts.
-        other = [q for q in rows if q not in same_group]
-        if any(q["observed"] >= min(v["observed"] for v in same_group)
-               or storage_key(q) >= min(map(storage_key, same_group))
-               or q.get("received") is None
-               or any(v.get("received") is None for v in same_group)
-               or any(q["received"] >= v["received"] for v in same_group)
-               for q in other):
+        # Review the complete represented receipt sequence, not only the
+        # latest group against the rest. A later coherent OPEN must not erase
+        # an earlier unresolved tie or contradictory order. Group clocks
+        # are intervals because the normalized sides may have separate
+        # storage times. This is still not actual transaction visibility.
+        history = defaultdict(list)
+        for q in rows:
+            history[(q.get("receipt_id"), q.get("snapshot_group"))].append(q)
+        if any(any(v is None or v == "" for v in key) for key in history):
+            continue
+        intervals = []
+        for key, entries in history.items():
+            receipts = {q.get("received") for q in entries}
+            if len(receipts) != 1 or None in receipts or any(
+                q.get("raw_created") is None for q in entries
+            ):
+                break
+            received = next(iter(receipts))
+            if received >= cutoff or any(
+                q["observed"] > received or q["raw_created"] < received
+                or q["raw_created"] >= cutoff or storage_key(q) >= cutoff
+                for q in entries
+            ):
+                break
+            intervals.append((received, min(q["observed"] for q in entries),
+                              max(q["observed"] for q in entries),
+                              min(map(storage_key, entries)), max(map(storage_key, entries)), key))
+        if len(intervals) != len(history):
+            continue
+        intervals.sort(key=lambda interval: interval[0])
+        if intervals[-1][-1] != group or any(
+            left[0] >= right[0] or left[2] >= right[1] or left[4] >= right[3]
+            for left, right in zip(intervals, intervals[1:])
+        ):
             continue
         q1, q2 = sorted(same_group, key=lambda q: q["side"])
         if any(q["status"] != "OPEN" or q.get("received") is None

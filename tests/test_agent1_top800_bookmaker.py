@@ -175,3 +175,32 @@ def test_brian_dec09_tied_source_time_and_reversed_storage_order_require_review(
             assert (result is not None) is expected
             if result is not None:
                 assert result["receipt_id"]==2 and result["availability_verified"] is False
+
+
+def test_later_open_cannot_erase_earlier_order_ambiguity():
+    base=LOCK-timedelta(minutes=5)
+    def at(sec): return base+timedelta(seconds=sec)
+    def pair(receipt,observed,received,stored,status):
+        rows=[]
+        for side in ("PLAYER_1","PLAYER_2"):
+            q=_quote(side=side,receipt=receipt,observed=at(observed),
+                     ingested=at(stored),status=status)
+            q.update(received=at(received),raw_created=at(stored))
+            rows.append(q)
+        return rows
+    final=pair(3,20,21,22,"OPEN")
+    ordered=pair(1,9,11,13,"OPEN")+pair(2,10,12,14,"SUSPENDED")
+    tied=pair(1,10,11,13,"OPEN")+pair(2,10,12,14,"SUSPENDED")
+    reversed_storage=pair(1,9,11,15,"OPEN")+pair(2,10,12,14,"SUSPENDED")
+    for history,expected in [(ordered,True),(tied,False),(reversed_storage,False)]:
+        rows=history+final
+        for order in (rows,list(reversed(rows))):
+            actual=_preissue_pair(order)
+            assert (actual is not None) is expected
+            if actual is not None:
+                assert actual["receipt_id"]==3 and not actual["availability_verified"]
+
+
+def test_exact_cutoff_storage_is_not_verified_visible():
+    rows=[_quote(side=side,ingested=LOCK) for side in ("PLAYER_1","PLAYER_2")]
+    assert _preissue_pair(rows) is None
