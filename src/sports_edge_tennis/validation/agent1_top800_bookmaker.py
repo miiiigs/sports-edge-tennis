@@ -234,8 +234,17 @@ def _latest_stored_pairs(quotes, *, cutoff, freshness=None):
         same_group = [q for q in rows if (q.get("receipt_id"), q.get("snapshot_group")) == group]
         if len(same_group) != 2 or {q["side"] for q in same_group} != {"PLAYER_1","PLAYER_2"}:
             continue
-        if any(storage_key(q) > min(map(storage_key, same_group))
-               for q in rows if q not in same_group):
+        # Different receipts with equal source times have unresolved ordering.
+        # as_of and receipt IDs cannot stand in for a trusted supplier sequence.
+        # Likewise, reversed receipt or stored-clock order must not establish
+        # reopening. Storage timestamps still are NOT actual commit receipts.
+        other = [q for q in rows if q not in same_group]
+        if any(q["observed"] >= min(v["observed"] for v in same_group)
+               or storage_key(q) >= min(map(storage_key, same_group))
+               or q.get("received") is None
+               or any(v.get("received") is None for v in same_group)
+               or any(q["received"] >= v["received"] for v in same_group)
+               for q in other):
             continue
         q1, q2 = sorted(same_group, key=lambda q: q["side"])
         if any(q["status"] != "OPEN" or q.get("received") is None

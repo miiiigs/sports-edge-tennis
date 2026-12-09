@@ -148,3 +148,30 @@ def test_receipt_after_cutoff_is_not_original_time():
     items=[_quote(side=side) for side in ("PLAYER_1","PLAYER_2")]
     items[0]["raw_created"]=LOCK+timedelta(seconds=1)
     assert _preissue_pair(items) is None
+
+
+def test_brian_dec09_tied_source_time_and_reversed_storage_order_require_review():
+    # Independent receipts at 11 and 12, source time 10 for both;
+    # as_of advances but cannot disambiguate the supplier's state order.
+    base=LOCK-timedelta(minutes=5)
+    def at(sec): return base+timedelta(seconds=sec)
+    def pair(receipt,source,received,stored,status,as_of):
+        rows=[]
+        for side in ("PLAYER_1","PLAYER_2"):
+            q=_quote(side=side,receipt=receipt,observed=at(source),
+                     ingested=at(stored),status=status)
+            q.update(received=at(received),raw_created=at(stored),as_of=at(as_of))
+            rows.append(q)
+        return rows
+    for source1,source2,stored1,stored2,expected in [
+        (9,10,13,14,True),
+        (10,10,13,14,False),
+        (9,10,15,14,False),
+        (9,10,14,14,False),
+    ]:
+        rows=pair(1,source1,11,stored1,"SUSPENDED",11)+pair(2,source2,12,stored2,"OPEN",12)
+        for order in (rows,list(reversed(rows))):
+            result=_preissue_pair(order)
+            assert (result is not None) is expected
+            if result is not None:
+                assert result["receipt_id"]==2 and result["availability_verified"] is False
