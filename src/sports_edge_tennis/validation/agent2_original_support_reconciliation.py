@@ -90,7 +90,7 @@ def reconcile(roster, diagnostics, rules, *, roster_reference):
         if (not all(_ref(k) for k in key) or not _ref(rule.get("source_reference"))
                 or not all(_positive_int(v) for v in minima) or key in by_rule):
             raise ValueError("invalid or duplicate archived support rule")
-        by_rule[key] = minima
+        by_rule[key] = (minima, rule["source_reference"])
 
     def matrix():
         return {g: dict.fromkeys(OUTCOMES, 0) for g in GROUPS}
@@ -118,6 +118,8 @@ def reconcile(roster, diagnostics, rules, *, roster_reference):
             reason = "ORIGINAL_DIAGNOSTICS_MISSING"
         elif _key(d) != _key(anchor) or not _ref(d.get("source_reference")):
             reason = "ORIGINAL_DIAGNOSTIC_BINDING_MISMATCH"
+        elif d.get("prediction_status") != "PREDICTED":
+            reason = "ORIGINAL_A2_NOT_PREDICTED"
         elif d.get("evidence_checked") is not True or not _ref(d.get("review_reference")):
             reason = "ORIGINAL_INPUT_VISIBILITY_OR_DEDUP_UNREVIEWED"
         elif (lock := _clock(d.get("locked_at"))) is None or (start := _clock(d.get("actual_start"))) is None or not _clock(anchor["cutoff"]) <= lock < start:
@@ -130,7 +132,7 @@ def reconcile(roster, diagnostics, rules, *, roster_reference):
                 reason = "ORIGINAL_SUPPORT_COUNTS_INCOMPLETE"
             else:
                 for i in (1, 2):
-                    for name, minimum in zip(("matches", "service_points", "return_points"), rule):
+                    for name, minimum in zip(("matches", "service_points", "return_points"), rule[0]):
                         field = f"p{i}_{name}"
                         if counts[field] < minimum:
                             failed.append(field)
@@ -139,7 +141,11 @@ def reconcile(roster, diagnostics, rules, *, roster_reference):
         all_counts[group][status] += 1
         by_tour[tour][group][status] += 1
         reasons[reason] += 1
-        rows.append({"match_id": anchor["match_id"], "prediction_id": anchor.get("prediction_id"),
+        rows.append({**{k: anchor.get(k) for k in IDENTITY},
+                     "original_source_reference": anchor.get("source_reference"),
+                     "diagnostic_source_reference": d.get("source_reference") if d else None,
+                     "diagnostic_review_reference": d.get("review_reference") if d else None,
+                     "archived_rule_reference": rule[1] if rule else None,
                      "old_label": group, "tour": tour, "corrected": status, "reason": reason,
                      "counts": counts, "failed_fields": failed,
                      "old_strong": anchor.get("old_strong"),
@@ -171,6 +177,15 @@ def reconcile(roster, diagnostics, rules, *, roster_reference):
             "roster_reference": roster_reference, "rows": rows}
 
 
+def _strict_json(raw):
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate JSON key")
+        return result
+    return json.loads(raw, object_pairs_hook=unique)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--roster", type=Path, required=True)
@@ -184,9 +199,13 @@ def main(argv=None):
         raw = args.roster.read_bytes()
         if sha256(raw).hexdigest() != args.roster_sha256:
             raise ValueError("roster digest mismatch")
-        result = reconcile(json.loads(raw), json.loads(args.diagnostics.read_bytes()),
-                           json.loads(args.rules.read_bytes()), roster_reference=args.roster_reference)
-        result["roster_sha256"] = args.roster_sha256
+        diagnostic_raw = args.diagnostics.read_bytes()
+        rule_raw = args.rules.read_bytes()
+        result = reconcile(_strict_json(raw), _strict_json(diagnostic_raw),
+                           _strict_json(rule_raw), roster_reference=args.roster_reference)
+        result.update(roster_sha256=args.roster_sha256,
+                      diagnostics_sha256=sha256(diagnostic_raw).hexdigest(),
+                      rules_sha256=sha256(rule_raw).hexdigest())
         with args.private_output.open("x", encoding="utf-8") as out:
             json.dump(result, out, sort_keys=True, indent=2)
             out.write("\n")
