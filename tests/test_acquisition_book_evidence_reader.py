@@ -69,3 +69,37 @@ def test_digest_failure_precedes_connection():
     with pytest.raises(ValueError,match="digest mismatch"):
         read_book_evidence(None,keys=[(1,"bet365")],expected_digest="0"*64,
                            window_start=at-timedelta(hours=1),cutoff=at)
+
+
+@pytest.mark.parametrize("conflict", ["receipt_tie", "source_tie", "source_reversal"])
+def test_stored_reader_preserves_ambiguous_receipt_sequence(db, conflict):
+    at = datetime.now(UTC) + timedelta(minutes=1)
+    mid = _seed_match(db, "ReceiptOrder", at + timedelta(hours=2))
+    event = f"receipt-order-{mid}"
+    db.execute(
+        "INSERT INTO match_source_ids (match_id,source_system,source_match_id) VALUES (%s,'ODDSPAPI',%s)",
+        (mid,event))
+    ingest = _fv(db, """INSERT INTO ingest_runs
+        (source_system,source_dataset,started_at,finished_at,status)
+        VALUES ('ODDSPAPI','synthetic',%s,%s,'COMPLETED') RETURNING ingest_run_id""",(at,at))
+    receipt2 = at if conflict == "receipt_tie" else at + timedelta(seconds=30)
+    observed1 = at - timedelta(seconds=10)
+    observed2 = (at if conflict == "receipt_tie" else observed1 if conflict == "source_tie"
+                 else observed1 - timedelta(seconds=1))
+    for index, (receipt, observed) in enumerate(((at,observed1),(receipt2,observed2))):
+        _fv(db, """INSERT INTO raw_odds_observations
+            (ingest_run_id,provider_code,provider_event_id,provider_observation_key,
+             received_at,observation_time,observation_time_basis,payload_hash,payload_json,
+             adapter_version,normalizer_version)
+            VALUES (%s,'ODDSPAPI',%s,%s,%s,%s,'RECEIVE_TIME',%s,%s,'test','test')
+            RETURNING raw_odds_observation_id""",
+            (ingest,event,f"raw-{index}",receipt,observed,f"hash-{index}",
+             Jsonb({"bookmakerOdds":{"bet365":{"suspended":index==0}}})))
+    keys=[(mid,"bet365"),(mid,"pinnacle+30")]
+    report=read_book_evidence(db,keys=keys,expected_digest=key_digest(keys),
+                             window_start=at-timedelta(hours=1),cutoff=at+timedelta(minutes=1))
+    rows={row["bookmaker"]:row for row in report["rows"]}
+    assert rows["bet365"]["stored_presence_state"]=="AMBIGUOUS_STORED_RECEIPT_ORDER"
+    assert rows["bet365"]["stored_order_conflict_count"]==1
+    assert rows["pinnacle+30"]["stored_presence_state"]=="NO_REPRESENTED_RAW_IN_WINDOW"
+    assert not report["market_available_verified"]
