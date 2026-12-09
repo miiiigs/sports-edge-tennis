@@ -79,11 +79,13 @@ jobs:
   runner-rollback-build-review:
     # Isolated rebuild evidence for this release review only. No Railway
     # credentials, database, supplier transport, or production runner invocation.
-    if: github.event_name == 'pull_request' && (github.event.pull_request.number == 452 || github.head_ref == 'review/dec06-integrated-runner-acceptance')
+    if: github.event_name == 'pull_request' && (github.event.pull_request.number == 452 || github.head_ref == 'review/dec06-integrated-runner-acceptance' || github.head_ref == 'review/dec04-runner-pricing-integration')
     runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 15
+    env:
+      ROLLBACK_SOURCE_SHA: ${{ github.head_ref == 'review/dec04-runner-pricing-integration' && '27905a6721aa5dcf634d74230eb70e83de3c9a61' || 'ad65894f553d550d647341bf601e1ef92851b95a' }}
     steps:
       - name: Checkout exact proposed revision
         uses: actions/checkout@v4
@@ -94,7 +96,7 @@ jobs:
       - name: Checkout exact currently deployed rollback source
         uses: actions/checkout@v4
         with:
-          ref: ad65894f553d550d647341bf601e1ef92851b95a
+          ref: ${{ env.ROLLBACK_SOURCE_SHA }}
           path: rollback
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -104,7 +106,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C rollback rev-parse HEAD)" = ad65894f553d550d647341bf601e1ef92851b95a
+          test "$(git -C rollback rev-parse HEAD)" = "$ROLLBACK_SOURCE_SHA"
           test "$(git -C candidate rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           echo "Candidate $(git -C candidate rev-parse HEAD)"
           echo "Rollback $(git -C rollback rev-parse HEAD)"
