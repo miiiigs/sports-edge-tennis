@@ -183,6 +183,23 @@ def publish_new_bet_decision(
     if latest.decimal_price != decision_price:
         raise PublicationError("offered price changed before publication; fresh decision required")
 
+    # Keep the offered observation bound to the original decision, just as
+    # for the reference pair. A same-price replacement is not evidence that
+    # the original offered generation remained valid or continuously active.
+    offered_rows = conn.execute(
+        """SELECT o.odds_snapshot_id, o.match_id, o.market_type::text,
+                  o.selection_type::text, o.source_system, o.bookmaker_code
+           FROM decision_odds_snapshots l
+           JOIN odds_snapshots o ON o.odds_snapshot_id=l.odds_snapshot_id
+           WHERE l.decision_id=%s AND l.snapshot_role='OFFERED_SELECTION'""",
+        (decision_id,),
+    ).fetchall()
+    if len(offered_rows) != 1 or tuple(offered_rows[0][1:]) != (
+            match_id, "MATCH_WINNER", selection_type, price_source_system, price_bookmaker_code):
+        raise PublicationError("offered price lineage inconsistent at publication")
+    if offered_rows[0][0] != latest.odds_snapshot_id:
+        raise PublicationError("offered observation changed before publication; fresh decision required")
+
     # The decision's reference pair is also part of the commercial evidence.
     # A new reference generation requires reassessment, even at equal prices:
     # never publish against a mixed or withdrawn pair.
