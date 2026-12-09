@@ -456,3 +456,16 @@ def test_batch_oddspapi_transport_failure_is_classified_and_fails_closed(
     out = capsys.readouterr().out
     assert f"OFFERED_ODDS_UNAVAILABLE provider=ODDSPAPI_TENNIS kind={kind} class={label}" in out
     assert calls["board"] == [] and calls["ingest"] == []
+
+
+def test_batch_emits_single_tournament_404_even_without_fallback(monkeypatch, tmp_path, capsys):
+    _install_api_tennis_oddspapi_batch(monkeypatch, consensus=True)
+    def unavailable_book(key, **kw):
+        kw["fallback_stats"].update(batch_single_404=1, batch_no_rows=0,
+                                    batch_404=0, fallback_requests=0)
+        return datetime(2026, 10, 14, 6, 0, tzinfo=UTC), [], 3
+    monkeypatch.setattr(batch, "fetch_oddspapi_tennis_odds_for_books", unavailable_book)
+    assert _run(tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "ODDSPAPI_FALLBACK " in out and "batch_single_404=1" in out
+    assert "odds-key" not in out
