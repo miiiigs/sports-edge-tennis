@@ -194,3 +194,31 @@ def test_select_cohorts_keeps_narrow_nested_inside_broad():
     assert marginal == broad - narrow
     assert rejected == {r["match_id"] for r in later} - broad
     assert cohorts["thresholds"]["narrow"]["threshold"] >= cohorts["thresholds"]["broad"]["threshold"]
+
+
+def test_brian_clustered_residual_is_invariant_to_player_label_swap():
+    from sports_edge_tennis.validation.manager_c_challenger_history import _bootstrap_ci
+
+    # Two equal favourite clusters, each five wins from five expected.
+    original = [
+        {"match_id": cluster * 10 + index, "side": 2, "p": .375,
+         "winner": 2 if index < 5 else 1, "cluster": cluster}
+        for cluster in (1, 2) for index in range(8)
+    ]
+    mirrored = [
+        dict(row, side=3-row["side"], p=1-row["p"], winner=3-row["winner"])
+        for row in original
+    ]
+    # The archived expression summed P1 regardless of which player was picked.
+    assert sum(r["winner"] == r["side"] for r in original) - sum(r["p"] for r in original) == 4
+    for rows in (original, mirrored):
+        stats = _stats(rows)
+        result = _bootstrap_ci(rows)
+        assert stats["wins"] == 10 and stats["expected_wins"] == 10
+        assert stats["residual"] == 0
+        assert result["available"]
+        assert result["residual95"] == [0, 0]
+        assert result["accuracy95"] == [.625, .625]
+    a, b = _bootstrap_ci(original), _bootstrap_ci(mirrored)
+    for key in ("accuracy95", "brier95", "log_loss95", "residual95"):
+        assert a[key] == pytest.approx(b[key])
