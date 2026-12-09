@@ -11,11 +11,14 @@ def anchor(mid, label="OTHER", tour="CHALLENGER"):
                 player_1_id=1, player_2_id=2, model_version="archive-v1",
                 feature_version="features-v1", config_version="config-v1",
                 cutoff="2026-11-10T12:00:00+00:00", source_reference="synthetic-original",
+                fixture_revision="revision-1", input_digest="a"*64,
                 old_label=label, tour=tour)
 
 
 def diagnostic(a, matches=5, serve=250, returns=250):
-    return {**a, "payload": {
+    return {**a, "evidence_checked": True, "review_reference": "synthetic-reviewed",
+            "locked_at": "2026-11-10T12:00:01+00:00",
+            "actual_start": "2026-11-10T13:00:00+00:00", "payload": {
         f"player_{i}_{key}": value for i in (1, 2)
         for key, value in (("prior_usable_matches", matches),
                            ("overall_serve_points", serve),
@@ -44,7 +47,7 @@ def test_movements_and_both_players_and_unlocated():
     assert r["unlocated"] == 462 and r["old_group_unassigned"] == 1
     assert r["examples"] == {"old_pass_now_fail": 1, "old_other_now_pass": 2}
     assert r["rows"][0]["failed_fields"] == ["p2_return_points"]
-    assert not r["original_membership_complete"]
+    assert not r["original_membership_counts_complete"]
     assert not r["independent_provenance_verified"]
 
 
@@ -72,14 +75,14 @@ def test_complete_466_counts_and_overlapping_subsets():
         a.update(old_strong=i < 82, old_strong_disagreement=i < 35)
     r = run(roster, [diagnostic(a) for a in roster])
     assert r["located"] == 466 and r["unlocated"] == 0
-    assert r["original_membership_complete"]
+    assert r["original_membership_counts_complete"]
     assert r["matrix"]["MET_OLD_MINIMUM"]["PASS"] == 257
     assert r["matrix"]["OTHER"]["PASS"] == 209
     assert r["original_strong"]["located_true"] == 82
     assert r["original_strong_disagreement"]["located_true"] == 35
     assert not r["production_promotion"]
     roster[-1]["old_label"] = "UNKNOWN"
-    assert not run(roster, [])["original_membership_complete"]
+    assert not run(roster, [])["original_membership_counts_complete"]
 
 
 def test_reject_duplicate_unknown_diagnostic_and_inflated_groups():
@@ -113,3 +116,16 @@ def test_cli_digest_and_nonoverwrite(tmp_path, capsys):
     with pytest.raises(SystemExit):
         main(args)
     assert not output.exists()
+
+
+def test_unreviewed_late_lock_and_input_digest_are_unknown():
+    a, b, c = [anchor(i) for i in range(1, 4)]
+    unreviewed = {**diagnostic(a), "evidence_checked": False}
+    late = {**diagnostic(b), "locked_at": "2026-11-10T13:00:00+00:00"}
+    wrong = {**diagnostic(c), "input_digest": "b"*64}
+    r = run([a, b, c], [unreviewed, late, wrong])
+    assert r["matrix"]["OTHER"]["UNKNOWN"] == 3
+    assert r["reason_counts"] == {
+        "ORIGINAL_INPUT_VISIBILITY_OR_DEDUP_UNREVIEWED": 1,
+        "ORIGINAL_LOCK_OR_START_UNVERIFIED": 1,
+        "ORIGINAL_DIAGNOSTIC_BINDING_MISMATCH": 1}
