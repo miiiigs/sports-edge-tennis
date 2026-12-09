@@ -54,3 +54,32 @@ Stdout is aggregate-only; no private input or per-fixture status census is emitt
 ## Shared-history identity integrity
 
 The shadow evaluator also validates the intersection of the two reviewed player histories. The same canonical historical match must identify reciprocal opponents, the same surface and start, and complementary serve/return point counts. Matching each player's marginal totals alone is insufficient to demonstrate coherent match-level evidence. An inconsistent shared record excludes the reviewed input; no repair, imputation or widened support is performed. Non-overlapping history is unchanged. This is an integrity gate for the existing frozen experiment, not a change in opponent-strength estimation, thresholds or production scoring. Synthetic tests only; actual lawful original-time context and external review remain required.
+
+
+## December 10 — original 466 reconciliation execution against stored records
+
+Executed from branch `review/dec04-a2-original-control-binding` at `f8fb0e1a7b926a7514426c4e3df6b546571f9a59` with the authorised read-only database and the committed archives. The durable runner is `ops/validation/a2_original_support_reconciliation_exec_20261210.py`; aggregate evidence is `docs/research/evidence/a2_original_support_reconciliation_20261210.json` (SHA-256 `71eef2c8171435a6ff6130d4fa94f61e8486021ffd3853ee29a09e1738b9b433`). Per-row outputs remain private and are not committed.
+
+**Access.** PostgreSQL 18.6 `railway`, repeatable-read read-only transaction (`transaction_read_only=on`), no writes, migrations, deployments, provider calls, spending or promotion. The `tennis_research` role is SELECT-only on `public.predictions` (INSERT false) but lacks SELECT on `agent_config_versions` and `match_version_sources`. The frozen evidence join therefore ran as the authorised owner inside the read-only transaction; this is a recorded access deviation, not role-equivalence proof. HALT observed as the single `publication_control_events` row (action `HALT`, operator, 2026-12-02) and preserved unchanged.
+
+**Recovered cohort.** Re-derived from stored original first-issue rows over the frozen 2026-10-15 to 2026-11-21 window at `2026-11-21T03:30:00Z`: 656 later fixtures, 599 settled, 466 with a stored A2 forecast, 133 without. The published support labels reproduce exactly: `MET_OLD_MINIMUM` 257, `OTHER` 209, well-supported 82, well-supported plus substantial disagreement 35, substantial disagreement 253. All four published category Brier pairs reproduce to `1e-5`: minimum 257 A1 0.23449 / A2 0.23611; well-supported 82 A1 0.24400 / A2 0.23412; disagreement 253 A1 0.22018 / A2 0.23590; well-supported plus disagreement 35 A1 0.25563 / A2 0.23213. Counts and scores are not an independently attested membership manifest.
+
+**Member digests.** Match IDs `d08d2c81a6627fe06a02b5bb0b60038fa588701bf7d352fefa2e167fc98d8f5c`; prediction IDs `e993eff5c3489300c2c3418e14ee8a4d91578c5d602ac9808634915991a951b3`; match-version IDs are recorded in the evidence file. Roster SHA-256 `70839b5f8362901cbe0fb92938b85333972bd3eba779b980a59a045b87a02388`.
+
+**Unchanged zero-adjustment control.** On the 466 common fixtures the stored A1 arm scores accuracy 0.62661 / Brier 0.22245 and the stored A2 control scores accuracy 0.60300 / Brier 0.23424. Every one of the 466 has `cutoff <= prediction_locked_at < match_start_at`. No adjustment is applied in this verification.
+
+**Strict module execution.** `sports_edge_tennis.validation.agent2_original_support_reconciliation` exited 0 with 466 located, 0 unlocated, `original_membership_counts_complete=true`, `independent_provenance_verified=false`, strong 82/82 and strong-disagreement 35/35. The actual movement matrix is:
+
+| Original label | PASS | FAIL | UNKNOWN |
+|---|---:|---:|---:|
+| `MET_OLD_MINIMUM` | 0 | 0 | 257 |
+| `OTHER` | 0 | 0 | 209 |
+| `UNKNOWN` | 0 | 0 | 0 |
+
+Reason for every row: `ORIGINAL_ANCHOR_INCOMPLETE`. No movement can be certified.
+
+**Remaining irrecoverable records.** All 466 original A2 diagnostic payloads are absent: no `prediction_feature_snapshots` table and no diagnostic/payload column on `predictions`, `prediction_runs` or `prediction_run_targets`; repository log/evidence archives contain no `AGENT_DIAGNOSTIC`/`a2_usable` rows for this cohort and Railway retains no November deployment logs. All 466 original model-input digests are absent. All 466 reviewed input-visibility records and all 466 lawful original opponent-context records are absent. The independent original membership manifest is absent. The archived 257/209 labels were derived with a `sum(return_points_won)` proxy; that proxy was not substituted into the strict module.
+
+**Full and reduced experiment attempts.** The preregistered five-arm evaluator was executed on the full 466 and the reduced 257 minimum-supported set. Both returned 0 paired settled fixtures (466/466 and 257/257 excluded as `ORIGINAL_A2_DIAGNOSTICS_AND_REVIEWED_INPUTS_MISSING`). No adjusted arm, reviewed input or lawful opponent context exists, so no full or reduced opponent-strength result is claimed and no reconstructed input was used.
+
+**CI and safety.** PR444 head `f8fb0e1` is green on PostgreSQL Foundation, Windows archive portability and GitGuardian; local full suite after LF normalization is 2,441 passed, 860 skipped. PR416 head `bc19e15` is green on the same checks; local full suite is 2,357 passed, 830 skipped. The intermediate PR444 failures at `f4c3f18` and `e216cd6` were superseded by `f8fb0e1` and are not reproducible at head. Two local-only failures were CRLF checkout artifacts: the committed Git blobs match the expected hashes and disappear in an LF checkout. HALT is unchanged; no production deployment, database mutation, supplier spend or model promotion occurred.
