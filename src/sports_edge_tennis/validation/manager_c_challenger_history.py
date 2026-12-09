@@ -402,7 +402,7 @@ def _bootstrap_ci(rows: list[dict]) -> dict[str, Any]:
         if not n:
             continue
         wins = sum(r["winner"] == r["side"] for r in picked)
-        expected = sum(r["p"] for r in picked)
+        expected = sum(selected_probability(r) for r in picked)
         accuracies.append(wins / n)
         residuals.append(wins - expected)
         briers.append(sum((r["p"] - int(r["winner"] == 1)) ** 2 for r in picked) / n)
