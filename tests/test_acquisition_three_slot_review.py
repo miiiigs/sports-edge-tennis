@@ -65,3 +65,50 @@ def test_manifest_tampering_fails_before_database(tmp_path):
     with pytest.raises(ValueError,match="source manifest SHA256"):
         run_review(None,csv_path=csv,source_manifest_path=meta,slots_path=slots,
                    expected_slots_sha256=digest(slots))
+
+
+def test_private_report_exclusive_aggregate_only(tmp_path):
+    from sports_edge_tennis.validation.acquisition_three_slot_review import write_private_report
+    report = {"expected_rows": 1, "rows": [{
+        "source_fixture_id": "private-fixture-id",
+        "stored_evidence": {"private_receipt": "private-receipt-id"},
+        "first_unresolved_stage": "ORDERED_IDENTITY_AND_EDITION",
+        "stored_identity_state": "EXACT_ID_STORED",
+    }]}
+    path = tmp_path / "private.json"
+    summary = write_private_report(path, report)
+    assert summary["report_sha256"] == digest(path)
+    assert summary["private_rows_written"] == 1
+    assert summary["first_unresolved_stage_counts"] == {"ORDERED_IDENTITY_AND_EDITION": 1}
+    assert "rows" not in summary
+    assert "private-fixture-id" not in json.dumps(summary)
+    assert "private-receipt-id" not in json.dumps(summary)
+    assert json.loads(path.read_bytes()) == report
+    with pytest.raises(FileExistsError):
+        write_private_report(path, {"rows": []})
+    assert json.loads(path.read_bytes()) == report
+
+
+@pytest.mark.parametrize("users", [
+    ("postgres", "postgres"), ("tennis_research", "postgres"),
+])
+def test_operator_login_rejects_owner_and_set_role(users):
+    from unittest.mock import Mock
+    from sports_edge_tennis.validation.acquisition_three_slot_review import verify_research_login
+    conn = Mock()
+    conn.execute.return_value.fetchone.return_value = users
+    with pytest.raises(RuntimeError, match="dedicated restricted"):
+        verify_research_login(conn)
+    assert conn.execute.call_count == 1
+
+
+@pytest.mark.parametrize("permission", [(False, False), (True, True)])
+def test_operator_login_rejects_missing_select_or_write_access(permission):
+    from unittest.mock import Mock
+    from sports_edge_tennis.validation.acquisition_three_slot_review import verify_research_login
+    conn = Mock()
+    conn.execute.return_value.fetchone.side_effect = [
+        ("tennis_research", "tennis_research"), ("on",), permission,
+    ]
+    with pytest.raises(RuntimeError, match="permission check failed"):
+        verify_research_login(conn)
