@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 import json
 import os
@@ -111,18 +112,46 @@ def decode(raw, *, start, end, as_of):
             "exclusions":excluded}
 
 
+@contextmanager
+def research_snapshot(conn, *, timeout_seconds=120):
+    """Own one read-only snapshot or reuse a verified caller-owned snapshot.
+
+    Nested source readers must never start another snapshot or issue SET
+    TRANSACTION in a savepoint. Do not silently accept a weaker isolation.
+    """
+    if not conn.autocommit:
+        raise ValueError("dedicated autocommit connection required")
+    if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 180:
+        raise ValueError("bounded statement timeout required")
+
+    def verify():
+        if conn.execute("SHOW transaction_read_only").fetchone()[0] != "on":
+            raise RuntimeError("read-only transaction not established")
+        if conn.execute("SHOW transaction_isolation").fetchone()[0] != "repeatable read":
+            raise RuntimeError("repeatable-read transaction not established")
+
+    status = conn.info.transaction_status.name
+    if status == "INTRANS":
+        verify()
+        yield
+    elif status == "IDLE":
+        with conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            conn.execute("SELECT set_config('statement_timeout', %s, true)", (f"{timeout_seconds}s",))
+            conn.execute("SET LOCAL lock_timeout = '3s'")
+            verify()
+            yield
+    else:
+        raise RuntimeError("invalid connection transaction state")
+
+
 def read(conn, *, start, end, as_of):
     if not conn.autocommit:
         raise ValueError("dedicated autocommit connection required")
     start,end,as_of = map(_utc,(start,end,as_of))
     if not start < end <= as_of or end-start > timedelta(days=120):
         raise ValueError("invalid bounded source window")
-    with conn.transaction():
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        conn.execute("SET LOCAL statement_timeout = '120s'")
-        conn.execute("SET LOCAL lock_timeout = '3s'")
-        if conn.execute("SHOW transaction_read_only").fetchone()[0] != "on":
-            raise RuntimeError("read-only transaction not established")
+    with research_snapshot(conn):
         raw = conn.execute(original_sql(),dict(start=start,end=end,as_of=as_of)).fetchall()
     return decode(raw,start=start,end=end,as_of=as_of)
 
