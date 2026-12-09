@@ -55,7 +55,7 @@ from sports_edge_tennis.validation.manager_c_original_source import (
     select_cohorts,
 )
 
-VERSION = "MANAGER_C_IDENTITY_COMPARISON_V1"
+VERSION = "MANAGER_C_IDENTITY_COMPARISON_V2"
 ITERATIONS = 4000
 SEED = 20261126
 A1 = CODES[0]
@@ -309,61 +309,20 @@ def _bookmaker(conn: psycopg.Connection, rows: list[dict]) -> dict[str, Any]:
     ids = [r["match_id"] for r in rows]
     if not ids:
         return {"fixtures": 0, "eligible": 0}
-    quotes = conn.execute(
-        """
-        SELECT o.match_id, o.source_system::text, o.bookmaker_code,
-               o.selection_type::text, o.decimal_price,
-               o.source_observed_at, o.as_of, o.ingested_at, lock.locked_at
-        FROM odds_snapshots o
-        JOIN LATERAL (
-            SELECT p.prediction_locked_at AS locked_at
-            FROM predictions p
-            WHERE p.match_id = o.match_id
-              AND p.agent_code = 'AGENT_1_SURFACE_ELO'
-              AND p.prediction_status = 'PREDICTED'
-            ORDER BY p.as_of LIMIT 1
-        ) lock ON TRUE
-        WHERE o.match_id = ANY(%s)
-          AND o.market_type = 'MATCH_WINNER'
-          AND o.selection_type IN ('PLAYER_1','PLAYER_2')
-          AND o.market_status = 'OPEN'
-          AND o.source_observed_at <= lock.locked_at
-          AND o.as_of <= lock.locked_at
-          AND o.ingested_at <= lock.locked_at
-          AND o.source_observed_at >= lock.locked_at - interval '6 hours'
-        ORDER BY o.match_id, o.bookmaker_code, o.selection_type,
-                 o.source_observed_at DESC, o.odds_snapshot_id DESC
-        """,
-        (ids,),
-    ).fetchall()
-    latest: dict[tuple, dict] = {}
-    for row in quotes:
-        mid, source, book, side, price, observed, as_of, ingested, _ = row
-        latest[(int(mid), source, book, side)] = {
-            "price": float(price), "observed": observed, "as_of": as_of,
-            "ingested": ingested,
-        }
-    by_book: dict[tuple, dict] = defaultdict(dict)
-    for (mid, source, book, side), quote in latest.items():
-        by_book[(mid, source, book)][side] = quote
-    eligible: dict[int, list[dict]] = defaultdict(list)
-    for (mid, source, book), sides in by_book.items():
-        if set(sides) != {"PLAYER_1", "PLAYER_2"}:
+    from sports_edge_tennis.validation.agent1_top800_bookmaker import load_quotes, _latest_stored_pairs, FRESHNESS, _latest_candidate
+    quotes = load_quotes(conn, ids)
+    eligible = {}
+    for mid, items in quotes.items():
+        locks = {q["locked_at"] for q in items}
+        if len(locks) != 1:
             continue
-        q1, q2 = sides["PLAYER_1"], sides["PLAYER_2"]
-        if abs(q1["observed"] - q2["observed"]).total_seconds() > 300:
-            continue
-        if not (1 < q1["price"] < 100 and 1 < q2["price"] < 100):
-            continue
-        implied = [1 / q1["price"], 1 / q2["price"]]
-        total = sum(implied)
-        if not .95 <= total <= 1.25:
-            continue
-        eligible[mid].append({"source": source, "bookmaker": book,
-                              "p1": implied[0] / total,
-                              "observed": min(q1["observed"], q2["observed"])})
+        candidates = _latest_stored_pairs(items, cutoff=next(iter(locks)), freshness=FRESHNESS)
+        if candidates:
+            eligible[mid] = candidates
     result: dict[str, Any] = {
         "fixtures": len(rows), "eligible_fixtures": len(eligible),
+        "availability_verified": False,
+        "coverage_basis": "STORED_STATE_CANDIDATES_AT_A1_LOCK_NOT_MANAGER_DECISION",
         "by_bookmaker": dict(sorted(Counter(
             item["bookmaker"] for items in eligible.values() for item in items).items())),
         "coverage": len(eligible) / len(rows) if rows else None,
@@ -377,7 +336,7 @@ def _bookmaker(conn: psycopg.Connection, rows: list[dict]) -> dict[str, Any]:
             pick = row["candidates"].get(arm)
             if pick is None:
                 continue
-            quote = min(eligible[row["match_id"]], key=lambda x: x["observed"])
+            quote = _latest_candidate(eligible[row["match_id"]])
             market_p1 = quote["p1"]
             model_p1 = pick[1]
             y = int(row["winner"] == 1)
@@ -662,7 +621,7 @@ def run(conn: psycopg.Connection, *, start=TRAIN_START, end=VALIDATION_END,
             "B requires a local A1 replay; reproduction against stored A1 is reported, and A' versus B isolates the identity change.",
             "Only A1 changes between A and B. A2/A3 stored inputs, Manager rule, cutoffs, thresholds, calibration and settlement are identical.",
             "Identity resolution is invariant across the sampled cutoffs but is an alias-uniqueness bridge, not a verified provider census.",
-            "Bookmaker comparisons are reported only for strict original-time two-sided quotes; no quote is fabricated.",
+            "V2 bookmaker comparisons use stored-state candidates at the A1 lock only, not actual Manager decision time. Event revision, provider generation, actual commit visibility and entitlement remain unverified; no availability or profitability certification.",
         ],
     }
     return report

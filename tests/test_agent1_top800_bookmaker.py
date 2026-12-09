@@ -15,13 +15,15 @@ LOCK = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 
 
 def _quote(*, side="PLAYER_1", price=2.0, observed=None, ingested=None,
-           status="OPEN", source="SHARP", bookmaker="PINNACLE") -> dict:
+           status="OPEN", source="SHARP", bookmaker="PINNACLE", receipt=1, group="snapshot") -> dict:
     observed = observed or LOCK - timedelta(hours=1)
     return {
         "source": source, "bookmaker": bookmaker, "side": side,
         "price": price, "status": status, "observed": observed,
         "as_of": observed, "ingested": ingested or observed,
         "locked_at": LOCK,
+        "created": ingested or observed, "received": ingested or observed,
+        "raw_created": ingested or observed, "receipt_id": receipt, "snapshot_group": group,
     }
 
 
@@ -107,3 +109,42 @@ def test_summarize_does_not_extrapolate_the_priced_subset():
     assert report["coverage"]["late_only"] == 1
     assert report["coverage"]["unmatched"] == 0
     assert "not projected" in report["bookmaker"]["no_extrapolation"]
+
+
+def test_latest_visible_withdrawal_and_incomplete_refresh_cannot_reopen_old_pair():
+    older = [_quote(side="PLAYER_1",receipt=1),_quote(side="PLAYER_2",receipt=1)]
+    recent = LOCK-timedelta(minutes=5)
+    for status in ("SUSPENDED","CLOSED","UNKNOWN","OPEN"):
+        newest = _quote(side="PLAYER_1",observed=recent,receipt=2,status=status)
+        assert _preissue_pair(older+[newest]) is None
+        assert _preissue_pair([newest]+older) is None
+
+
+def test_cross_receipt_or_unlinked_sides_do_not_create_pair():
+    assert _preissue_pair([_quote(side="PLAYER_1",receipt=1),_quote(side="PLAYER_2",receipt=2)]) is None
+    assert _preissue_pair([_quote(side="PLAYER_1",receipt=None),_quote(side="PLAYER_2",receipt=None)]) is None
+
+
+def test_latest_coherent_book_selected_not_oldest_and_order_independent():
+    older = [_quote(side="PLAYER_1"),_quote(side="PLAYER_2")]
+    recent=LOCK-timedelta(minutes=10)
+    newer=[_quote(side=side,observed=recent,receipt=2,bookmaker="OTHER")
+           for side in ("PLAYER_1","PLAYER_2")]
+    assert _preissue_pair(older+newer)["bookmaker"]=="OTHER"
+    assert _preissue_pair(list(reversed(older+newer)))["bookmaker"]=="OTHER"
+
+
+def test_delayed_older_open_receipt_cannot_override_newer_source_state():
+    recent=LOCK-timedelta(minutes=10)
+    old=LOCK-timedelta(hours=1)
+    latest=[_quote(side=side,observed=recent,receipt=2,status="SUSPENDED")
+            for side in ("PLAYER_1","PLAYER_2")]
+    delayed=[_quote(side=side,observed=old,ingested=LOCK,receipt=3)
+             for side in ("PLAYER_1","PLAYER_2")]
+    assert _preissue_pair(latest+delayed) is None
+
+
+def test_receipt_after_cutoff_is_not_original_time():
+    items=[_quote(side=side) for side in ("PLAYER_1","PLAYER_2")]
+    items[0]["raw_created"]=LOCK+timedelta(seconds=1)
+    assert _preissue_pair(items) is None

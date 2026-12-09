@@ -32,7 +32,7 @@ from typing import Any
 
 import psycopg
 
-VERSION = "AGENT1_TOP800_BOOKMAKER_V1"
+VERSION = "AGENT1_TOP800_BOOKMAKER_V2"
 WINDOW_START = datetime(2026, 9, 10, tzinfo=UTC)
 WINDOW_END = datetime(2026, 11, 21, tzinfo=UTC)
 FRESHNESS = timedelta(hours=6)
@@ -136,15 +136,36 @@ def load_quotes(conn: psycopg.Connection, match_ids: list[int]) -> dict[int, lis
         SELECT o.match_id, o.source_system::text, o.bookmaker_code,
                o.selection_type::text, o.decimal_price::float8,
                o.market_status::text, o.source_observed_at, o.as_of,
-               o.ingested_at, lock.locked_at
+               o.ingested_at, lock.locked_at, o.created_at,
+               o.raw_odds_observation_id, o.source_snapshot_id,
+               raw.received_at, raw.created_at
         FROM odds_snapshots o
+        LEFT JOIN raw_odds_observations raw
+          ON raw.raw_odds_observation_id = o.raw_odds_observation_id
+         AND raw.match_id = o.match_id
         JOIN LATERAL (
             SELECT p.prediction_locked_at AS locked_at
             FROM predictions p
+            JOIN prediction_runs pr USING (prediction_run_id)
+            JOIN prediction_run_targets t ON t.prediction_run_id=pr.prediction_run_id
+                                         AND t.match_id=p.match_id
             WHERE p.match_id = o.match_id
               AND p.agent_code = 'AGENT_1_SURFACE_ELO'
               AND p.prediction_status = 'PREDICTED'
-            ORDER BY p.as_of LIMIT 1
+              AND pr.run_status='COMPLETED'
+              AND pr.prediction_finalized_at IS NOT NULL
+              AND pr.experiment_id IS NULL
+              AND pr.prediction_contract_version='predictive_agent_result_v1'
+              AND NOT EXISTS (
+                  SELECT 1 FROM prediction_run_targets et
+                  JOIN prediction_runs ep USING(prediction_run_id)
+                  WHERE et.match_id=p.match_id AND ep.run_status='COMPLETED'
+                    AND ep.prediction_finalized_at IS NOT NULL
+                    AND ep.experiment_id IS NULL
+                    AND ep.prediction_contract_version='predictive_agent_result_v1'
+                    AND (ep.prediction_finalized_at,ep.prediction_run_id)
+                        < (pr.prediction_finalized_at,pr.prediction_run_id))
+            ORDER BY p.prediction_id LIMIT 1
         ) lock ON TRUE
         WHERE o.match_id = ANY(%s)
           AND o.market_type = 'MATCH_WINNER'
@@ -160,6 +181,8 @@ def load_quotes(conn: psycopg.Connection, match_ids: list[int]) -> dict[int, lis
             "source": row[1], "bookmaker": row[2], "side": row[3],
             "price": row[4], "status": row[5], "observed": row[6],
             "as_of": row[7], "ingested": row[8], "locked_at": row[9],
+            "created": row[10], "receipt_id": row[11], "snapshot_group": row[12],
+            "received": row[13], "raw_created": row[14],
         })
     return by_match
 
@@ -169,7 +192,10 @@ def _quote_state(quote: dict) -> str:
     if lock is None:
         return "UNMATCHED"
     observed, as_of, ingested = quote["observed"], quote["as_of"], quote["ingested"]
-    if max(observed, as_of, ingested) <= lock:
+    clocks = [observed, as_of, ingested] + [quote.get(k) for k in ("created","received","raw_created")]
+    if any(v is None for v in clocks):
+        return "UNMATCHED"
+    if max(clocks) <= lock:
         if observed >= lock - FRESHNESS:
             return "PREISSUE"
         return "STALE"
@@ -178,74 +204,82 @@ def _quote_state(quote: dict) -> str:
     return "LATE"
 
 
-def _preissue_pair(quotes: list[dict]) -> dict | None:
-    """Latest strict two-sided quote per book, same source, five-minute span."""
-    books: dict[tuple, dict] = defaultdict(dict)
-    for quote in quotes:
-        if _quote_state(quote) != "PREISSUE" or quote["status"] != "OPEN":
+def _latest_stored_pairs(quotes, *, cutoff, freshness=None):
+    """Conservative stored-state screen; never supplier/commit-time proof.
+
+    Choose the latest visible book state before inspecting OPEN. Both sides
+    must share one non-null linked receipt and snapshot group. Conflicting
+    latest records, incomplete replies and unlinked legacy rows fail closed.
+    A later visible withdrawal cannot be bypassed by choosing an older OPEN.
+    """
+    if cutoff is None:
+        return []
+    books = defaultdict(list)
+    for q in quotes:
+        clocks = [q.get(k) for k in ("observed", "as_of", "ingested", "created")]
+        if any(v is None for v in clocks) or max(clocks) > cutoff:
             continue
-        books[(quote["source"], quote["bookmaker"])][quote["side"]] = quote
-    eligible = []
-    for (source, book), sides in books.items():
-        if set(sides) != {"PLAYER_1", "PLAYER_2"}:
+        books[(q["source"], q["bookmaker"])].append(q)
+    candidates = []
+    for (source, book), rows in books.items():
+        # A newly stored state with older source ordering cannot prove reopening.
+        # Require a single group to be latest in both recorded and source time.
+        source_key = lambda q: (q["observed"], q["as_of"])
+        storage_key = lambda q: max(q["ingested"], q["created"])
+        latest = [q for q in rows if source_key(q) == max(map(source_key, rows))]
+        groups = {(q.get("receipt_id"), q.get("snapshot_group")) for q in latest}
+        if len(groups) != 1 or any(v is None or v == "" for v in next(iter(groups))):
             continue
-        q1, q2 = sides["PLAYER_1"], sides["PLAYER_2"]
-        if abs(q1["observed"] - q2["observed"]) > SPAN:
+        group = next(iter(groups))
+        same_group = [q for q in rows if (q.get("receipt_id"), q.get("snapshot_group")) == group]
+        if len(same_group) != 2 or {q["side"] for q in same_group} != {"PLAYER_1","PLAYER_2"}:
+            continue
+        if any(storage_key(q) > min(map(storage_key, same_group))
+               for q in rows if q not in same_group):
+            continue
+        q1, q2 = sorted(same_group, key=lambda q: q["side"])
+        if any(q["status"] != "OPEN" or q.get("received") is None
+               or q.get("raw_created") is None
+               or max(q["received"], q["raw_created"]) > cutoff for q in same_group):
+            continue
+        if freshness is not None and min(q1["observed"],q2["observed"]) < cutoff-freshness:
+            continue
+        if abs(q1["observed"]-q2["observed"]) > SPAN:
             continue
         if not (1 < q1["price"] < 100 and 1 < q2["price"] < 100):
             continue
-        implied = [1 / q1["price"], 1 / q2["price"]]
-        total = sum(implied)
+        total = 1/q1["price"] + 1/q2["price"]
         if not .95 <= total <= 1.25:
             continue
-        eligible.append({
-            "source": source, "bookmaker": book,
-            "p1": implied[0] / total, "prices": (q1["price"], q2["price"]),
-            "observed": min(q1["observed"], q2["observed"]),
+        candidates.append({
+            "source":source,"bookmaker":book,"p1":(1/q1["price"])/total,
+            "prices":(q1["price"],q2["price"]),
+            "observed":min(q1["observed"],q2["observed"]),
+            "receipt_id":group[0],"snapshot_group":group[1],
+            "classification":sorted({_quote_state(q1),_quote_state(q2)}),
+            "availability_verified":False,
         })
-    if not eligible:
+    return candidates
+
+
+def _latest_candidate(candidates):
+    # Deterministic newest coherent stored candidate, not the oldest book.
+    return max(candidates, key=lambda q:(q["observed"],q["source"],q["bookmaker"])) if candidates else None
+
+
+def _preissue_pair(quotes: list[dict]) -> dict | None:
+    locks = {q["locked_at"] for q in quotes}
+    if len(locks) != 1:
         return None
-    return min(eligible, key=lambda item: item["observed"])
+    return _latest_candidate(_latest_stored_pairs(quotes,cutoff=next(iter(locks)),freshness=FRESHNESS))
 
 
 def _retrospective_pair(row: dict, quotes: list[dict]) -> dict | None:
-    """Latest two-sided post-issue, pre-start quote, explicitly classified.
-
-    This is never called original-time evidence. It exists so a retrospective
-    market benchmark can be reported without promoting late data.
-    """
-    books: dict[tuple, dict] = defaultdict(dict)
-    for quote in quotes:
-        if quote["status"] != "OPEN":
-            continue
-        state = _quote_state(quote)
-        if state not in ("LATE", "BACKFILLED", "STALE"):
-            continue
-        if quote["observed"] >= row["start_at"]:
-            continue
-        books[(quote["source"], quote["bookmaker"])][quote["side"]] = quote
-    eligible = []
-    for (source, book), sides in books.items():
-        if set(sides) != {"PLAYER_1", "PLAYER_2"}:
-            continue
-        q1, q2 = sides["PLAYER_1"], sides["PLAYER_2"]
-        if abs(q1["observed"] - q2["observed"]) > SPAN:
-            continue
-        if not (1 < q1["price"] < 100 and 1 < q2["price"] < 100):
-            continue
-        implied = [1 / q1["price"], 1 / q2["price"]]
-        total = sum(implied)
-        if not .95 <= total <= 1.25:
-            continue
-        eligible.append({
-            "source": source, "bookmaker": book,
-            "p1": implied[0] / total, "prices": (q1["price"], q2["price"]),
-            "observed": max(q1["observed"], q2["observed"]),
-            "classification": sorted({_quote_state(q1), _quote_state(q2)}),
-        })
-    if not eligible:
-        return None
-    return max(eligible, key=lambda item: item["observed"])
+    # Still strictly diagnostic: latest represented state before scheduled
+    # start, never a substitute for original-time evidence.
+    cutoff = row["start_at"]-timedelta(microseconds=1)
+    return _latest_candidate([q for q in _latest_stored_pairs(quotes,cutoff=cutoff)
+        if set(q["classification"]) <= {"LATE","BACKFILLED","STALE"}])
 
 
 def _fit_logistic(rows: list[tuple[list[float], int]]) -> dict:
@@ -429,6 +463,8 @@ def summarize(name: str, definition: str, rows: list[dict],
         "model_log_loss": _logloss(model),
         "bookmaker": {
             "priced": len(priced),
+            "availability_verified": False,
+            "coverage_basis": "STORED_STATE_CANDIDATES_ONLY",
             "coverage": len(priced) / len(settled) if settled else None,
             "actual_wins_on_priced": sum(
                 r["selected_side"] == r["winner"] for r, _ in priced),
@@ -533,7 +569,8 @@ def run(conn: psycopg.Connection, *, as_of: datetime) -> dict[str, Any]:
         "available_settled_first_issue_a1": len(settled),
         "populations": {},
         "limitations": [
-            "Original-time coverage is strict; late and backfilled quotes are separated.",
+            "V2 bookmaker counts are stored-state candidates only; original actual commit visibility, raw generation/order, event revision, authorization and availability remain unverified.",
+            "Late and backfilled quotes are separated; original V1 report is retained.",
             "No market metric is extrapolated to unpriced selections.",
             "Agent 1 probabilities are the stored first-issue values, not a recalibration.",
             "The research window was previously inspected; this is descriptive.",
