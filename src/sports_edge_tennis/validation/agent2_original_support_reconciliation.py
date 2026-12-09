@@ -21,7 +21,8 @@ GROUPS = (*EXPECTED, "UNKNOWN")
 OUTCOMES = ("PASS", "FAIL", "UNKNOWN")
 TOURS = ("ATP_MAIN", "CHALLENGER", "UNKNOWN")
 IDENTITY = ("match_id", "prediction_id", "prediction_run_id", "player_1_id",
-            "player_2_id", "model_version", "feature_version", "config_version", "cutoff")
+            "player_2_id", "model_version", "feature_version", "config_version", "cutoff",
+            "fixture_revision", "input_digest")
 
 
 def _positive_int(value):
@@ -48,7 +49,11 @@ def _valid_identity(row):
     return (all(_positive_int(row.get(k)) for k in IDENTITY[:5])
             and row["player_1_id"] != row["player_2_id"]
             and all(_ref(row.get(k)) for k in IDENTITY[5:8])
-            and _clock(row.get("cutoff")) is not None)
+            and _clock(row.get("cutoff")) is not None
+            and _ref(row.get("fixture_revision"))
+            and isinstance(row.get("input_digest"), str)
+            and len(row["input_digest"]) == 64
+            and all(c in "0123456789abcdef" for c in row["input_digest"]))
 
 
 def reconcile(roster, diagnostics, rules, *, roster_reference):
@@ -113,6 +118,10 @@ def reconcile(roster, diagnostics, rules, *, roster_reference):
             reason = "ORIGINAL_DIAGNOSTICS_MISSING"
         elif _key(d) != _key(anchor) or not _ref(d.get("source_reference")):
             reason = "ORIGINAL_DIAGNOSTIC_BINDING_MISMATCH"
+        elif d.get("evidence_checked") is not True or not _ref(d.get("review_reference")):
+            reason = "ORIGINAL_INPUT_VISIBILITY_OR_DEDUP_UNREVIEWED"
+        elif (lock := _clock(d.get("locked_at"))) is None or (start := _clock(d.get("actual_start"))) is None or not _clock(anchor["cutoff"]) <= lock < start:
+            reason = "ORIGINAL_LOCK_OR_START_UNVERIFIED"
         elif (rule := by_rule.get((anchor["model_version"], anchor["config_version"]))) is None:
             reason = "ARCHIVED_SUPPORT_RULE_MISSING"
         else:
@@ -157,7 +166,7 @@ def reconcile(roster, diagnostics, rules, *, roster_reference):
             "examples": {
                 "old_pass_now_fail": next((r["match_id"] for r in rows if r["old_label"] == "MET_OLD_MINIMUM" and r["corrected"] == "FAIL"), None),
                 "old_other_now_pass": next((r["match_id"] for r in rows if r["old_label"] == "OTHER" and r["corrected"] == "PASS"), None)},
-            "original_membership_complete": len(rows) == TOTAL and all(old_counts[g] == n for g, n in EXPECTED.items()),
+            "original_membership_counts_complete": len(rows) == TOTAL and all(old_counts[g] == n for g, n in EXPECTED.items()),
             "independent_provenance_verified": False, "production_promotion": False,
             "roster_reference": roster_reference, "rows": rows}
 
@@ -184,7 +193,7 @@ def main(argv=None):
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         parser.error("reconciliation failed; inspect private inputs locally")
     print(json.dumps({k: result[k] for k in ("expected_total", "located", "unlocated",
-          "matrix", "original_membership_complete", "independent_provenance_verified")}, sort_keys=True))
+          "matrix", "original_membership_counts_complete", "independent_provenance_verified")}, sort_keys=True))
     return 0
 
 
