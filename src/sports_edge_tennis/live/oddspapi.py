@@ -155,8 +155,11 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
 _FALLBACK_STAT_KEYS = (
     "batch_requests",
     "batch_404",
+    "batch_single_404",
+    "batch_no_rows",
     "fallback_requests",
     "fallback_ok",
+    "fallback_no_rows",
     "fallback_404",
     "fallback_budget_exhausted",
 )
@@ -226,6 +229,8 @@ def fetch_oddspapi_tennis_odds_for_books(
                 )
                 requests_used += 1
                 stats["batch_requests"] += 1
+                if not chunk_rows:
+                    stats["batch_no_rows"] += 1
                 rows.extend(chunk_rows)
                 continue
             except TransportError as exc:
@@ -234,7 +239,9 @@ def fetch_oddspapi_tennis_odds_for_books(
                 if exc.kind != "HTTP_404":
                     raise
                 if len(chunk) <= 1:
-                    # A single stale id is unavailable, not fatal.
+                    # A single ID can return 404 without a fallback. Do not
+                    # conflate that with a successful response containing no rows.
+                    stats["batch_single_404"] += 1
                     continue
                 stats["batch_404"] += 1
 
@@ -257,6 +264,8 @@ def fetch_oddspapi_tennis_odds_for_books(
                         ledger=ledger,
                     )
                     stats["fallback_ok"] += 1
+                    if not chunk_rows:
+                        stats["fallback_no_rows"] += 1
                     rows.extend(chunk_rows)
                 except TransportError as inner:
                     if inner.kind == "HTTP_404":
