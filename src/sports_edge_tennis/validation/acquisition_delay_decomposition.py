@@ -45,7 +45,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 import psycopg
 
-DELAY_DECOMPOSITION_VERSION = "ACQUISITION_DELAY_DECOMPOSITION_V1"
+DELAY_DECOMPOSITION_VERSION = "ACQUISITION_DELAY_DECOMPOSITION_V2"
 MISSING = "NOT_STORED"
 
 STAGE_FIELDS = (
@@ -106,10 +106,10 @@ class FixtureAcquisitionClocks:
 def decompose(clocks: FixtureAcquisitionClocks) -> dict[str, Any]:
     """Attribute the issue-to-price lag to measured, additive stages.
 
-    The batch clock is the most recent prediction-run start at or before the
-    first stored price. The identity clock only counts as a wait when it falls
-    inside the acquiring batch; a cache row written after the price is evidence
-    of late identity recording, not a reason the price was late.
+    A batch clock must be independently linked to the actual acquisition.
+    The current stored-clock reader leaves it unknown without request lineage.
+    The identity clock only counts as a wait when it falls inside the acquiring
+    batch; a cache row written after the price is not a reason the price was late.
     """
     issue = clocks.original_ai_issued_at
     discovery = clocks.first_bookmaker_fixture_discovered_at
@@ -408,13 +408,14 @@ raw AS (
     WHERE r.provider_code = %(provider_code)s
 ),
 first_price AS (
-    SELECT o.match_id,
-           min(o.source_observed_at) AS observed_at,
-           min(o.ingested_at) AS ingested_at,
-           min(o.raw_odds_observation_id) AS raw_odds_observation_id
+    SELECT DISTINCT ON (o.match_id)
+           o.match_id, o.source_observed_at AS observed_at,
+           o.ingested_at, o.raw_odds_observation_id
     FROM odds_snapshots o
     JOIN raw r ON r.raw_odds_observation_id = o.raw_odds_observation_id
-    GROUP BY o.match_id
+              AND r.match_id = o.match_id
+    ORDER BY o.match_id, o.source_observed_at, o.as_of,
+             o.odds_snapshot_id
 ),
 first_two_sided AS (
     SELECT pair.match_id, min(pair.observed_at) AS observed_at
@@ -422,10 +423,12 @@ first_two_sided AS (
         SELECT o.match_id, o.source_observed_at AS observed_at
         FROM odds_snapshots o
         JOIN raw r ON r.raw_odds_observation_id = o.raw_odds_observation_id
+                  AND r.match_id = o.match_id
         WHERE o.market_type = 'MATCH_WINNER'
           AND o.selection_type IN ('PLAYER_1', 'PLAYER_2')
           AND o.market_status = 'OPEN'
-        GROUP BY o.match_id, o.bookmaker_code, o.source_observed_at
+        GROUP BY o.match_id, o.source_system, o.bookmaker_code,
+                 o.raw_odds_observation_id, o.source_observed_at, o.as_of
         HAVING count(DISTINCT o.selection_type) = 2
     ) pair
     GROUP BY pair.match_id
@@ -439,11 +442,6 @@ first_raw AS (
       ON fp.match_id = r.match_id
      AND fp.raw_odds_observation_id = r.raw_odds_observation_id
     ORDER BY r.match_id, r.raw_odds_observation_id
-),
-run AS (
-    SELECT fr.match_id, ir.started_at
-    FROM first_raw fr
-    JOIN ingest_runs ir ON ir.ingest_run_id = fr.ingest_run_id
 )
 SELECT
     fp.match_id,
@@ -459,12 +457,9 @@ SELECT
     fr.received_at,
     fr.created_at AS raw_persisted_at,
     fp.ingested_at AS price_ingested_at,
-    COALESCE(
-        (SELECT max(pr.started_at)
-         FROM prediction_runs pr
-         WHERE pr.started_at <= fp.observed_at),
-        run.started_at
-    ) AS batch_started_at,
+    -- An ingest run or unrelated prediction-run timestamp cannot establish
+    -- an actual request start. Until exact request lineage is joined, unknown.
+    NULL::timestamptz AS batch_started_at,
     fr.payload_json,
     (fr.payload_json->>'startTime') AS provider_start_text
 FROM first_prediction pred
@@ -484,7 +479,6 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) mv ON TRUE
 LEFT JOIN first_raw fr ON fr.match_id = pred.match_id
-LEFT JOIN run ON run.match_id = pred.match_id
 ORDER BY pred.match_id
 """
 
@@ -556,6 +550,12 @@ def build_report(
         "Stage waits can overlap when discovery and price capture occur in one run.",
         "Budget pressure is measured from the request ledger separately; it is not "
         "attributed per fixture.",
+        "First observed price clocks are bound to one stored normalized row and "
+        "its linked raw receipt, not independent minima. Same-receipt two-sided "
+        "observations are candidates only, not proof of activity, complete snapshot, "
+        "original cutoff visibility, valid identity, or supplier ordering.",
+        "Actual request-start lineage is not joined; batch and scheduler attribution "
+        "remain unknown. This selected historical report is not a full eligible roster.",
     ]
     summary["fixtures_detail"] = rows
     return summary
