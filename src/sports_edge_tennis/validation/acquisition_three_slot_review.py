@@ -160,17 +160,63 @@ def run_review(conn, *, csv_path, source_manifest_path, slots_path, expected_slo
             "limitations":"Stored evidence only; no request, ordering, original-cutoff availability or independent custody certification."}
 
 
+REVIEW_TABLES = (
+    "match_source_ids", "raw_odds_observations", "odds_snapshots",
+    "provider_bookmaker_mappings",
+)
+
+
+def verify_research_login(conn):
+    """No owner/SET ROLE fallback in the operator entrypoint."""
+    if conn.execute("SELECT current_user, session_user").fetchone() != (
+            "tennis_research", "tennis_research"):
+        raise RuntimeError("dedicated restricted research login required")
+    if conn.execute("SHOW transaction_read_only").fetchone()[0] != "on":
+        raise RuntimeError("read-only session required")
+    for table in REVIEW_TABLES:
+        selected, writable = conn.execute(
+            """SELECT has_table_privilege(current_user, %s, 'SELECT'),
+                      has_table_privilege(current_user, %s,
+                          'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')""",
+            (f"public.{table}", f"public.{table}"),
+        ).fetchone()
+        if not selected or writable:
+            raise RuntimeError(f"restricted acquisition permission check failed: {table}")
+
+
+def write_private_report(path, report):
+    """Never emit source fixture IDs, receipt rows or price data to stdout."""
+    raw = (json.dumps(report, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+    # Exclusive create: do not overwrite an earlier evidence artifact.
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+        out.write(raw)
+    summary = {k: v for k, v in report.items() if k != "rows"}
+    summary["report_sha256"] = sha256(raw).hexdigest()
+    summary["first_unresolved_stage_counts"] = dict(Counter(
+        r["first_unresolved_stage"] for r in report["rows"]))
+    summary["stored_identity_state_counts"] = dict(Counter(
+        r["stored_identity_state"] for r in report["rows"]))
+    summary["private_rows_written"] = len(report["rows"])
+    return summary
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    for arg in ("csv","source-manifest","slots","slots-sha256"):
+    for arg in ("csv","source-manifest","slots","slots-sha256","private-output"):
         parser.add_argument("--"+arg,required=True)
     args=parser.parse_args(argv)
+    if Path(args.private_output).exists():
+        parser.error("private output must not already exist")
     # DSN from restricted environment only, never command-line credentials.
-    with psycopg.connect(os.environ["TENNIS_DATABASE_URL"],autocommit=True) as conn:
-        conn.execute("SET default_transaction_read_only=on")
+    dsn = os.environ.get("TENNIS_DATABASE_URL")
+    if not dsn:
+        parser.error("authorized restricted TENNIS_DATABASE_URL required")
+    with psycopg.connect(dsn,autocommit=True,connect_timeout=15,
+                         options="-c default_transaction_read_only=on") as conn:
+        verify_research_login(conn)
         report=run_review(conn,csv_path=args.csv,source_manifest_path=args.source_manifest,
             slots_path=args.slots,expected_slots_sha256=args.slots_sha256)
-    print(json.dumps(report,sort_keys=True,allow_nan=False))
+    print(json.dumps(write_private_report(args.private_output, report),sort_keys=True,allow_nan=False))
     return 0
 
 
