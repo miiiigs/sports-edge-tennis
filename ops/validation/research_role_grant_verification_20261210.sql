@@ -7,7 +7,8 @@ SELECT
     has_schema_privilege('tennis_research', 'public', 'USAGE') AS schema_usage_ok,
     has_schema_privilege('tennis_research', 'public', 'CREATE') AS schema_create_should_be_false;
 
--- 2. Required SELECT surface. Every select_ok must be true.
+-- 2. Required SELECT surface. Absent relations are explicit schema gaps,
+-- not permission passes. Report them without aborting the remaining checks.
 WITH expected(table_name) AS (
     VALUES
         ('predictions'), ('prediction_runs'), ('prediction_run_targets'),
@@ -17,12 +18,22 @@ WITH expected(table_name) AS (
         ('player_source_ids'), ('ingest_runs'), ('model_identity_bridge_events'),
         ('player_name_versions'), ('player_alias_versions'), ('player_aliases'),
         ('match_version_sources'), ('agent_config_versions'),
-        ('publication_control_events')
+        ('publication_control_events'), ('match_source_ids'),
+        ('raw_odds_observations'), ('odds_snapshots'), ('provider_bookmaker_mappings')
+), resolved AS (
+    SELECT table_name, to_regclass(format('public.%I', table_name)) AS relation_id
+    FROM expected
 )
-SELECT e.table_name,
-       has_table_privilege('tennis_research', format('public.%I', e.table_name), 'SELECT') AS select_ok
-FROM expected e
-ORDER BY e.table_name;
+SELECT table_name,
+       relation_id IS NOT NULL AS relation_exists,
+       CASE WHEN relation_id IS NULL THEN NULL
+            ELSE has_table_privilege('tennis_research', relation_id, 'SELECT') END AS select_ok,
+       CASE WHEN relation_id IS NULL THEN 'MISSING_RELATION'
+            WHEN has_table_privilege('tennis_research', relation_id, 'SELECT')
+                 THEN 'SELECT_GRANTED'
+            ELSE 'SELECT_DENIED' END AS verification_status
+FROM resolved
+ORDER BY table_name;
 
 -- 3. Write-privilege census. Every write flag must be false.
 SELECT c.relname,
