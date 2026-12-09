@@ -89,11 +89,11 @@ def test_stored_reader_preserves_ambiguous_receipt_sequence(db, conflict):
     for index, (receipt, observed) in enumerate(((at,observed1),(receipt2,observed2))):
         _fv(db, """INSERT INTO raw_odds_observations
             (ingest_run_id,provider_code,provider_event_id,provider_observation_key,
-             received_at,observation_time,observation_time_basis,payload_hash,payload_json,
+             received_at,observation_time,provider_observed_at,observation_time_basis,payload_hash,payload_json,
              adapter_version,normalizer_version)
-            VALUES (%s,'ODDSPAPI',%s,%s,%s,%s,'RECEIVE_TIME',%s,%s,'test','test')
+            VALUES (%s,'ODDSPAPI',%s,%s,%s,%s,%s,'PROVIDER_TIME',%s,%s,'test','test')
             RETURNING raw_odds_observation_id""",
-            (ingest,event,f"raw-{index}",receipt,observed,f"hash-{index}",
+            (ingest,event,f"{event}-raw-{index}",receipt,observed,observed,f"{event}-hash-{index}",
              Jsonb({"bookmakerOdds":{"bet365":{"suspended":index==0}}})))
     keys=[(mid,"bet365"),(mid,"pinnacle+30")]
     report=read_book_evidence(db,keys=keys,expected_digest=key_digest(keys),
