@@ -2330,15 +2330,19 @@ def _brian_stat_pair(db, match, p1, p2, clock, wins):
                      second_serve_points_won=15, return_points_won=60-opposing)
 
 
-def test_brian_late_points_checkpoint_matches_clean_reference(db):
-    _check_brian_checkpoint_change(db, "late")
+def test_brian_late_points_checkpoint_matches_clean_reference(db, migrated_postgres):
+    _check_brian_checkpoint_change(db, migrated_postgres, "late")
 
 
-def test_brian_revised_points_checkpoint_matches_clean_reference(db):
-    _check_brian_checkpoint_change(db, "revision")
+def test_brian_revised_points_checkpoint_matches_clean_reference(db, migrated_postgres):
+    _check_brian_checkpoint_change(db, migrated_postgres, "revision")
 
 
-def _check_brian_checkpoint_change(db, change):
+def test_brian_withdrawn_result_checkpoint_matches_clean_reference(db, migrated_postgres):
+    _check_brian_checkpoint_change(db, migrated_postgres, "withdrawal")
+
+
+def _check_brian_checkpoint_change(db, migrated_postgres, change):
     from datetime import timedelta
     from sports_edge_tennis.agents.agent2_hierarchical_markov import predict
     from sports_edge_tennis.runner.inputs import build_agent2_history_snapshot
@@ -2355,24 +2359,29 @@ def _check_brian_checkpoint_change(db, change):
     assert earlier.prediction_status == ("ABSTAINED" if change == "late" else "PREDICTED")
 
     effective = cutoff + timedelta(minutes=15)
-    _brian_stat_pair(db, match, p1, p2, effective, (39,36) if change == "late" else (33,45))
+    if change == "withdrawal":
+        _insert_result(db, match_id=match, outcome_status="CANCELLED", winner_side=None,
+                       source_observed_at=effective, as_of=effective)
+    else:
+        _brian_stat_pair(db, match, p1, p2, effective, (39,36) if change == "late" else (33,45))
     later = cutoff + timedelta(minutes=30)
     clean = build_history_snapshot(load_agent2_history(db, cutoff=later), cutoff=later)
     expected = predict(build_prediction_request_from_snapshot(target, clean, prediction_as_of=later))
-    assert expected.prediction_status == "PREDICTED"
-    assert clean.players[p1].prior_usable_matches == clean.players[p2].prior_usable_matches == 5
-    assert clean.players[p1].overall_serve_points_played == clean.players[p2].overall_return_points_played == 300
+    n = 4 if change == "withdrawal" else 5
+    assert expected.prediction_status == ("ABSTAINED" if change == "withdrawal" else "PREDICTED")
+    assert clean.players[p1].prior_usable_matches == clean.players[p2].prior_usable_matches == n
+    assert clean.players[p1].overall_serve_points_played == clean.players[p2].overall_return_points_played == n*60
     if change == "revision":
         assert expected.selection_side != earlier.selection_side
     # Reconnect before using persisted cache; no process-local state is shared.
-    with psycopg.connect(db.info.dsn, autocommit=True) as reopened:
+    with psycopg.connect(migrated_postgres, autocommit=True) as reopened:
         cached = build_agent2_history_snapshot(reopened, later)
     actual = predict(build_prediction_request_from_snapshot(target, cached, prediction_as_of=later))
     print(f"BRIAN_A2 {change}: before={earlier.player_1_probability} cached={actual.player_1_probability} clean={expected.player_1_probability} cached_counts={[cached.players[p].prior_usable_matches for p in (p1,p2)]}", flush=True)
     assert cached == clean
     assert actual == expected
     restarted_cutoff = later + timedelta(minutes=1)
-    with psycopg.connect(db.info.dsn, autocommit=True) as reopened:
+    with psycopg.connect(migrated_postgres, autocommit=True) as reopened:
         restarted = build_agent2_history_snapshot(reopened, restarted_cutoff)
         reference = build_history_snapshot(load_agent2_history(reopened, cutoff=restarted_cutoff), cutoff=restarted_cutoff)
     assert restarted == reference == clean
