@@ -135,3 +135,57 @@ def test_reference_guards_actual_prediction_and_manager_writes(db,migrated_postg
                 fs._manager_handoff(db,run_id,request,targets)
     assert count("predictions")== (0 if boundary=="matrix" else 3)
     assert count("manager_consensus_results")==0
+
+
+@pytest.mark.parametrize("pause_before", [None, 3, 4])
+def test_private_reference_full_slate_rejects_changed_sources_at_write_boundaries(
+    db, migrated_postgres, monkeypatch, pause_before,
+):
+    from contextlib import contextmanager
+    from tests.test_full_slate_runner import _seed_configs, _insert_scheduled_target, _request, _utc
+    from sports_edge_tennis.runner import full_slate as fs
+    from sports_edge_tennis.validation import reference_generation_guard as generation
+
+    _seed_configs(db)
+    target = _insert_scheduled_target(db)
+    request = _request(db, match_ids=[target["match_id"]])
+    original_guard = generation.guarded_reference_write
+    calls = []
+
+    @contextmanager
+    def pause(conn, expected, *, recovery_epoch):
+        calls.append(len(calls) + 1)
+        if len(calls) == pause_before:
+            # This independent commit occurs after the preceding guarded
+            # stage released its locks, immediately before the next guard.
+            with psycopg.connect(migrated_postgres, autocommit=True) as writer:
+                writer.execute(
+                    "UPDATE tournament_editions SET surface='CLAY' "
+                    "WHERE tournament_edition_id=(SELECT tournament_edition_id "
+                    "FROM matches WHERE match_id=%s)", (target["match_id"],),
+                )
+        with original_guard(conn, expected, recovery_epoch=recovery_epoch):
+            yield
+
+    monkeypatch.setattr(generation, "guarded_reference_write", pause)
+    result = fs.run_full_slate(
+        db, request, clock=lambda: _utc(10,1),
+        reference_recovery_epoch="disposable-test-epoch",
+    )
+    expected = {
+        None: ("COMPLETED", 3, 1),
+        3: ("PREDICTION_FAILED", 0, 0),
+        4: ("MANAGER_FAILED", 3, 0),
+    }[pause_before]
+    assert (result.runner_status, result.prediction_result_count,
+            result.manager_result_count) == expected
+    if pause_before:
+        assert "source content changed" in result.failure_reason
+    assert db.execute(
+        "SELECT count(*) FROM predictions WHERE prediction_run_id=%s",
+        (result.prediction_run_id,),
+    ).fetchone()[0] == expected[1]
+    assert db.execute(
+        "SELECT count(*) FROM manager_consensus_results WHERE prediction_run_id=%s",
+        (result.prediction_run_id,),
+    ).fetchone()[0] == expected[2]
