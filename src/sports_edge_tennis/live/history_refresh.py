@@ -265,6 +265,7 @@ def _finish_result_ingest_run(
 def _latest_result_semantic_key(
     conn: psycopg.Connection,
     match_id: int,
+    received_at: datetime,
 ) -> tuple[object, ...] | None:
     row = conn.execute(
         """
@@ -273,7 +274,8 @@ def _latest_result_semantic_key(
             winner_side,
             retired_side,
             sets_won_player_1,
-            sets_won_player_2
+            sets_won_player_2,
+            as_of, source_observed_at
         FROM match_result_observations
         WHERE match_id = %s
         ORDER BY as_of DESC, source_observed_at DESC, match_result_observation_id DESC
@@ -281,7 +283,10 @@ def _latest_result_semantic_key(
         """,
         (match_id,),
     ).fetchone()
-    return None if row is None else tuple(row)
+    # Older or equal clocks must reach the exact-key repository comparison.
+    if row is None or max(row[-2:]) >= received_at:
+        return None
+    return tuple(row[:-2])
 
 
 def _fixture_by_source_match_id(
@@ -291,6 +296,18 @@ def _fixture_by_source_match_id(
     for fixture in fixtures:
         event_key = _text(fixture.get("event_key"))
         if event_key is not None:
+            prior = result.get(event_key)
+            if prior is not None and prior != fixture:
+                # This response has no trustworthy ordering between duplicates.
+                # Check decision-relevant fields, not incidental metadata.
+                identity_fields = (
+                    "first_player_key", "second_player_key", "event_first_player",
+                    "event_second_player", "event_date", "event_time",
+                    "tournament_key", "event_type_type", "event_round", "event_surface",
+                    "event_status", "event_winner", "event_final_result",
+                )
+                if any(prior.get(key) != fixture.get(key) for key in identity_fields):
+                    raise ValueError("conflicting fixtures for one API-Tennis event")
             result[event_key] = fixture
     return result
 
@@ -306,8 +323,17 @@ def _persist_terminal_results(
     parsed: list[tuple[ApiTennisIngestedMatch, ParsedTerminalResult]] = []
     rejected: list[dict[str, object]] = []
 
+    seen_events: dict[str, int] = {}
     for ingested in ingested_matches:
-        fixture = by_event.get(ingested.source_match_id)
+        # A provider response can repeat an identical fixture. Count each
+        # source event once, but do not conceal contradictory canonical links.
+        event_id = ingested.source_match_id
+        if event_id in seen_events:
+            if seen_events[event_id] != ingested.match_id:
+                raise ValueError("conflicting canonical matches for one source event")
+            continue
+        seen_events[event_id] = ingested.match_id
+        fixture = by_event.get(event_id)
         if fixture is None:
             continue
         try:
@@ -326,10 +352,10 @@ def _persist_terminal_results(
     inserted = 0
     unchanged = 0
     for ingested, terminal in parsed:
-        if _latest_result_semantic_key(conn, ingested.match_id) == terminal.semantic_key:
+        if _latest_result_semantic_key(conn, ingested.match_id, received_at) == terminal.semantic_key:
             unchanged += 1
             continue
-        repository.insert_match_result(
+        did_insert = repository.insert_match_result(
             match_id=ingested.match_id,
             outcome_status=terminal.outcome_status,
             winner_side=terminal.winner_side,
@@ -342,7 +368,8 @@ def _persist_terminal_results(
             source_observed_at=received_at,
             as_of=received_at,
         )
-        inserted += 1
+        inserted += int(did_insert)
+        unchanged += int(not did_insert)
 
     status = "COMPLETED" if not rejected else ("PARTIAL" if inserted or unchanged else "FAILED")
     _finish_result_ingest_run(
@@ -388,38 +415,40 @@ def refresh_history_chunk(
         normalized,
         api_key=None,
     )
-    fixture_outcome = ingest_api_tennis_source_a_fixtures(
-        conn,
-        normalized,
-        received_at=received_at,
-    )
-    result_seen, result_inserted, result_unchanged, result_rejected = _persist_terminal_results(
-        conn,
-        fixtures=normalized,
-        ingested_matches=fixture_outcome.matches,
-        received_at=received_at,
-    )
-    stat_outcome = persist_api_tennis_match_stats(
-        conn,
-        fixtures=normalized,
-        ingested_matches=fixture_outcome.matches,
-        received_at=received_at,
-    )
-    print(
-        "API_TENNIS_MATCH_STATS "
-        f"eligible_matches={stat_outcome.eligible_matches} "
-        f"inserted_rows={stat_outcome.inserted_rows} "
-        f"existing_rows={stat_outcome.existing_rows} "
-        f"skipped_matches={stat_outcome.skipped_matches}",
-        flush=True,
-    )
+    _fixture_by_source_match_id(normalized)
+    with conn.transaction():
+        fixture_outcome = ingest_api_tennis_source_a_fixtures(
+            conn,
+            normalized,
+            received_at=received_at,
+        )
+        result_seen, result_inserted, result_unchanged, result_rejected = _persist_terminal_results(
+            conn,
+            fixtures=normalized,
+            ingested_matches=fixture_outcome.matches,
+            received_at=received_at,
+        )
+        stat_outcome = persist_api_tennis_match_stats(
+            conn,
+            fixtures=normalized,
+            ingested_matches=fixture_outcome.matches,
+            received_at=received_at,
+        )
+        print(
+            "API_TENNIS_MATCH_STATS "
+            f"eligible_matches={stat_outcome.eligible_matches} "
+            f"inserted_rows={stat_outcome.inserted_rows} "
+            f"existing_rows={stat_outcome.existing_rows} "
+            f"skipped_matches={stat_outcome.skipped_matches}",
+            flush=True,
+        )
 
-    if result_inserted:
-        # Agent 3's graph depends on terminal result truth.
-        _invalidate_model_checkpoint(conn, "AGENT_3_INTRANSITIVITY")
-    if stat_outcome.inserted_rows:
-        # Agent 2's serve/return snapshot depends on raw match statistics.
-        _invalidate_model_checkpoint(conn, "AGENT_2_HIERARCHICAL_MARKOV")
+        if result_inserted:
+            # Agent 3's graph depends on terminal result truth.
+            _invalidate_model_checkpoint(conn, "AGENT_3_INTRANSITIVITY")
+        if result_inserted or stat_outcome.inserted_rows:
+            # Result eligibility and point statistics both affect Agent 2.
+            _invalidate_model_checkpoint(conn, "AGENT_2_HIERARCHICAL_MARKOV")
 
     return HistoryRefreshChunkOutcome(
         start_date=start_date,
