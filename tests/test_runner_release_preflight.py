@@ -32,6 +32,12 @@ def test_reference_preflight_detects_missing_policy_without_seeding(db):
     from sports_edge_tennis.market.contracts import MARKET_POLICY_KEY, MARKET_POLICY_CURRENT_VERSION
     count_sql="SELECT count(*) FROM market_policy_versions WHERE policy_key=%s AND policy_version=%s"
     args=(MARKET_POLICY_KEY,MARKET_POLICY_CURRENT_VERSION)
+    # Establish the precondition explicitly. Other suites may have inserted a
+    # non-canonical row for this key/version, and ensure_market_policy_version_v2
+    # uses ON CONFLICT DO NOTHING, so the assertion below would otherwise measure
+    # leftover fixture state instead of the preflight. The canonical row is
+    # re-inserted by the call under test.
+    db.execute("DELETE FROM market_policy_versions WHERE policy_key=%s AND policy_version=%s",args)
     before=db.execute(count_sql,args).fetchone()[0]
     report=inspect_runner_schema(db,require_oddspapi=False)
     assert report["reference_data"]["policy"]["present"] is bool(before)

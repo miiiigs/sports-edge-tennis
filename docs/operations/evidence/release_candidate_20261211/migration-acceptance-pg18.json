@@ -1,0 +1,193 @@
+{
+  "forward": [
+    {
+      "ms": 113.37,
+      "version": "0001"
+    },
+    {
+      "ms": 3.57,
+      "version": "0002"
+    },
+    {
+      "ms": 4.23,
+      "version": "0003"
+    },
+    {
+      "ms": 31.91,
+      "version": "0004"
+    },
+    {
+      "ms": 7.97,
+      "version": "0005"
+    },
+    {
+      "ms": 24.25,
+      "version": "0006"
+    },
+    {
+      "ms": 14.52,
+      "version": "0007"
+    },
+    {
+      "ms": 20.46,
+      "version": "0008"
+    },
+    {
+      "ms": 23.88,
+      "version": "0009"
+    },
+    {
+      "ms": 5.77,
+      "version": "0010"
+    },
+    {
+      "ms": 6.16,
+      "version": "0011"
+    },
+    {
+      "ms": 6.88,
+      "version": "0012"
+    },
+    {
+      "ms": 8.85,
+      "version": "0013"
+    },
+    {
+      "ms": 5.17,
+      "version": "0014"
+    },
+    {
+      "ms": 12.07,
+      "version": "0015"
+    },
+    {
+      "ms": 11.12,
+      "version": "0016"
+    },
+    {
+      "ms": 4.61,
+      "version": "0017"
+    },
+    {
+      "ms": 8.66,
+      "version": "0018"
+    },
+    {
+      "ms": 8.9,
+      "version": "0019"
+    },
+    {
+      "ms": 8.46,
+      "version": "0020"
+    },
+    {
+      "ms": 7.17,
+      "version": "0021"
+    },
+    {
+      "ms": 6.99,
+      "version": "0022"
+    },
+    {
+      "ms": 15.85,
+      "version": "0023"
+    },
+    {
+      "ms": 6.51,
+      "version": "0024"
+    },
+    {
+      "ms": 29.11,
+      "version": "0025"
+    },
+    {
+      "ms": 22.83,
+      "version": "0026"
+    },
+    {
+      "ms": 9.08,
+      "version": "0027"
+    },
+    {
+      "ms": 7.29,
+      "version": "0028"
+    },
+    {
+      "ms": 7.76,
+      "version": "0029"
+    }
+  ],
+  "generated_at": "2026-12-10T13:40:17.158384+00:00",
+  "manifest_versions": [
+    "0001",
+    "0002",
+    "0003",
+    "0004",
+    "0005",
+    "0006",
+    "0007",
+    "0008",
+    "0009",
+    "0010",
+    "0011",
+    "0012",
+    "0013",
+    "0014",
+    "0015",
+    "0016",
+    "0017",
+    "0018",
+    "0019",
+    "0020",
+    "0021",
+    "0022",
+    "0023",
+    "0024",
+    "0025",
+    "0026",
+    "0027",
+    "0028",
+    "0029"
+  ],
+  "ok": true,
+  "reapply": [
+    {
+      "ms": 7.15,
+      "version": "0027"
+    },
+    {
+      "ms": 6.58,
+      "version": "0028"
+    },
+    {
+      "ms": 8.01,
+      "version": "0029"
+    }
+  ],
+  "rollback": [
+    {
+      "ms": 6.18,
+      "version": "0029"
+    },
+    {
+      "ms": 5.07,
+      "version": "0028"
+    },
+    {
+      "ms": 5.55,
+      "version": "0027"
+    }
+  ],
+  "seeded": {
+    "match_id": 1,
+    "player_id": 1
+  },
+  "verified": {
+    "agent2_evidence_present": true,
+    "forward_tables_present": true,
+    "history_preserved_after_reapply": true,
+    "input_generation_registered": true,
+    "rollback_removed_candidates": true,
+    "settlement_dispute_present": true
+  }
+}
