@@ -2344,11 +2344,22 @@ def test_brian_withdrawn_result_checkpoint_matches_clean_reference(db, migrated_
 
 def _check_brian_checkpoint_change(db, migrated_postgres, change):
     from datetime import timedelta
-    from sports_edge_tennis.agents.agent2_hierarchical_markov import predict
+    from sports_edge_tennis.agents.agent2_hierarchical_markov import DEFAULT_CONFIG, predict
     from sports_edge_tennis.runner.inputs import build_agent2_history_snapshot
+    from sports_edge_tennis.runner.live_model_cache import (
+        AGENT2_CACHE_KEY, decode_agent2_snapshot, load_checkpoint,
+    )
 
+    # db is the disposable migrated test database. Its shared reset fixture
+    # does not clear this derived checkpoint table.
+    db.execute("DELETE FROM live_model_state_checkpoints WHERE checkpoint_key = %s", (AGENT2_CACHE_KEY,))
     cutoff, match, p1, p2 = _brian_cache_fixture(db, initial_pair=change != "late")
     before = build_agent2_history_snapshot(db, cutoff)
+    saved = load_checkpoint(db, checkpoint_key=AGENT2_CACHE_KEY,
+                            model_version=DEFAULT_CONFIG.model_version,
+                            feature_version=DEFAULT_CONFIG.feature_version)
+    assert saved is not None and saved.checkpoint_cutoff == cutoff
+    assert decode_agent2_snapshot(saved.payload) == before
     for player in (p1,p2):
         state = before.players[player]
         n = 4 if change == "late" else 5
@@ -2375,7 +2386,16 @@ def _check_brian_checkpoint_change(db, migrated_postgres, change):
         assert expected.selection_side != earlier.selection_side
     # Reconnect before using persisted cache; no process-local state is shared.
     with psycopg.connect(migrated_postgres, autocommit=True) as reopened:
+        saved = load_checkpoint(reopened, checkpoint_key=AGENT2_CACHE_KEY,
+                                model_version=DEFAULT_CONFIG.model_version,
+                                feature_version=DEFAULT_CONFIG.feature_version)
+        assert saved is not None and saved.checkpoint_cutoff == cutoff
         cached = build_agent2_history_snapshot(reopened, later)
+        saved = load_checkpoint(reopened, checkpoint_key=AGENT2_CACHE_KEY,
+                                model_version=DEFAULT_CONFIG.model_version,
+                                feature_version=DEFAULT_CONFIG.feature_version)
+        assert saved is not None and saved.checkpoint_cutoff == later
+        assert decode_agent2_snapshot(saved.payload) == cached
     actual = predict(build_prediction_request_from_snapshot(target, cached, prediction_as_of=later))
     print(f"BRIAN_A2 {change}: before={earlier.player_1_probability} cached={actual.player_1_probability} clean={expected.player_1_probability} cached_counts={[cached.players[p].prior_usable_matches for p in (p1,p2)]}", flush=True)
     assert cached == clean
