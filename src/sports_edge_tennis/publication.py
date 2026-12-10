@@ -1,11 +1,30 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import os
+from datetime import datetime, timedelta, timezone
 from collections.abc import Callable
 
 import psycopg
 
 from sports_edge_tennis.publication_control import load_publication_control_state
+
+
+def _publication_recovery_epoch() -> datetime | None:
+    """Read the operator-supplied restore boundary, fail closed if malformed."""
+    raw = (os.environ.get("TENNIS_PUBLICATION_RECOVERY_EPOCH") or "").strip()
+    if not raw:
+        return None
+    try:
+        value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise PublicationError(
+            "TENNIS_PUBLICATION_RECOVERY_EPOCH must be an ISO-8601 timestamp"
+        ) from exc
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise PublicationError(
+            "TENNIS_PUBLICATION_RECOVERY_EPOCH must include an explicit timezone"
+        )
+    return value.astimezone(timezone.utc)
 
 
 class PublicationError(RuntimeError):
@@ -82,12 +101,20 @@ def publish_new_bet_decision(
         # later market movement must not rewrite historical publication truth.
         return existing_published_at
 
-    control = load_publication_control_state(conn)
+    control = load_publication_control_state(
+        conn, recovery_epoch=_publication_recovery_epoch()
+    )
     if not control.enabled:
         if control.action is None:
             raise PublicationHalted(
                 "publication halted by control state: control history is empty; "
                 "an explicit operator ENABLE event is required"
+            )
+        if control.action == "ENABLE":
+            raise PublicationHalted(
+                "publication halted by control state: the latest ENABLE is older "
+                "than the recovery epoch and is obsolete; record a new operator "
+                "decision after recovery"
             )
         raise PublicationHalted(
             "publication halted by control state "

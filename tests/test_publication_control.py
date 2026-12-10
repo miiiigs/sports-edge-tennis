@@ -20,6 +20,38 @@ def test_publication_control_defaults_disabled_fail_closed(db: psycopg.Connectio
     assert state.source is None
 
 
+def test_obsolete_enable_before_recovery_epoch_is_not_authorization(db: psycopg.Connection):
+    enable_publication(
+        db,
+        actor="release-operator",
+        reason="pre-restore authorization",
+        created_at=datetime(2026, 9, 18, 16, 0, tzinfo=UTC),
+    )
+    assert load_publication_control_state(db).enabled is True
+
+    recovery_epoch = datetime(2026, 9, 18, 17, 0, tzinfo=UTC)
+    obsolete = load_publication_control_state(db, recovery_epoch=recovery_epoch)
+    assert obsolete.enabled is False
+    assert obsolete.action == "ENABLE"
+
+    halt_publication(
+        db,
+        source="OPERATOR",
+        actor="release-operator",
+        reason="post-restore halt",
+        created_at=datetime(2026, 9, 18, 17, 1, tzinfo=UTC),
+    )
+    assert load_publication_control_state(db, recovery_epoch=recovery_epoch).enabled is False
+
+    enable_publication(
+        db,
+        actor="release-operator",
+        reason="post-restore explicit enable",
+        created_at=datetime(2026, 9, 18, 17, 2, tzinfo=UTC),
+    )
+    assert load_publication_control_state(db, recovery_epoch=recovery_epoch).enabled is True
+
+
 def test_publication_control_halt_then_manual_enable(db: psycopg.Connection):
     halted = halt_publication(
         db,

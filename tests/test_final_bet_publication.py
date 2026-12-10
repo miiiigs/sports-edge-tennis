@@ -25,6 +25,7 @@ from sports_edge_tennis.market.persistence import (
 )
 from sports_edge_tennis.publication import PublicationError
 from sports_edge_tennis.publication_control import enable_publication, halt_publication
+from sports_edge_tennis.settlement.service import settle_type_a_match_winner_decisions
 
 
 A1 = "AGENT_1_SURFACE_ELO"
@@ -789,3 +790,52 @@ def test_same_price_observation_after_publication_cutoff_does_not_rewrite_issue(
     assert _run_market(db,run_id).qualified_bet_count == 1
     assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",
                       (run_id,)).fetchone()[0] == _utc(10, 46)
+
+
+def test_continuous_fixture_prediction_pricing_publication_settlement_trace(db):
+    """One connected trace: fixture -> predictions -> Manager -> market -> publish -> settle."""
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    _run_market(db, run_id, execution_at=_utc(10, 46))
+
+    decision_id, selection_side, published_at = db.execute(
+        "SELECT decision_id, selection_side, published_at FROM decisions "
+        "WHERE prediction_run_id=%s",
+        (run_id,),
+    ).fetchone()
+    assert published_at == _utc(10, 46)
+    assert selection_side in (1, 2)
+
+    result_id = db.execute(
+        "INSERT INTO match_result_observations "
+        "(match_id, outcome_status, winner_side, source_observed_at, as_of) "
+        "VALUES (%s, 'COMPLETED', %s, %s, %s) RETURNING match_result_observation_id",
+        (match_id, selection_side, _utc(20), _utc(20)),
+    ).fetchone()[0]
+
+    first = settle_type_a_match_winner_decisions(db, settled_at=_utc(21))
+    assert first.inserted == 1 and first.won == 1
+
+    chain = db.execute(
+        """
+        SELECT s.settlement_status::text, s.match_result_observation_id,
+               d.match_id, d.prediction_run_id, d.published_at,
+               count(p.prediction_id)
+        FROM decision_settlements s
+        JOIN decisions d USING (decision_id)
+        JOIN predictions p ON p.prediction_run_id = d.prediction_run_id
+                           AND p.match_id = d.match_id
+        WHERE s.decision_id=%s
+        GROUP BY s.settlement_status, s.match_result_observation_id,
+                 d.match_id, d.prediction_run_id, d.published_at
+        """,
+        (decision_id,),
+    ).fetchone()
+    assert chain == ("WON", result_id, match_id, run_id, _utc(10, 46), 3)
+
+    second = settle_type_a_match_winner_decisions(db, settled_at=_utc(22))
+    assert second.inserted == 0 and second.existing == 1
+    assert db.execute(
+        "SELECT count(*) FROM decision_settlements WHERE decision_id=%s",
+        (decision_id,),
+    ).fetchone()[0] == 1

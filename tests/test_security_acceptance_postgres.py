@@ -1037,3 +1037,49 @@ def test_ledger_serializes_last_slot_under_repeatable_read_default(lab):
     assert sorted(outcomes) == ["blocked", "reserved"]
     with psycopg.connect(dsn,autocommit=True) as conn:
         assert month_to_date_count(conn,month="2026-09") == 1
+
+
+def test_private_evidence_and_generation_control_permissions(lab):
+    """Migrations 0027-0029 must be usable by the runtime, read-only elsewhere."""
+    owner = psycopg.connect(lab.dsns[lab.plan.owner], autocommit=True)
+    app = psycopg.connect(lab.dsns[lab.plan.app], autocommit=True)
+    research = psycopg.connect(lab.dsns[lab.plan.research], autocommit=True)
+    dashboard = psycopg.connect(lab.dsns[lab.plan.dashboard], autocommit=True)
+    try:
+        for table in ("private_agent2_input_evidence", "private_settlement_dispute_events"):
+            assert app.execute(
+                "SELECT has_table_privilege(current_user, %s, 'INSERT')", (table,)
+            ).fetchone()[0] is True
+            assert research.execute(
+                "SELECT has_table_privilege(current_user, %s, 'SELECT')", (table,)
+            ).fetchone()[0] is True
+            assert research.execute(
+                "SELECT has_table_privilege(current_user, %s, 'INSERT')", (table,)
+            ).fetchone()[0] is False
+            assert dashboard.execute(
+                "SELECT has_table_privilege(current_user, %s, 'SELECT')", (table,)
+            ).fetchone()[0] is False
+
+        assert app.execute(
+            "SELECT has_table_privilege(current_user, 'input_generation_revisions', 'SELECT')"
+        ).fetchone()[0] is True
+        for verb in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+            assert app.execute(
+                "SELECT has_table_privilege(current_user, "
+                "'input_generation_revisions', %s)",
+                (verb,),
+            ).fetchone()[0] is False
+
+        definer, owner_name = owner.execute(
+            "SELECT p.prosecdef, pg_get_userbyid(p.proowner) "
+            "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+            "WHERE n.nspname='public' AND p.proname='bump_input_generation_revision'"
+        ).fetchone()
+        assert definer is True
+        assert owner_name == lab.plan.owner
+        assert owner.execute(
+            "SELECT count(*) FROM input_generation_revisions"
+        ).fetchone()[0] == 21
+    finally:
+        for conn in (owner, app, research, dashboard):
+            conn.close()

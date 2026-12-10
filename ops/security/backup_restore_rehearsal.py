@@ -542,8 +542,32 @@ def main(argv: list[str] | None = None) -> int:
         app_cannot_ddl = not conn.execute(
             "SELECT has_schema_privilege(current_user, 'public', 'CREATE')"
         ).fetchone()[0]
+        app_evidence_insert = conn.execute(
+            "SELECT has_table_privilege(current_user, "
+            "'private_agent2_input_evidence', 'INSERT')"
+        ).fetchone()[0]
+        app_dispute_insert = conn.execute(
+            "SELECT has_table_privilege(current_user, "
+            "'private_settlement_dispute_events', 'INSERT')"
+        ).fetchone()[0]
+        app_counter_select = conn.execute(
+            "SELECT has_table_privilege(current_user, "
+            "'input_generation_revisions', 'SELECT')"
+        ).fetchone()[0]
+        app_counter_update = conn.execute(
+            "SELECT has_table_privilege(current_user, "
+            "'input_generation_revisions', 'UPDATE')"
+        ).fetchone()[0]
     with psycopg.connect(research_dsn, autocommit=True) as conn:
         research_rows = conn.execute("SELECT count(*) FROM predictions").fetchone()[0]
+        research_evidence_select = conn.execute(
+            "SELECT has_table_privilege(current_user, "
+            "'private_agent2_input_evidence', 'SELECT')"
+        ).fetchone()[0]
+        research_evidence_insert = conn.execute(
+            "SELECT has_table_privilege(current_user, "
+            "'private_agent2_input_evidence', 'INSERT')"
+        ).fetchone()[0]
     with psycopg.connect(dashboard_dsn, autocommit=True) as conn:
         dashboard_rows = conn.execute("SELECT count(*) FROM decisions").fetchone()[0]
 
@@ -572,6 +596,11 @@ def main(argv: list[str] | None = None) -> int:
         and preflight["halt_window"]["ready"]
         and preflight["runtime_role_restricted"],
         "app_select_restored": app_can_select and app_cannot_ddl,
+        "private_evidence_runtime_insert": bool(app_evidence_insert and app_dispute_insert),
+        "generation_counter_runtime_select_only": bool(app_counter_select and not app_counter_update),
+        "private_evidence_research_select_only": bool(
+            research_evidence_select and not research_evidence_insert
+        ),
         "research_reads": research_rows >= 1,
         "dashboard_reads": dashboard_rows >= 1,
     }

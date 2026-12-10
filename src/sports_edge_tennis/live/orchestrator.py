@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -67,6 +68,7 @@ from sports_edge_tennis.runner.contracts import (
     AgentConfigRefV1,
     FullSlateRunOutcomeV1,
     FullSlateRunRequestV1,
+    RunnerRequestError,
 )
 from sports_edge_tennis.runner.full_slate import run_full_slate
 from sports_edge_tennis.validation.fixture_lifecycle import select_prematch_targets
@@ -260,6 +262,59 @@ def _parse_board(
     )
 
 
+def _reference_activation(conn: psycopg.Connection) -> tuple[str, str | None, str | None]:
+    """Resolve the opt-in reference-generation and evidence-retention controls.
+
+    The production default remains the existing content guard with no recovery
+    epoch, so a deployment that has not applied ``0027``-``0029`` is unchanged.
+    Activation is explicit and fail-closed:
+
+    * ``TENNIS_REFERENCE_GUARD=revision`` requires a non-empty
+      ``TENNIS_REFERENCE_RECOVERY_EPOCH`` and migration ``0029``;
+    * ``TENNIS_AGENT2_EVIDENCE_CAPTURE=1`` requires the same epoch, a full
+      40-character ``TENNIS_AGENT2_EVIDENCE_REVISION`` and migration ``0027``;
+    * a partial configuration is rejected rather than silently downgraded.
+    """
+    guard = (os.environ.get("TENNIS_REFERENCE_GUARD") or "content").strip().lower()
+    if guard not in ("content", "revision"):
+        raise RunnerRequestError("TENNIS_REFERENCE_GUARD must be 'content' or 'revision'")
+    epoch = (os.environ.get("TENNIS_REFERENCE_RECOVERY_EPOCH") or "").strip() or None
+    capture = (os.environ.get("TENNIS_AGENT2_EVIDENCE_CAPTURE") or "0").strip() == "1"
+    revision = (os.environ.get("TENNIS_AGENT2_EVIDENCE_REVISION") or "").strip() or None
+
+    if guard == "revision" and epoch is None:
+        raise RunnerRequestError(
+            "TENNIS_REFERENCE_GUARD=revision requires TENNIS_REFERENCE_RECOVERY_EPOCH"
+        )
+    if guard == "revision":
+        if conn.execute("SELECT to_regclass('public.input_generation_revisions')").fetchone()[0] is None:
+            raise RunnerRequestError(
+                "TENNIS_REFERENCE_GUARD=revision requires migration 0029"
+            )
+    if capture:
+        if epoch is None:
+            raise RunnerRequestError(
+                "TENNIS_AGENT2_EVIDENCE_CAPTURE=1 requires TENNIS_REFERENCE_RECOVERY_EPOCH"
+            )
+        if revision is None or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
+            raise RunnerRequestError(
+                "TENNIS_AGENT2_EVIDENCE_CAPTURE=1 requires a full 40-character "
+                "TENNIS_AGENT2_EVIDENCE_REVISION"
+            )
+        if conn.execute(
+            "SELECT to_regclass('public.private_agent2_input_evidence')"
+        ).fetchone()[0] is None:
+            raise RunnerRequestError(
+                "TENNIS_AGENT2_EVIDENCE_CAPTURE=1 requires migration 0027"
+            )
+    elif revision is not None:
+        raise RunnerRequestError(
+            "TENNIS_AGENT2_EVIDENCE_REVISION is set but "
+            "TENNIS_AGENT2_EVIDENCE_CAPTURE is not 1"
+        )
+    return guard, epoch, revision if capture else None
+
+
 def _run_slate(
     conn: psycopg.Connection,
     match_ids: tuple[int, ...],
@@ -280,7 +335,14 @@ def _run_slate(
         ),
         manager_policy_version_id=policy.manager_policy_version_id,
     )
-    return run_full_slate(conn, request)
+    guard, epoch, evidence_revision = _reference_activation(conn)
+    return run_full_slate(
+        conn,
+        request,
+        reference_recovery_epoch=epoch,
+        agent2_evidence_revision=evidence_revision,
+        reference_guard=guard,
+    )
 
 
 def _load_consensus(conn: psycopg.Connection, prediction_run_id: int) -> list[int]:

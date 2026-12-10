@@ -21,7 +21,19 @@ class PublicationControlState:
 
 def load_publication_control_state(
     conn: psycopg.Connection,
+    *,
+    recovery_epoch: datetime | None = None,
 ) -> PublicationControlState:
+    """Load the latest append-only control event.
+
+    ``recovery_epoch`` is an externally witnessed clock set after a restore.
+    Any ENABLE recorded before that epoch is obsolete: it describes a database
+    state that no longer exists, so publication stays blocked until an operator
+    records a new decision after recovery.
+    """
+    if recovery_epoch is not None:
+        if recovery_epoch.tzinfo is None or recovery_epoch.utcoffset() is None:
+            raise ValueError("publication recovery epoch must be timezone-aware")
     row = conn.execute(
         """
         SELECT action::text, source::text, reason, actor, created_at
@@ -44,8 +56,13 @@ def load_publication_control_state(
             created_at=None,
         )
     action, source, reason, actor, created_at = row
+    obsolete = bool(
+        recovery_epoch is not None
+        and created_at is not None
+        and created_at < recovery_epoch
+    )
     return PublicationControlState(
-        enabled=action == "ENABLE",
+        enabled=action == "ENABLE" and not obsolete,
         action=str(action),
         source=str(source),
         reason=str(reason),

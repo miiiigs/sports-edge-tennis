@@ -74,6 +74,8 @@ APP_INSERT_TABLES = frozenset(
         "prediction_run_targets",
         "prediction_runs",
         "predictions",
+        "private_agent2_input_evidence",
+        "private_settlement_dispute_events",
         "provider_bookmaker_mappings",
         "provider_fixture_metadata",
         "rating_snapshots",
@@ -142,7 +144,12 @@ APP_COLUMN_UPDATE: dict[str, tuple[str, ...]] = {
 CHECKPOINT_TABLE = "live_model_state_checkpoints"
 
 OPTIONAL_LATER_TABLES = frozenset(
-    {"prediction_feature_snapshots", "oddspapi_event_identity_history"}
+    {
+        "prediction_feature_snapshots",
+        "oddspapi_event_identity_history",
+        "private_agent2_input_evidence",
+        "private_settlement_dispute_events",
+    }
 )
 
 # Ledgers provisioned by explicit owner setup tooling rather than the migration
@@ -194,6 +201,8 @@ RESEARCH_TABLES = frozenset(
         "prediction_run_targets",
         "prediction_runs",
         "predictions",
+        "private_agent2_input_evidence",
+        "private_settlement_dispute_events",
         "raw_odds_observations",
         "tournament_editions",
         "tournament_source_ids",
