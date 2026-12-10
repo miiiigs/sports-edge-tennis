@@ -87,3 +87,51 @@ def test_reference_holds_source_lock_through_write_and_never_commits_caller_tx(d
         writer.execute("UPDATE players SET canonical_name='After commit' WHERE player_id=%s",
                        (player,))
     assert capture_reference_generation(db,recovery_epoch="isolated-1") != before
+
+
+@pytest.mark.parametrize("boundary", ["matrix", "manager"])
+def test_reference_guards_actual_prediction_and_manager_writes(db,migrated_postgres,boundary):
+    from tests.test_full_slate_runner import _seed_configs, _insert_scheduled_target, _request, _utc
+    from sports_edge_tennis.runner import full_slate as fs
+
+    db.execute("DELETE FROM live_model_state_checkpoints")
+    _seed_configs(db)
+    target=_insert_scheduled_target(db)
+    request=_request(db,match_ids=[target["match_id"]])
+    now=_utc(10,1)
+    expected=capture_reference_generation(db,recovery_epoch="isolated-1")
+    targets,configs,_=fs._preflight(db,request,now)
+    run_id=fs.create_prediction_run(db,request=request,started_at=now)
+    matrix=fs._execute_matrix(db,targets,configs,request.as_of,prediction_run_id=run_id)
+
+    def persist():
+        return fs.persist_and_finalize_prediction_matrix(db,prediction_run_id=run_id,
+                    rows=matrix,prediction_finalized_at=now,ended_at=now,
+                    require_agent1_features=True)
+
+    def count(table):
+        # Fixed internal names only.
+        assert table in ("predictions","manager_consensus_results")
+        return db.execute(f"SELECT count(*) FROM {table} WHERE prediction_run_id=%s",
+                          (run_id,)).fetchone()[0]
+
+    if boundary=="manager":
+        with guarded_reference_write(db,expected,recovery_epoch="isolated-1"):
+            assert len(persist())==3
+        assert count("predictions")==3
+    with psycopg.connect(migrated_postgres,autocommit=True) as writer:
+        # Same cardinality and same match ID; mutable edition fallback is part
+        # of the history and target context even when the saved counts agree.
+        writer.execute("""
+            UPDATE tournament_editions SET surface='CLAY'
+            WHERE tournament_edition_id=(
+                SELECT tournament_edition_id FROM matches WHERE match_id=%s)
+        """,(target["match_id"],))
+    with pytest.raises(InputGenerationChanged,match="source content changed"):
+        with guarded_reference_write(db,expected,recovery_epoch="isolated-1"):
+            if boundary=="matrix":
+                persist()
+            else:
+                fs._manager_handoff(db,run_id,request,targets)
+    assert count("predictions")== (0 if boundary=="matrix" else 3)
+    assert count("manager_consensus_results")==0
