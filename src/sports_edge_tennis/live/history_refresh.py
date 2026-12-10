@@ -301,6 +301,18 @@ def _fixture_by_source_match_id(
     for fixture in fixtures:
         event_key = _text(fixture.get("event_key"))
         if event_key is not None:
+            prior = result.get(event_key)
+            if prior is not None and prior != fixture:
+                # This response has no trustworthy ordering between duplicates.
+                # Check decision-relevant fields, not incidental metadata.
+                identity_fields = (
+                    "first_player_key", "second_player_key", "event_first_player",
+                    "event_second_player", "event_date", "event_time",
+                    "tournament_key", "event_type_type", "event_round", "event_surface",
+                    "event_status", "event_winner", "event_final_result",
+                )
+                if any(prior.get(key) != fixture.get(key) for key in identity_fields):
+                    raise ValueError("conflicting fixtures for one API-Tennis event")
             result[event_key] = fixture
     return result
 
@@ -399,6 +411,7 @@ def refresh_history_chunk(
         normalized,
         api_key=None,
     )
+    _fixture_by_source_match_id(normalized)
     with conn.transaction():
         fixture_outcome = ingest_api_tennis_source_a_fixtures(
             conn,
