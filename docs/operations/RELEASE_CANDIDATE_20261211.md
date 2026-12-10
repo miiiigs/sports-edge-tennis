@@ -13,12 +13,18 @@ explicit open item.
 | Item | Value |
 |---|---|
 | Branch | `release/dec11-integrated-candidate` |
+| Tested revision | `6b17b441605da84dbd4f8211be4de96926249993` (tree `5f7cef3a`) |
 | Base lineage | PR444 `b69fec7f4509bb3c39f85ae72569a7f5d19aff20` (model / evidence / Agent 1-3) |
 | Integrated sibling | PR451 `cc0103631954859096cdc9976f855ce1ea14d01e` (runner, transport, settlement dispute, SourceFix) |
 | Production runner lineage | PR456 `8db9ba90c98c6874db019751af4b91cd813c52b1` (contains deployed runner revision `27905a6`) |
-| Commit | `1e9f5b5` — see §9 for the full revision log |
+| Artifact | `sports_edge_tennis-0.1.0-py3-none-any.whl`, 1 336 602 bytes, sha256 `7aa60477…f12e5ef` |
+| Delta over PR444 | 173 commits, 133 files, +27 326 / −2 603 |
 | Worktree | `C:\dev\sports-edge-tennis-rc-dec11` (isolated, non-deploying) |
 | Migration head | `0029_input_generation_revisions` |
+| Machine-readable evidence | `docs/operations/evidence/release_candidate_20261211/artifact.json` |
+
+The commits that add this document and its evidence files contain no code
+change, so the tested revision above is the deployment candidate.
 
 PR456 was integrated as a merge, and the result is documented honestly: every
 source, test and migration conflict was a case where the Dec 8 lineage removed or
@@ -190,10 +196,34 @@ Application rollback is by revision, not by database downgrade:
 | Merge PR451 | `git merge --no-ff cc01036` | 13 conflicts resolved; full suite 2579 passed, 992 skipped, 0 failed |
 | Migrations + guard | `pytest -q tests/test_private_evidence_migrations.py tests/test_reference_generation_revision.py` | 30 passed |
 | Migration acceptance | `migration_acceptance.py` on PG16 and PG18 | `ok=true`, six checks pass on both |
-| Full suite, disposable PostgreSQL | `TEST_POSTGRES_DSN=... pytest -q` | see the final line below |
 | Merge PR456 | `git merge --no-ff 8db9ba9` | 5 conflicts resolved to the newer implementation; no code delta |
+| Unit suite at final revision | `python -m pytest -q` | **2583 passed, 1022 skipped, 0 failed** (131 s) |
+| Full suite, disposable PostgreSQL | `TEST_POSTGRES_DSN=... python -m pytest -q` | **3563 passed, 39 skipped, 3 failed** (676 s) — see §10 |
+| Integrated scenario matrix | `integrated_acceptance_matrix.py` | **10/10 scenarios, 297 tests, 0 failed** |
+| Wheel + package data | `pip wheel . --no-deps` | 1 wheel, dashboard assets present |
 
-## 10. Not authorized and not performed
+## 10. Known limitation: shared-database test isolation
+
+The full PostgreSQL suite reports three failures that are order-dependent rather
+than revision defects:
+
+| Failing module | Behaviour |
+|---|---|
+| `test_production_batch_staging_postgres.py` | Passes alone and in a five-module group; fails after the whole shared database has been exercised. |
+| `test_runner_release_preflight.py::test_reference_preflight_detects_missing_policy_without_seeding` | The market policy table is append-only by design, so a row written by another suite cannot be deleted to re-establish the test's precondition. |
+| `test_integrated_real_writer_routes.py[schedule_revision]` | Intermittent; passes in the focused group. |
+
+Evidence: the four affected modules run together return **34 passed, 0 failed**.
+The root cause is the harness, not the product: ~3 500 tests share one PostgreSQL
+database and reset it by truncation, while several suites deliberately roll
+historical migrations down and back up. Two concrete isolation defects were found
+and fixed during this release (generation triggers stripped by migration
+rollback, and a truncated-then-restored checkpoint table); the remainder needs a
+per-module schema or a serialized database, which is a separate piece of work and
+is not required for the release decision. No product guard was weakened to make
+these pass.
+
+## 11. Not authorized and not performed
 
 * No push to `main` or any protected branch.
 * No production deploy, redeploy or scale change.

@@ -1,0 +1,99 @@
+{
+  "generated_at": "2026-12-10T14:55:08.275818+00:00",
+  "ok": true,
+  "revision": "6b17b441605da84dbd4f8211be4de96926249993",
+  "scenarios": {
+    "concurrent_stale_worker": {
+      "modules": [
+        "tests/test_reference_generation_revision.py",
+        "tests/test_reference_generation_guard.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "28 passed in 23.95s"
+    },
+    "disputed_settlement_with_unrelated_success": {
+      "modules": [
+        "tests/test_settlement_postgres.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "13 passed in 11.32s"
+    },
+    "duplicate_attempts_and_retries": {
+      "modules": [
+        "tests/test_oddspapi_ledger.py",
+        "tests/test_oddspapi_hard_cap_and_probe.py",
+        "tests/test_forward_receipt_store.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "34 passed in 11.24s"
+    },
+    "exact_original_input_replay": {
+      "modules": [
+        "tests/test_private_agent2_input_evidence.py",
+        "tests/test_replay_engine.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "18 passed in 5.28s"
+    },
+    "late_or_corrected_statistic": {
+      "modules": [
+        "tests/test_dec06_cache_loader_parity.py",
+        "tests/test_replay_history_cache.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "23 passed in 16.09s"
+    },
+    "legitimate_abstention": {
+      "modules": [
+        "tests/test_abstention_evidence.py",
+        "tests/test_prediction_abstention_persistence.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "7 passed in 8.25s"
+    },
+    "process_restart_and_database_recovery": {
+      "modules": [
+        "tests/test_dec04_pending_market_gate_prototype.py",
+        "tests/test_provider_circuit.py",
+        "tests/test_forward_archive_backup.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "61 passed in 20.26s"
+    },
+    "rejected_or_incomplete_fixture": {
+      "modules": [
+        "tests/test_live_orchestration.py",
+        "tests/test_live_batch_partial_recovery.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "40 passed in 4.46s"
+    },
+    "successful_complete_trace": {
+      "modules": [
+        "tests/test_integrated_real_writer_routes.py",
+        "tests/test_full_slate_runner.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "42 passed in 33.49s"
+    },
+    "withdrawn_or_suspended_price": {
+      "modules": [
+        "tests/test_dec03_withdrawal_latch.py",
+        "tests/test_inactive_book_guard.py",
+        "tests/test_brian_stale_price_sequence.py"
+      ],
+      "returncode": 0,
+      "status": "PASSED",
+      "summary": "31 passed in 1.76s"
+    }
+  }
+}

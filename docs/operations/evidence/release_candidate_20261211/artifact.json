@@ -1,0 +1,77 @@
+{
+  "artifact": {
+    "kind": "python-wheel",
+    "name": "sports_edge_tennis-0.1.0-py3-none-any.whl",
+    "bytes": 1336602,
+    "sha256": "7aa604773527d04aa3566d8d96879bd17885fd95fe06125574536ba10f12e5ef",
+    "dashboard_package_data_verified": true
+  },
+  "candidate": {
+    "branch": "release/dec11-integrated-candidate",
+    "commit": "6b17b441605da84dbd4f8211be4de96926249993",
+    "tree": "5f7cef3ac5f44adfcb1f6a9b1a81c44c54c7e7bb",
+    "base_lineage": {
+      "pr444": "b69fec7f4509bb3c39f85ae72569a7f5d19aff20",
+      "pr451": "cc0103631954859096cdc9976f855ce1ea14d01e",
+      "pr456": "8db9ba90c98c6874db019751af4b91cd813c52b1"
+    },
+    "commits_over_pr444": 173,
+    "files_changed_over_pr444": 133,
+    "insertions_over_pr444": 27326,
+    "deletions_over_pr444": 2603,
+    "migration_head": "0029_input_generation_revisions"
+  },
+  "environment": {
+    "python": "3.13.5",
+    "platform": "win32",
+    "dependency_freeze": "acceptance-environment-freeze.txt",
+    "postgres_test_servers": ["16", "18"]
+  },
+  "acceptance": {
+    "unit_suite_no_database": {
+      "command": "python -m pytest -q",
+      "passed": 2583,
+      "skipped": 1022,
+      "failed": 0,
+      "seconds": 131.5
+    },
+    "full_suite_disposable_postgresql": {
+      "command": "TEST_POSTGRES_DSN=... python -m pytest -q",
+      "passed": 3563,
+      "skipped": 39,
+      "failed": 3,
+      "seconds": 676.1,
+      "failures_are_order_dependent": true,
+      "note": "All three failing modules pass when run as a group in isolation (34 passed). They depend on shared-database residue left by other suites; see the release document section 10."
+    },
+    "integrated_scenario_matrix": {
+      "command": "TEST_POSTGRES_DSN=... python ops/validation/integrated_acceptance_matrix.py",
+      "scenarios": 10,
+      "scenarios_passed": 10,
+      "tests_passed": 297,
+      "evidence": "integrated-acceptance.json"
+    },
+    "migration_acceptance": {
+      "command": "python ops/validation/migration_acceptance.py --dsn ... --confirm-disposable",
+      "postgres16": "migration-acceptance-pg16.json",
+      "postgres18": "migration-acceptance-pg18.json",
+      "ok": true
+    },
+    "generation_guard_measurement": {
+      "relation_rows": 20000,
+      "oracle_capture_ms": 299.46,
+      "oracle_guarded_write_ms": 301.4,
+      "revision_capture_ms": 3.62,
+      "revision_guarded_write_ms": 5.68,
+      "six_write_cycle_ms": 37.58
+    }
+  },
+  "authorization": {
+    "pushed": false,
+    "deployed": false,
+    "production_migrated": false,
+    "publication_enabled": false,
+    "credentials_rotated": false,
+    "models_promoted": false
+  }
+}
