@@ -28,7 +28,9 @@ from sports_edge_tennis.data.agent2_history import (
 )
 from sports_edge_tennis.data.model_identity_bridge import LIVE_FIXTURE_SOURCE_SYSTEMS
 
-CACHE_SCHEMA_VERSION = "live_model_state_v1"
+# Old aggregates may contain stale contributions even if no new change arrives.
+# Reject them once on candidate startup; do not change prediction versions.
+CACHE_SCHEMA_VERSION = "live_model_state_v2"
 AGENT2_CACHE_KEY = "AGENT_2_HIERARCHICAL_MARKOV"
 AGENT3_CACHE_KEY = "AGENT_3_INTRANSITIVITY"
 
