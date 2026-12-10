@@ -109,3 +109,68 @@ def summarize_settlement_review(rows: tuple[SettlementReview, ...]) -> dict[str,
                    "UNRESOLVED_LINEAGE": "unresolved"}[row.review_status]
         counts[key] += 1
     return counts
+
+
+def settle_and_record_private_disputes(conn, *, settled_at):
+    """Execute real settlement plus durable private hold; fail closed on disputes.
+
+    The caller must use idle autocommit so unrelated settlements survive the
+    conflict alarm. No automatic disposition or bookmaker-specific regrade.
+    Recovery may re-run this operation; the event key is idempotent.
+    """
+    from psycopg.pq import TransactionStatus
+    from sports_edge_tennis.settlement.service import (
+        SettlementEvidenceConflict, settle_type_a_match_winner_decisions,
+    )
+
+    if not conn.autocommit or conn.info.transaction_status != TransactionStatus.IDLE:
+        raise SettlementEvidenceConflict("private settlement requires idle autocommit")
+    if conn.execute("SELECT to_regclass('public.private_settlement_dispute_events')").fetchone()[0] is None:
+        raise SettlementEvidenceConflict("private dispute schema not provisioned")
+    conflict = None
+    outcome = None
+    try:
+        outcome = settle_type_a_match_winner_decisions(conn, settled_at=settled_at)
+    except SettlementEvidenceConflict as exc:
+        conflict = exc
+
+    # Reconcile every retained contradiction, including a conflict followed
+    # by an equivalent observation before this invocation.
+    with conn.transaction():
+        review = load_settlement_review(conn)
+        for row in review:
+            if row.review_status != "DISPUTED":
+                continue
+            for result_id in row.conflicting_result_ids:
+                conn.execute("""
+                    INSERT INTO private_settlement_dispute_events
+                        (decision_id, original_result_id, conflicting_result_id, stored_status)
+                    SELECT ds.decision_id, ds.match_result_observation_id,
+                           r.match_result_observation_id, ds.settlement_status::text
+                    FROM decision_settlements ds
+                    JOIN decisions d USING(decision_id)
+                    JOIN match_result_observations r ON r.match_id=d.match_id
+                    WHERE ds.decision_id=%s
+                      AND ds.match_result_observation_id=%s
+                      AND r.match_result_observation_id=%s
+                    ON CONFLICT (decision_id, conflicting_result_id) DO NOTHING
+                """, (row.decision_id, row.original_result_id, result_id))
+                saved = conn.execute("""
+                    SELECT original_result_id, stored_status
+                    FROM private_settlement_dispute_events
+                    WHERE decision_id=%s AND conflicting_result_id=%s
+                """, (row.decision_id, result_id)).fetchone()
+                if saved != (row.original_result_id, row.stored_status):
+                    raise SettlementEvidenceConflict("private dispute lineage mismatch")
+        open_disputes = conn.execute(
+            "SELECT count(DISTINCT decision_id) FROM private_settlement_dispute_events"
+        ).fetchone()[0]
+        unresolved = sum(row.review_status == "UNRESOLVED_LINEAGE" for row in review)
+
+    # Alarm after the append-only journal commits. A matching later result is
+    # not an authorized adjudication and cannot clear the hold.
+    if conflict is not None or open_disputes or unresolved:
+        raise SettlementEvidenceConflict(
+            f"private settlement hold disputed={open_disputes} unresolved={unresolved}"
+        ) from conflict
+    return outcome
