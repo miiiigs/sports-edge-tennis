@@ -179,9 +179,13 @@ def run_full_slate(
     clock: callable | None = None,
     reference_recovery_epoch: str | None = None,
     agent2_evidence_revision: str | None = None,
+    reference_guard: str = "content",
 ) -> FullSlateRunOutcomeV1:
     clock = clock or _utc_now
     execution_now = clock()
+
+    if reference_guard not in ("content", "revision"):
+        raise RunnerRequestError("reference_guard must be 'content' or 'revision'")
 
     # Isolated/private reference mode only: full source-content checks and
     # table locks are intentionally expensive. Default runtime is unchanged.
@@ -190,12 +194,21 @@ def run_full_slate(
         raise RunnerRequestError("private Agent 2 input capture requires reference mode")
     guard = nullcontext
     if reference_recovery_epoch is not None:
-        from sports_edge_tennis.validation.reference_generation_guard import (
-            capture_reference_generation, guarded_reference_write,
+        if reference_guard == "revision":
+            # Production path: row-level revision counters (migration 0029).
+            # Same contract as the full-relation oracle, without the scan.
+            from sports_edge_tennis.validation import (
+                reference_generation_revision as guard_module,
+            )
+        else:
+            from sports_edge_tennis.validation import (
+                reference_generation_guard as guard_module,
+            )
+        token = guard_module.capture_reference_generation(
+            conn, recovery_epoch=reference_recovery_epoch,
         )
-        token = capture_reference_generation(conn, recovery_epoch=reference_recovery_epoch)
         def guard():
-            return guarded_reference_write(
+            return guard_module.guarded_reference_write(
                 conn, token, recovery_epoch=reference_recovery_epoch,
             )
 

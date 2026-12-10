@@ -57,6 +57,8 @@ def _reset_db(conn: psycopg.Connection) -> None:
     conn.execute(
         """
         TRUNCATE TABLE
+            private_agent2_input_evidence,
+            private_settlement_dispute_events,
             forward_settlement_events,
             forward_fixture_expectations,
             forward_delivery_events,

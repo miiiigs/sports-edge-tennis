@@ -13,12 +13,15 @@ from tests.test_full_slate_runner import _seed_configs, _insert_scheduled_target
 
 @pytest.fixture
 def private_evidence(db):
-    proposal = Path(__file__).resolve().parents[1] / "ops/validation/proposals/private_agent2_input_evidence.sql"
-    db.execute(proposal.read_text(encoding="utf-8"))
+    # The evidence table is now created by migration 0027
+    # (db/migrations/0027_private_agent2_input_evidence.up.sql). The earlier
+    # private proposal under ops/validation/proposals is retained as historical
+    # documentation only; it is no longer applied here.
     try:
         yield db
     finally:
-        db.execute("DROP TABLE private_agent2_input_evidence")
+        # TRUNCATE is used because the table is append-only by design.
+        db.execute("TRUNCATE TABLE private_agent2_input_evidence")
 
 
 def test_private_reference_capture_and_offline_replay(private_evidence):

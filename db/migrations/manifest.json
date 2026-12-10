@@ -183,6 +183,27 @@
       "up": "db/migrations/0026_forward_evidence_outbox.up.sql",
       "down": "db/migrations/0026_forward_evidence_outbox.down.sql",
       "schema_snapshot": "db/schema/0026_forward_evidence_outbox.sql"
+    },
+    {
+      "version": "0027",
+      "name": "private_agent2_input_evidence",
+      "up": "db/migrations/0027_private_agent2_input_evidence.up.sql",
+      "down": "db/migrations/0027_private_agent2_input_evidence.down.sql",
+      "schema_snapshot": "db/schema/0027_private_agent2_input_evidence.sql"
+    },
+    {
+      "version": "0028",
+      "name": "private_settlement_dispute_events",
+      "up": "db/migrations/0028_private_settlement_dispute_events.up.sql",
+      "down": "db/migrations/0028_private_settlement_dispute_events.down.sql",
+      "schema_snapshot": "db/schema/0028_private_settlement_dispute_events.sql"
+    },
+    {
+      "version": "0029",
+      "name": "input_generation_revisions",
+      "up": "db/migrations/0029_input_generation_revisions.up.sql",
+      "down": "db/migrations/0029_input_generation_revisions.down.sql",
+      "schema_snapshot": "db/schema/0029_input_generation_revisions.sql"
     }
   ]
 }

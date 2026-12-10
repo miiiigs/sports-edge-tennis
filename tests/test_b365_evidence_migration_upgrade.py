@@ -9,7 +9,11 @@ import psycopg
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATIONS = json.loads((ROOT / "db/migrations/manifest.json").read_text())["migrations"][22:]
+_ALL = json.loads((ROOT / "db/migrations/manifest.json").read_text())["migrations"]
+# This module exercises the historical 0022 -> 0026 evidence-foundation upgrade
+# only. Later additive migrations (0027+) have their own upgrade acceptance in
+# tests/test_private_evidence_migrations.py.
+MIGRATIONS = [entry for entry in _ALL if entry["version"] <= "0026"][22:]
 TABLES = (
     "prediction_feature_snapshots", "oddspapi_event_identity_history",
     "identity_resolution_provenance", "forward_originals",

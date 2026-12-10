@@ -41,6 +41,7 @@ from sports_edge_tennis.live.oddspapi_budget import (
     OddspapiBudgetError,
     OddspapiBudgetPolicy,
     bounded_qualification_plan,
+    enforce_oddspapi_budget,
 )
 from sports_edge_tennis.live.oddspapi_ledger import (
     OddspapiAttemptCap,
@@ -1131,7 +1132,9 @@ def _run_batch(
                                         identity_conn,
                                         discovery_rows=discovery_rows,
                                         cold_context=cold_context,
-                                        now=now,
+                                        # Identity cannot be known before the
+                                        # discovery response arrives.
+                                        now=discovery_received_at,
                                     )
                                 tournament_ids.extend(discovered_tournaments)
                             _log(
