@@ -2385,3 +2385,30 @@ def _check_brian_checkpoint_change(db, migrated_postgres, change):
         restarted = build_agent2_history_snapshot(reopened, restarted_cutoff)
         reference = build_history_snapshot(load_agent2_history(reopened, cutoff=restarted_cutoff), cutoff=restarted_cutoff)
     assert restarted == reference == clean
+
+
+def test_brian_madrid_repeated_hour_uses_absolute_instants():
+    from zoneinfo import ZoneInfo
+    from sports_edge_tennis.runner.agent2_live_snapshot import advance_agent2_history_snapshot
+    madrid = ZoneInfo("Europe/Madrid")
+    observed = datetime(2026,10,25,2,45,tzinfo=madrid,fold=0)
+    cutoff = datetime(2026,10,25,2,10,tzinfo=madrid,fold=1)
+    rows = tuple(_stat_row(
+        match_stat_observation_id=i, player_id=i,
+        source_observed_at=observed, as_of=observed,
+        service_points_played=60, first_serve_points_won=24,
+        second_serve_points_won=15,
+    ) for i in (1,2))
+    observation = _historical_match(
+        match_id=1, player_1_id=1, player_2_id=2,
+        result_source_observed_at=observed, result_as_of=observed,
+        stat_rows=rows,
+    )
+    assert observation.visibility_cohort == _utc(2026,10,25,0,45)
+    madrid_full = build_history_snapshot([observation], cutoff=cutoff)
+    utc_full = build_history_snapshot([observation], cutoff=_utc(2026,10,25,1,10))
+    assert madrid_full == utc_full
+    assert utc_full.players[1].prior_usable_matches == 1
+    assert not build_history_snapshot([observation], cutoff=observed).players
+    empty = build_history_snapshot([], cutoff=observed)
+    assert advance_agent2_history_snapshot(empty,[observation],cutoff=cutoff) == utc_full
