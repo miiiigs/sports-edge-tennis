@@ -328,8 +328,17 @@ def _persist_terminal_results(
     parsed: list[tuple[ApiTennisIngestedMatch, ParsedTerminalResult]] = []
     rejected: list[dict[str, object]] = []
 
+    seen_events: dict[str, int] = {}
     for ingested in ingested_matches:
-        fixture = by_event.get(ingested.source_match_id)
+        # A provider response can repeat an identical fixture. Count each
+        # source event once, but do not conceal contradictory canonical links.
+        event_id = ingested.source_match_id
+        if event_id in seen_events:
+            if seen_events[event_id] != ingested.match_id:
+                raise ValueError("conflicting canonical matches for one source event")
+            continue
+        seen_events[event_id] = ingested.match_id
+        fixture = by_event.get(event_id)
         if fixture is None:
             continue
         try:
