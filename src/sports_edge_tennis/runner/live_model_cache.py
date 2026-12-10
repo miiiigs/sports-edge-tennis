@@ -270,6 +270,23 @@ def checkpoint_requires_rebuild(
     if corrected_completed_match:
         return "COMPLETED_MATCH_CORRECTION"
 
+    # The incremental loaders use a short source-date window. A result with
+    # an old source date can first become effective now via its as_of clock.
+    # Use the full reference rather than silently omitting it from the delta.
+    old_dated_effective_result = conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM match_result_observations mro
+            WHERE mro.source_observed_at < %(previous)s
+              AND mro.as_of >= %(previous)s
+              AND mro.as_of < %(current)s
+        )
+        """,
+        {"previous": checkpoint.checkpoint_cutoff, "current": current_cutoff},
+    ).fetchone()[0]
+    if old_dated_effective_result:
+        return "OLD_DATED_EFFECTIVE_RESULT"
+
     if include_match_stats:
         late_stats = conn.execute(
             """
