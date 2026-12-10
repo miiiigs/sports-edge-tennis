@@ -440,3 +440,48 @@ def test_defaulted_match_is_provider_neutral_void_not_win_or_loss():
     assert classify_match_winner_settlement(
         outcome_status="DEFAULTED", winner_side=1, selection_side=2
     ) == "VOID"
+
+
+@pytest.mark.parametrize("conflict_first", [True, False])
+def test_brian_dec10_settlement_conflict_isolates_unrelated_decision(
+    db, migrated_postgres, monkeypatch, conflict_first, capsys,
+):
+    """Brian Settlement/test_cycle.py port: actual caller, both orders, two retries."""
+    from sports_edge_tennis.live.production_batch import _settlement_cycle
+
+    original_fetchval = _fetchval
+    ids = []
+
+    def seed_fetchval(conn, sql, params=()):
+        if "INSERT INTO agent_config_versions" in sql:
+            params = (params[0], params[1] + "-" + str(len(ids)))
+        return original_fetchval(conn, sql, params)
+
+    monkeypatch.setitem(globals(), "_fetchval", seed_fetchval)
+    for _ in range(2):
+        match = _seed_match(db)
+        ids.append((match, _seed_bet(db, match_id=match)))
+    (match, decision), (other, unrelated) = ids[::1 if conflict_first else -1]
+
+    def fact(mid, side, hour):
+        return _seed_result(db, match_id=mid, outcome_status="COMPLETED",
+                            winner_side=side, observed_at=_dt(hour))
+
+    def grade(did):
+        return db.execute(
+            "SELECT match_result_observation_id, settlement_status::text "
+            "FROM decision_settlements WHERE decision_id = %s", (did,),
+        ).fetchone()
+
+    old = fact(match, 1, 14)
+    assert _settlement_cycle(migrated_postgres, settled_at=_dt(14,1))
+    assert grade(decision) == (old, "WON")
+    corrected = fact(match, 2, 15)
+    fresh = fact(other, 1, 15)
+    assert corrected != old
+    for hour in (15,16,17):
+        assert not _settlement_cycle(migrated_postgres, settled_at=_dt(hour,1))
+        assert grade(decision) == (old, "WON")
+        assert grade(unrelated) == (fresh, "WON")
+        assert _fetchval(db, "SELECT count(*) FROM decision_settlements") == 2
+    assert capsys.readouterr().out.count("SETTLEMENT_CONFLICT") == 3
