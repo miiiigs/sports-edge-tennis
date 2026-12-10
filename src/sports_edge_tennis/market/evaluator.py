@@ -171,17 +171,28 @@ def _resolve_offered(
     sharp_reference: SharpReferenceSpec,
 ) -> OddsSnapshotV1 | None:
     selection_type = "PLAYER_1" if selected_side == 1 else "PLAYER_2"
+    # Select the latest known quote per feed and side BEFORE filtering for
+    # actionability. Never resurrect a superseded or suspended quote merely
+    # because it is higher or still within the freshness window.
+    latest: dict[tuple[str, str], OddsSnapshotV1] = {}
+    for o in odds_snapshots:
+        if (o.selection_type != selection_type
+                or o.source_observed_at > decision_as_of
+                or o.as_of > decision_as_of
+                or (o.source_system == sharp_reference.source_system
+                    and o.bookmaker_code == sharp_reference.bookmaker_code)):
+            continue
+        key = (o.source_system, o.bookmaker_code)
+        previous = latest.get(key)
+        if previous is None or (o.source_observed_at, o.as_of, o.odds_snapshot_id) > (
+            previous.source_observed_at, previous.as_of, previous.odds_snapshot_id
+        ):
+            latest[key] = o
     candidates = [
-        o
-        for o in odds_snapshots
-        if o.selection_type == selection_type
-        and o.market_status == "OPEN"
+        o for o in latest.values()
+        if o.market_status == "OPEN"
         and o.decimal_price > 1
         and is_fresh(o.source_observed_at, decision_as_of, policy.odds_max_staleness_minutes)
-        and not (
-            o.source_system == sharp_reference.source_system
-            and o.bookmaker_code == sharp_reference.bookmaker_code
-        )
     ]
     if not candidates:
         return None

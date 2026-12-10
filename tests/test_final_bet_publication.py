@@ -456,3 +456,276 @@ def test_later_publication_halt_does_not_rewrite_already_published_bet(
         "SELECT published_at FROM decisions WHERE prediction_run_id = %s",
         (run_id,),
     ).fetchone()[0] == _utc(10, 46)
+
+
+@pytest.mark.parametrize("price", ["2.00", "1.90"])
+def test_reference_new_leg_before_publication_requires_fresh_decision(db, price):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    moved_at = _utc(10,45) + timedelta(seconds=30)
+    db.execute(
+        """INSERT INTO odds_snapshots
+           (match_id,source_system,bookmaker_code,market_type,selection_type,
+            decimal_price,market_status,source_snapshot_id,source_record_hash,
+            source_observed_at,as_of,ingested_at)
+           VALUES (%s,'SHARP','PINNACLE','MATCH_WINNER','PLAYER_1',%s,
+                   'OPEN','reference-new-leg','reference-new-leg-p1',%s,%s,%s)""",
+        (match_id,Decimal(price),moved_at,moved_at,moved_at))
+    with pytest.raises(PublicationError, match="reference observation changed"):
+        _run_market(db,run_id)
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0]==0
+
+
+@pytest.mark.parametrize("pending_book", ["BOOK_A", "PINNACLE", None])
+def test_review_pair_fence_on_real_publication_transaction(db, postgres_dsn, monkeypatch, pending_book):
+    """Synthetic isolated PostgreSQL only; no normal runtime activation."""
+    from pathlib import Path
+    from sports_edge_tennis.live.pending_acquisition_review import (
+        begin_broad_many, lock_verified_pair,
+    )
+    from sports_edge_tennis.publication import publish_new_bet_decision
+    from sports_edge_tennis.veto import integration
+
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    sql = Path(__file__).resolve().parents[1] / "ops/validation/proposals/pending_market_gate.sql"
+    db.execute(sql.read_text(encoding="utf-8"))
+    try:
+        for book in ("BOOK_A", "PINNACLE"):
+            db.execute("""INSERT INTO pending_book_scope_prototype
+                (bookmaker,generation,state) VALUES (%s,1,'IDLE')""", (book,))
+            db.execute("""INSERT INTO pending_market_gate_prototype
+                (match_id,bookmaker,generation,state,evidence_ref)
+                VALUES (%s,%s,1,'VERIFIED','synthetic-control')""", (match_id,book))
+        with psycopg.connect(postgres_dsn, autocommit=True) as writer:
+            writer.execute("SET lock_timeout = '200ms'")
+            if pending_book:
+                begin_broad_many(writer,[pending_book])
+            calls = []
+            def fence(conn, *, decision_id, cutoff, match_id, offered_identity, reference_identity):
+                assert decision_id > 0 and cutoff == _utc(10,46)
+                assert offered_identity == ("SOFT","BOOK_A")
+                assert reference_identity == ("SHARP","PINNACLE")
+                calls.append(match_id)
+                ok = lock_verified_pair(conn,match_id=match_id,
+                    offered_book=offered_identity[1],reference_book=reference_identity[1])
+                if ok:
+                    # A concurrent pending transition cannot commit while the
+                    # actual publication transaction holds both scope locks.
+                    for book in ("BOOK_A","PINNACLE"):
+                        with pytest.raises(psycopg.errors.LockNotAvailable):
+                            begin_broad_many(writer,[book])
+                return ok
+            def guarded(conn, **kwargs):
+                return publish_new_bet_decision(conn, pending_review_fence=fence, **kwargs)
+            monkeypatch.setattr(integration,"publish_new_bet_decision",guarded)
+            if pending_book:
+                with pytest.raises(PublicationError,match="pending review market pair unavailable"):
+                    _run_market(db,run_id)
+                assert _fetchval(db,"SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)) == 0
+            else:
+                assert _run_market(db,run_id).qualified_bet_count == 1
+                assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == _utc(10,46)
+                begin_broad_many(writer,["PINNACLE"])
+                # A prior publication is historical, not a renewed permission.
+                assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == _utc(10,46)
+            assert calls == [match_id]
+            assert _fetchval(db,"SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,)) == 3
+    finally:
+        db.execute("DROP TABLE pending_market_gate_prototype")
+        db.execute("DROP TABLE pending_book_scope_prototype")
+
+def test_halt_committed_during_final_reference_validation_blocks_publication(db, postgres_dsn, monkeypatch):
+    """Real independent control transaction, not a mocked control result."""
+    from sports_edge_tennis import publication
+    from sports_edge_tennis.publication import PublicationHalted
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    original = publication.validate_reference_at_publication
+    observed = []
+    def validate_then_halt(rows, quotes):
+        original(rows, quotes)
+        with psycopg.connect(postgres_dsn, autocommit=True) as controller:
+            state = halt_publication(controller, source="SYSTEM",
+                reason="isolated final verification stop drill",
+                created_at=_utc(10, 45) + timedelta(seconds=30))
+            assert not state.enabled
+        observed.append(True)
+    monkeypatch.setattr(publication, "validate_reference_at_publication", validate_then_halt)
+    with pytest.raises(PublicationHalted, match="publication halted by control state during final verification"):
+        _run_market(db, run_id, execution_at=_utc(10, 46))
+    assert observed == [True]
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] == 0
+    assert db.execute("SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0] > 0
+
+
+@pytest.mark.parametrize("execution_at", [_utc(10, 55), _utc(10, 56)])
+def test_new_publication_rejects_quote_expiry_without_new_observation(db, execution_at):
+    """An eligible decision at 10:45 cannot first publish at/after 10:55."""
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    with pytest.raises(PublicationError, match="offered quote expired before publication"):
+        _run_market(db, run_id, execution_at=execution_at)
+    assert _fetchval(db, "SELECT count(*) FROM decisions WHERE prediction_run_id=%s", (run_id,)) == 0
+    assert _fetchval(db, "SELECT count(*) FROM predictions WHERE prediction_run_id=%s", (run_id,)) == 3
+
+
+def test_new_publication_before_quote_expiry_preserves_first_issue_on_late_retry(db):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    issued_at = _utc(10, 55) - timedelta(seconds=1)
+    assert _run_market(db, run_id, execution_at=issued_at).qualified_bet_count == 1
+    assert _run_market(db, run_id, execution_at=_utc(10, 56)).status == "IDEMPOTENT_SUCCESS"
+    assert db.execute("SELECT published_at, market_decimal_price FROM decisions WHERE prediction_run_id=%s", (run_id,)).fetchone() == (issued_at, Decimal("2.20"))
+
+
+def test_new_publication_rejects_expired_reference_even_when_offered_quote_is_fresh(db):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    refreshed_at = _utc(10, 44)
+    db.execute("""INSERT INTO odds_snapshots
+        (match_id, source_system, bookmaker_code, market_type, selection_type,
+         decimal_price, market_status, source_snapshot_id, source_record_hash,
+         source_observed_at, as_of, ingested_at)
+        VALUES (%s, 'SOFT', 'BOOK_A', 'MATCH_WINNER', 'PLAYER_1', 2.20,
+                'OPEN', 'offer-fresh', 'publication-offer-fresh-p1', %s, %s, %s)""",
+        (match_id, refreshed_at, refreshed_at, refreshed_at))
+    with pytest.raises(PublicationError, match="reference quote expired before publication"):
+        _run_market(db, run_id, execution_at=_utc(10, 56))
+    assert _fetchval(db, "SELECT count(*) FROM decisions WHERE prediction_run_id=%s", (run_id,)) == 0
+
+
+@pytest.mark.parametrize("scenario", ["unchanged", "rescheduled", "restored", "orientation", "cancelled", "after_issue"])
+def test_fixture_revision_before_first_publication(db, scenario):
+    """Actual decision writer; historical replay clocks, not wall-clock availability."""
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    def append_revision(at, start, *, swap=False, status="SCHEDULED"):
+        db.execute("""
+            INSERT INTO match_versions (
+                match_id,player_1_id,player_2_id,match_start_at,tour_scope,
+                competition_tier,surface,round_code,best_of_sets,qualifying_flag,
+                match_status,source_observed_at,as_of
+            )
+            SELECT match_id,
+                   CASE WHEN %s THEN player_2_id ELSE player_1_id END,
+                   CASE WHEN %s THEN player_1_id ELSE player_2_id END,
+                   %s,tour_scope,competition_tier,surface,round_code,best_of_sets,
+                   qualifying_flag,%s::match_status,%s,%s
+            FROM match_versions WHERE match_id=%s
+            ORDER BY as_of DESC,match_version_id DESC LIMIT 1
+        """, (swap,swap,start,status,at,at,match_id))
+    at=_utc(10,45)+timedelta(seconds=10)
+    if scenario=="unchanged":
+        append_revision(at,_utc(18))
+    elif scenario=="rescheduled":
+        append_revision(at,_utc(19))
+    elif scenario=="restored":
+        append_revision(at,_utc(19))
+        append_revision(at+timedelta(seconds=5),_utc(18))
+    elif scenario=="orientation":
+        append_revision(at,_utc(18),swap=True)
+    elif scenario=="cancelled":
+        append_revision(at,_utc(18),status="CANCELLED")
+    else:
+        append_revision(_utc(10,47),_utc(19))
+    if scenario in {"unchanged","after_issue"}:
+        assert _run_market(db,run_id).qualified_bet_count==1
+        assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",(run_id,)).fetchone()[0]==_utc(10,46)
+    else:
+        with pytest.raises(PublicationError,match="material fixture revision"):
+            _run_market(db,run_id)
+        assert _fetchval(db,"SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,))==0
+        assert _fetchval(db,"SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,))==3
+
+
+@pytest.mark.parametrize("start_offset_seconds", [0, -1])
+def test_first_publication_at_or_after_fixture_start_is_rejected(db, start_offset_seconds):
+    from sports_edge_tennis.publication import validate_fixture_at_publication
+
+    _, match_id = _setup_consensus(db)
+    start = _utc(10, 46) + timedelta(seconds=start_offset_seconds)
+    observed = _utc(10, 44)
+    db.execute("""
+        INSERT INTO match_versions (
+            match_id,player_1_id,player_2_id,match_start_at,tour_scope,
+            competition_tier,surface,round_code,best_of_sets,qualifying_flag,
+            match_status,source_observed_at,as_of)
+        SELECT match_id,player_1_id,player_2_id,%s,tour_scope,
+               competition_tier,surface,round_code,best_of_sets,qualifying_flag,
+               match_status,%s,%s
+        FROM match_versions WHERE match_id=%s
+        ORDER BY as_of DESC,match_version_id DESC LIMIT 1
+    """, (start,observed,observed,match_id))
+    with pytest.raises(PublicationError,match="fixture not scheduled in the future"):
+        validate_fixture_at_publication(db,match_id=match_id,
+            decision_as_of=_utc(10,45),published_at=_utc(10,46))
+
+
+@pytest.mark.parametrize("field,value", [
+    ("surface", "CLAY"),
+    ("best_of_sets", "5"),
+    ("round_code", "R16"),
+    ("qualifying_flag", "TRUE"),
+])
+def test_model_context_revision_blocks_first_publication(db, field, value):
+    """A same-player/same-start revision can invalidate the model context."""
+    from psycopg import sql
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    columns = ("match_id", "player_1_id", "player_2_id", "match_start_at",
+               "tour_scope", "competition_tier", "surface", "round_code",
+               "best_of_sets", "qualifying_flag", "match_status")
+    # Fixed test-only allowlist; quoted literal is cast by INSERT into its
+    # target column. Avoid mutating the immutable original row.
+    expressions = [sql.Literal(int(value) if field == "best_of_sets" else
+                   True if field == "qualifying_flag" else value)
+                   if column == field else sql.Identifier(column) for column in columns]
+    at = _utc(10,45) + timedelta(seconds=10)
+    db.execute(sql.SQL("""
+        INSERT INTO match_versions ({columns},source_observed_at,as_of)
+        SELECT {expressions},%s,%s FROM match_versions
+        WHERE match_id=%s ORDER BY as_of DESC,match_version_id DESC LIMIT 1
+    """).format(columns=sql.SQL(",").join(map(sql.Identifier,columns)),
+                expressions=sql.SQL(",").join(expressions)),(at,at,match_id))
+    with pytest.raises(PublicationError, match="material fixture revision"):
+        _run_market(db,run_id)
+    assert _fetchval(db,"SELECT count(*) FROM decisions WHERE prediction_run_id=%s",(run_id,))==0
+    assert _fetchval(db,"SELECT count(*) FROM predictions WHERE prediction_run_id=%s",(run_id,))==3
+
+
+def test_same_price_new_offered_generation_requires_fresh_decision(db):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    moved_at = _utc(10, 45) + timedelta(seconds=30)
+    db.execute(
+        """INSERT INTO odds_snapshots
+           (match_id,source_system,bookmaker_code,market_type,selection_type,
+            decimal_price,market_status,source_snapshot_id,source_record_hash,
+            source_observed_at,as_of,ingested_at)
+           VALUES (%s,'SOFT','BOOK_A','MATCH_WINNER','PLAYER_1',
+                   2.20,'OPEN','offer-new-generation','offer-new-generation-p1',
+                   %s,%s,%s)""",
+        (match_id,moved_at,moved_at,moved_at))
+    with pytest.raises(PublicationError, match="offered observation changed"):
+        _run_market(db,run_id)
+    assert db.execute("SELECT count(*) FROM decisions WHERE prediction_run_id=%s",
+                      (run_id,)).fetchone()[0] == 0
+
+
+def test_same_price_observation_after_publication_cutoff_does_not_rewrite_issue(db):
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    later = _utc(10, 47)
+    db.execute(
+        """INSERT INTO odds_snapshots
+           (match_id,source_system,bookmaker_code,market_type,selection_type,
+            decimal_price,market_status,source_snapshot_id,source_record_hash,
+            source_observed_at,as_of,ingested_at)
+           VALUES (%s,'SOFT','BOOK_A','MATCH_WINNER','PLAYER_1',
+                   2.20,'OPEN','offer-future-generation','offer-future-generation-p1',
+                   %s,%s,%s)""",
+        (match_id,later,later,later))
+    assert _run_market(db,run_id).qualified_bet_count == 1
+    assert db.execute("SELECT published_at FROM decisions WHERE prediction_run_id=%s",
+                      (run_id,)).fetchone()[0] == _utc(10, 46)

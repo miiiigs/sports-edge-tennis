@@ -4,7 +4,7 @@ import gzip
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import psycopg
@@ -63,10 +63,11 @@ class LiveModelCheckpoint:
 
 
 def ensure_live_model_checkpoint_table(conn: psycopg.Connection) -> None:
-    """Create the derived operational cache table if migration 0010 is not applied yet.
+    """Explicit provisioning only; never call from checkpoint read/write paths.
 
-    The table contains only rebuildable model state. Canonical historical truth stays
-    in the append-only source tables.
+    This derived table is not in the current migration manifest. Existing production
+    schema and privileges must be verified before a runner release. Canonical history
+    remains in append-only source tables.
     """
     conn.execute(_CHECKPOINT_DDL)
 
@@ -78,7 +79,6 @@ def load_checkpoint(
     model_version: str,
     feature_version: str,
 ) -> LiveModelCheckpoint | None:
-    ensure_live_model_checkpoint_table(conn)
     row = conn.execute(
         """
         SELECT
@@ -130,8 +130,14 @@ def save_checkpoint(
     checkpoint_cutoff: datetime,
     observation_count: int,
     payload: bytes,
+    visibility_counts: tuple[int, int, int, int] | None = None,
 ) -> None:
-    ensure_live_model_checkpoint_table(conn)
+    if visibility_counts is not None:
+        # Keep the existing payload codec and table layout. Older readers ignore
+        # this additive JSON field; the digest covers both state and guard.
+        data = _decompress_json(payload)
+        data["history_visibility_counts"] = list(visibility_counts)
+        payload = _compress_json(data)
     digest = hashlib.sha256(payload).hexdigest()
     # Monotonic guard: a checkpoint write may never regress the persisted cutoff.
     # This makes every writer compare-and-swap on cutoff, so a stale or slower
@@ -194,6 +200,48 @@ def save_checkpoint(
     )
 
 
+def capture_history_visibility(
+    conn: psycopg.Connection,
+    *,
+    cutoff: datetime,
+    include_match_stats: bool,
+) -> tuple[int, int, int, int]:
+    """Count visible source rows before building state, not at checkpoint save.
+
+    Ingestion timestamps can predate commit visibility. For append-only result
+    and statistic observations, a change in the count at the old model cutoff
+    is sufficient to invalidate the derived checkpoint, regardless of clocks.
+    Historical source identities are counted separately (live IDs excluded).
+    Count compatible historical fixture versions too: a late-visible correction
+    can change the surface or participants without a new result or stat row.
+    All counts use one PostgreSQL statement snapshot.
+    """
+    row = conn.execute(
+        """
+        SELECT
+            (SELECT count(*) FROM player_source_ids
+             WHERE source_system <> ALL(%s)),
+            (SELECT count(*) FROM match_result_observations
+             WHERE source_observed_at <= %s AND as_of <= %s),
+            CASE WHEN %s THEN
+                (SELECT count(*) FROM match_stat_observations
+                 WHERE source_observed_at <= %s AND as_of <= %s)
+            ELSE 0 END,
+            (SELECT count(*) FROM match_versions mv
+             WHERE mv.source_observed_at <= %s AND mv.as_of <= %s
+               AND EXISTS (
+                   SELECT 1 FROM match_result_observations mro
+                   WHERE mro.match_id = mv.match_id
+                     AND mro.source_observed_at <= %s AND mro.as_of <= %s
+                     AND mv.source_observed_at <= mro.source_observed_at
+                     AND mv.as_of <= mro.as_of))
+        """,
+        (list(LIVE_FIXTURE_SOURCE_SYSTEMS), cutoff, cutoff,
+         include_match_stats, cutoff, cutoff, cutoff, cutoff, cutoff, cutoff),
+    ).fetchone()
+    return int(row[0]), int(row[1]), int(row[2]), int(row[3])
+
+
 def checkpoint_requires_rebuild(
     conn: psycopg.Connection,
     *,
@@ -226,7 +274,6 @@ def checkpoint_requires_rebuild(
             SELECT 1
             FROM match_result_observations mro
             WHERE mro.ingested_at > %s
-              AND mro.outcome_status = 'COMPLETED'
               AND mro.source_observed_at <= %s
               AND mro.as_of <= %s
         )
@@ -245,8 +292,7 @@ def checkpoint_requires_rebuild(
         SELECT EXISTS (
             SELECT 1
             FROM match_result_observations newer
-            WHERE newer.outcome_status = 'COMPLETED'
-              AND GREATEST(newer.source_observed_at, newer.as_of) >= %s
+            WHERE GREATEST(newer.source_observed_at, newer.as_of) >= %s
               AND newer.source_observed_at <= %s
               AND newer.as_of <= %s
               AND EXISTS (
@@ -270,7 +316,59 @@ def checkpoint_requires_rebuild(
     if corrected_completed_match:
         return "COMPLETED_MATCH_CORRECTION"
 
+    # The incremental loaders use a bounded source-date window. A newly
+    # effective result with an older observation date must not be lost.
+    outside_delta_window = conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM match_result_observations mro
+            WHERE mro.source_observed_at::date < %s
+              AND mro.as_of >= %s
+              AND mro.as_of <= %s
+              AND mro.source_observed_at <= %s
+        )
+        """,
+        (
+            (checkpoint.checkpoint_cutoff - timedelta(days=1)).date(),
+            checkpoint.checkpoint_cutoff,
+            current_cutoff,
+            current_cutoff,
+        ),
+    ).fetchone()[0]
+    if outside_delta_window:
+        return "RESULT_OUTSIDE_DELTA_WINDOW"
+
     if include_match_stats:
+        # A changed statistic on an already processed result requires replay,
+        # not an additional application of the same historical match.
+        effective_stats = conn.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM match_stat_observations mso
+                WHERE mso.observation_kind = 'RAW_SOURCE'
+                  AND GREATEST(mso.source_observed_at, mso.as_of) >= %s
+                  AND mso.source_observed_at <= %s
+                  AND mso.as_of <= %s
+                  AND EXISTS (
+                      SELECT 1 FROM match_result_observations mro
+                      WHERE mro.match_id = mso.match_id
+                        AND mro.outcome_status = 'COMPLETED'
+                        AND mro.source_observed_at < %s
+                        AND mro.as_of < %s
+                  )
+            )
+            """,
+            (
+                checkpoint.checkpoint_cutoff,
+                current_cutoff,
+                current_cutoff,
+                checkpoint.checkpoint_cutoff,
+                checkpoint.checkpoint_cutoff,
+            ),
+        ).fetchone()[0]
+        if effective_stats:
+            return "MATCH_STAT_EFFECTIVE_AFTER_CHECKPOINT"
+
         late_stats = conn.execute(
             """
             SELECT EXISTS (
@@ -289,6 +387,24 @@ def checkpoint_requires_rebuild(
         ).fetchone()[0]
         if late_stats:
             return "LATE_MATCH_STAT_BACKFILL"
+
+    # Timestamp checks above retain their established reason codes. Advancing
+    # a real checkpoint also requires proof of the source visibility boundary.
+    # Legacy or malformed metadata cannot certify incremental reuse.
+    if current_cutoff > checkpoint.checkpoint_cutoff:
+        try:
+            counts = _decompress_json(checkpoint.payload).get("history_visibility_counts")
+        except (ValueError, TypeError, OSError, EOFError):
+            return "HISTORY_VISIBILITY_GUARD_MISSING"
+        if (not isinstance(counts, list) or len(counts) != 4
+                or any(type(value) is not int or value < 0 for value in counts)):
+            return "HISTORY_VISIBILITY_GUARD_MISSING"
+        current_counts = capture_history_visibility(
+            conn, cutoff=checkpoint.checkpoint_cutoff,
+            include_match_stats=include_match_stats,
+        )
+        if tuple(counts) != current_counts:
+            return "HISTORY_VISIBILITY_CHANGED"
 
     return None
 

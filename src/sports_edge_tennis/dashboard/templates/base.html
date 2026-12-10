@@ -64,7 +64,12 @@
   <div class="demo-banner" role="status">Demo data — visual preview only</div>
   {% endif %}
 
-  <main class="page" id="main">
+  {% set guarded_offer_view = isolated_offer_review and active_nav in ('today', 'value') and not demo_mode %}
+  {% if guarded_offer_view %}
+  <style>#main[hidden], #offer-freshness-notice[hidden] { display: none !important; }</style>
+  <p id="offer-freshness-notice" role="status">Current offer verification required. Reload to check availability. Enable JavaScript and reload if necessary.</p>
+  {% endif %}
+  <main class="page" id="main"{% if guarded_offer_view %} hidden inert data-offer-budget-ms="{{ offer_budget_ms | default(0) }}"{% endif %}>
     {% block content %}{% endblock %}
   </main>
 
@@ -73,5 +78,8 @@
   </footer>
 
   <script src="/static/dashboard.js"></script>
+  {% if guarded_offer_view %}
+  <script src="/static/offer-freshness.js"></script>
+  {% endif %}
 </body>
 </html>

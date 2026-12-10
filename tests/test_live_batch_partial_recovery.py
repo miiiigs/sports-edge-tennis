@@ -157,3 +157,28 @@ def test_intentional_halt_preserves_summary_and_stops_remaining_commercial_work(
     out=capsys.readouterr().out
     assert "LIVE_BATCH_HALTED" in out
     assert "LIVE_BATCH_SUCCESS" not in out
+
+
+def test_dec10_unknown_empty_slates_fail_batch_and_preserve_fixture_counts(monkeypatch,tmp_path,capsys):
+    summaries=[]
+    monkeypatch.setattr(batch,"load_secret",lambda name:"api-key" if name=="API_TENNIS_API_KEY" else None)
+    monkeypatch.setattr(batch.psycopg,"connect",_Connect())
+    def forbidden(*a,**k):
+        raise AssertionError("no downstream pricing on wholly incomplete empty batch")
+    monkeypatch.setattr(batch,"load_price_scanner_candidate_match_ids",forbidden)
+    def fake_run(conn,slate_date,**kwargs):
+        r=_result(slate_date,prediction_run_id=None)
+        n=58 if slate_date==date(2026,12,10) else 2
+        r.status="LIVE_MVP_INCOMPLETE_EMPTY_SLATE"
+        r.fixture_count=r.fixture_rows_seen=r.fixture_rows_rejected=n
+        r.fixture_rejection_reasons=(("out_of_scope_event_type",37),("unsupported_event_status",21)) if n==58 else (("unsupported_event_status",2),)
+        return r
+    monkeypatch.setattr(batch,"run_live_mvp",fake_run)
+    rc=batch.main(["--start-date","2026-12-10","--days","2","--dsn","postgresql://example",
+                   "--artifacts-dir",str(tmp_path)],summary_sink=summaries.append)
+    assert rc==2
+    assert summaries[0]["slates"]==0
+    assert summaries[0]["failed_slates"]==2
+    assert summaries[0]["fixtures"]==60
+    assert summaries[0]["targets"]==0
+    assert "LIVE_BATCH_SUCCESS" not in capsys.readouterr().out

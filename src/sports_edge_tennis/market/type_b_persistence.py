@@ -9,6 +9,17 @@ from sports_edge_tennis.market.contracts import SharpReferenceSpec
 from sports_edge_tennis.market.pricing import snapshot_lineage_hash
 from sports_edge_tennis.market.type_b import TypeBValueSignal
 
+_TYPE_B_TABLES = ("type_b_scan_runs", "type_b_value_signals")
+_TYPE_B_INDEXES = (
+    "idx_type_b_scan_runs_as_of",
+    "idx_type_b_value_signals_match",
+    "idx_type_b_value_signals_scan",
+)
+_TYPE_B_TRIGGERS = (
+    "trg_type_b_scan_runs_append_only",
+    "trg_type_b_value_signals_append_only",
+)
+
 
 _LEDGER_DDL = """
 CREATE TABLE IF NOT EXISTS type_b_scan_runs (
@@ -92,8 +103,23 @@ def ensure_type_b_ledger(conn: psycopg.Connection) -> None:
     This is intentionally isolated from the legacy `decisions` table because that
     table's V1 BET constraints require Manager/model consensus fields and therefore
     cannot represent an independent Type B price-dispersion signal truthfully.
+
+    Under the runtime schema guard the runner verifies the owner-provisioned
+    ledger and never issues DDL. A restricted non-owner role has no ``CREATE`` on
+    the schema, so runtime DDL would fail the whole cycle instead of failing closed.
     """
-    conn.execute(_LEDGER_DDL)
+    from sports_edge_tennis.ops.runtime_schema_guard import require_objects, verify_existing
+
+    if not verify_existing():
+        conn.execute(_LEDGER_DDL)
+        return
+    require_objects(
+        conn,
+        lane="Type B ledger",
+        tables=_TYPE_B_TABLES,
+        indexes=_TYPE_B_INDEXES,
+        triggers=_TYPE_B_TRIGGERS,
+    )
 
 
 def _scan_key(

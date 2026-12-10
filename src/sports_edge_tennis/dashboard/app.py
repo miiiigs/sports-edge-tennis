@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 import psycopg
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -29,6 +30,7 @@ from sports_edge_tennis.dashboard.picks import (
     MODEL_PICK,
     VALUE_BET,
     build_today_picks,
+    build_review_today_picks,
 )
 from sports_edge_tennis.dashboard.read_model import (
     LiveHealthView,
@@ -36,6 +38,7 @@ from sports_edge_tennis.dashboard.read_model import (
     get_history,
     get_issued_day_state,
     get_issued_market_decisions,
+    get_current_offer_review,
     get_latest_activity,
     get_latest_live_operational_health,
 )
@@ -73,6 +76,8 @@ class DashboardTemplates(Jinja2Templates):
     def TemplateResponse(self, request, name, context=None, *args, **kwargs):
         tz = _request_timezone(request)
         merged = dict(context or {})
+        merged["isolated_offer_review"] = bool(getattr(request.state,"isolated_offer_review",False))
+        merged["offer_budget_ms"] = getattr(request.state,"offer_budget_ms",0)
         merged.setdefault("dashboard_timezone", tz)
         merged.setdefault("dashboard_timezone_options", SUPPORTED_TIMEZONES)
         merged.setdefault("tz_time", lambda value, fmt="%H:%M": format_dashboard_time(value, tz, fmt))
@@ -220,6 +225,78 @@ def _load_issued_market_overlay(
         conn.close()
 
 
+@contextmanager
+def _route_offer_overlay(request, requested_date, tz):
+    """Local review only: hold complete book scope through response construction."""
+    books=getattr(request.app.state,"isolated_pending_review_books",None)
+    if books is None:
+        yield _load_issued_market_overlay(requested_date,tz),False
+        return
+    from sports_edge_tennis.dashboard.basic_access import _is_railway
+    from sports_edge_tennis.live.oddspapi import ODDSPAPI_PLAN_BOOKMAKERS
+    from sports_edge_tennis.live.pending_acquisition_review import (
+        PendingScopeBusy,resolve_issued_pair,lock_verified_pair)
+    from sports_edge_tennis.publication_control import load_publication_control_state
+    if _is_railway() or DEMO_MODE or not isinstance(books,(list,tuple)):
+        raise HTTPException(503,"isolated review unavailable",headers={"Cache-Control":"no-store"})
+    if tuple(books)!=ODDSPAPI_PLAN_BOOKMAKERS:
+        raise HTTPException(503,"invalid review scope",headers={"Cache-Control":"no-store"})
+    conn=_connect()
+    if conn is None:
+        raise HTTPException(503,"offer verification unavailable",headers={"Cache-Control":"no-store"})
+    try:
+        with conn.transaction():
+            conn.execute("SET LOCAL lock_timeout='500ms'")
+            conn.execute("SET LOCAL statement_timeout='3s'")
+            for book in sorted(books):
+                if conn.execute("""SELECT state FROM pending_book_scope_prototype
+                    WHERE bookmaker=%s FOR UPDATE""",(book,)).fetchone() is None:
+                    raise PendingScopeBusy("unregistered review scope")
+            def fence(conn,*,decision_id,match_id,offered_identity,reference_identity,cutoff):
+                pair=resolve_issued_pair(conn,decision_id=decision_id,match_id=match_id,
+                    offered_identity=offered_identity,reference_identity=reference_identity,cutoff=cutoff)
+                return bool(pair and set(pair).issubset(books) and lock_verified_pair(
+                    conn,match_id=match_id,offered_book=pair[0],reference_book=pair[1]))
+            overlays=get_current_offer_review(conn,requested_date,timezone_name=tz.iana,
+                current_at=_now_utc(),pending_review_fence=fence)
+            request.state.isolated_offer_review=True
+            yield overlays,True
+            # Do not return a constructed actionable body if control or lease
+            # changed during rendering. Cannot recall a body after this point.
+            now=_now_utc()
+            if any(d.current_offer_available is True for d in overlays.values()):
+                if (not load_publication_control_state(conn).enabled or any(
+                    d.current_offer_available is True and
+                    (d.current_offer_deadline is None or d.current_offer_deadline<=now)
+                    for d in overlays.values())):
+                    raise HTTPException(503,"offer verification expired",headers={"Cache-Control":"no-store"})
+    except (psycopg.Error,PendingScopeBusy,ValueError):
+        raise HTTPException(503,"offer verification unavailable",headers={"Cache-Control":"no-store"}) from None
+    finally:
+        conn.close()
+
+
+def _compose_route_picks(request,state,overlays,review):
+    if not review:
+        return build_today_picks(state.matches,overlays)
+    now=_now_utc()
+    picks=build_review_today_picks(state.matches,overlays,now=now)
+    deadlines=[p.current_offer_deadline for p in picks.picks if p.is_actionable_bet]
+    request.state.offer_budget_ms=max(0,min(30000,int(min(
+        ((d-now).total_seconds()*1000 for d in deadlines if d is not None),default=30000))))
+    return picks
+
+
+@app.middleware("http")
+async def isolated_offer_review_no_store(request,call_next):
+    response=await call_next(request)
+    if getattr(request.app.state,"isolated_pending_review_books",None) is not None and request.url.path.rstrip("/") in (
+        "/today","/value","/api/dashboard/today","/api/dashboard/value"):
+        response.headers["Cache-Control"]="private, no-store"
+        response.headers["Pragma"]="no-cache"
+    return response
+
+
 def _load_market_overlay(prediction_run_id: int | None):
     if DEMO_MODE:
         return build_demo_market_decisions()
@@ -358,6 +435,11 @@ def _pick_payload(pick) -> dict:
         "stake": pick.stake_text,
         "is_weak": pick.is_weak,
         "weak_reason": pick.weak_reason,
+        "current_offer_available": pick.current_offer_available,
+        "issued_price": str(pick.issued_price) if pick.issued_price is not None else None,
+        "issued_bookmaker": pick.issued_bookmaker,
+        "issued_at": pick.published_at.isoformat() if pick.issued_price is not None and pick.published_at else None,
+        "current_offer_deadline": pick.current_offer_deadline.isoformat() if pick.current_offer_deadline else None,
     }
 
 
@@ -380,25 +462,25 @@ def today(request: Request, date: str | None = Query(default=None)):
         return HTMLResponse("Invalid date", status_code=400)
 
     state = _load_state(requested_date, tz)
-    market_by_match = _load_issued_market_overlay(requested_date, tz)
-    today_picks = build_today_picks(state.matches, market_by_match)
-    no_bet_matches = [m for m in state.matches if m.manager_status == "NO_BET"]
-    return templates.TemplateResponse(
-        request,
-        "today.html",
-        {
-            "state": state,
-            "pres": pres,
-            "selected_date": requested_date,
-            "latest_activity": _latest_activity(),
-            "operational_health": _load_live_health(),
-            "today_picks": today_picks,
-            "no_bet_matches": no_bet_matches,
-            "demo_mode": DEMO_MODE,
-            "prev_date": requested_date.fromordinal(requested_date.toordinal() - 1),
-            "next_date": requested_date.fromordinal(requested_date.toordinal() + 1),
-        },
-    )
+    with _route_offer_overlay(request,requested_date,tz) as (market_by_match,review):
+        today_picks = _compose_route_picks(request,state,market_by_match,review)
+        no_bet_matches = [m for m in state.matches if m.manager_status == "NO_BET"]
+        return templates.TemplateResponse(
+            request,
+            "today.html",
+            {
+                "state": state,
+                "pres": pres,
+                "selected_date": requested_date,
+                "latest_activity": _latest_activity(),
+                "operational_health": _load_live_health(),
+                "today_picks": today_picks,
+                "no_bet_matches": no_bet_matches,
+                "demo_mode": DEMO_MODE,
+                "prev_date": requested_date.fromordinal(requested_date.toordinal() - 1),
+                "next_date": requested_date.fromordinal(requested_date.toordinal() + 1),
+            },
+        )
 
 
 @app.get("/value", response_class=HTMLResponse)
@@ -414,32 +496,33 @@ def value(
         return HTMLResponse("Invalid date", status_code=400)
 
     state = _load_state(requested_date, tz)
-    market_by_match = _load_issued_market_overlay(requested_date, tz)
-    today_picks = build_today_picks(state.matches, market_by_match)
-    # Wide-Spread tracking picks are shown on Today/Model Picks, never in the
-    # Value page's model-only table (they are not a market-value comparison).
-    model_only_picks = tuple(
-        p for p in today_picks.picks if p.kind == MODEL_PICK and not p.is_wide_spread
-    )
-    model_rows, model_pagination = paginate(
-        model_only_picks, page=model_page, page_size=DEFAULT_PAGE_SIZE
-    )
-    return templates.TemplateResponse(
-        request,
-        "value.html",
-        {
-            "state": state,
-            "pres": pres,
-            "selected_date": requested_date,
-            "latest_activity": _latest_activity(),
-            "demo_mode": DEMO_MODE,
-            "value_picks": [p for p in today_picks.picks if p.kind == VALUE_BET],
-            "blocked_picks": [p for p in today_picks.picks if p.kind == BLOCKED],
-            "model_only_picks": model_rows,
-            "model_pagination": model_pagination,
-            "page_url": lambda param, page: build_page_url(request, param, page),
-        },
-    )
+    with _route_offer_overlay(request,requested_date,tz) as (market_by_match,review):
+        today_picks = _compose_route_picks(request,state,market_by_match,review)
+        # Wide-Spread tracking picks are shown on Today/Model Picks, never in the
+        # Value page's model-only table (they are not a market-value comparison).
+        model_only_picks = tuple(
+            p for p in today_picks.picks if p.kind == MODEL_PICK and not p.is_wide_spread
+        )
+        model_rows, model_pagination = paginate(
+            model_only_picks, page=model_page, page_size=DEFAULT_PAGE_SIZE
+        )
+        return templates.TemplateResponse(
+            request,
+            "value.html",
+            {
+                "state": state,
+                "pres": pres,
+                "selected_date": requested_date,
+                "latest_activity": _latest_activity(),
+                "demo_mode": DEMO_MODE,
+                "value_picks": [p for p in today_picks.picks if p.kind == VALUE_BET and (not review or p.is_actionable_bet)],
+                "issued_history": [p for p in today_picks.picks if review and p.kind == VALUE_BET and not p.is_actionable_bet],
+                "blocked_picks": [p for p in today_picks.picks if p.kind == BLOCKED],
+                "model_only_picks": model_rows,
+                "model_pagination": model_pagination,
+                "page_url": lambda param, page: build_page_url(request, param, page),
+            },
+        )
 
 
 @app.get("/performance", response_class=HTMLResponse)
@@ -486,109 +569,122 @@ def api_today(request: Request, date: str | None = Query(default=None)):
     if requested_date is None:
         return JSONResponse({"error": "invalid date"}, status_code=400)
     state = _load_state(requested_date, tz)
-    market_by_match = _load_issued_market_overlay(requested_date, tz)
-    upcoming = _load_upcoming()
-    operational_health = _load_live_health()
-    today_picks = build_today_picks(state.matches, market_by_match)
-    payload = {
-        "date": state.run_date.isoformat() if state.run_date else None,
-        # Canonical timestamps stay timezone-aware ISO-8601 UTC. This block only
-        # tells a client how the calendar dates were resolved for display.
-        "display_timezone": {
-            "key": tz.key,
-            "iana": tz.iana,
-            "label": tz.display_label,
-        },
-        "picks": [_pick_payload(pick) for pick in today_picks.picks],
-        "pick_counts": {
-            "total": today_picks.total,
-            "value_bets": today_picks.value_bet_count,
-            "model_picks": today_picks.model_pick_count,
-            "blocked": today_picks.blocked_count,
-            "evaluated": today_picks.evaluated_count,
-            "qualified_model_picks": today_picks.qualified_model_pick_count,
-            "wide_spread_model_picks": today_picks.wide_spread_model_pick_count,
-            "total_model_picks": today_picks.total_model_pick_count,
-        },
-        "operational_health": (
-            {
-                "status": operational_health.status,
-                "freshness_state": operational_health.freshness_state,
-                "checked_at": operational_health.checked_at.isoformat(),
-                "latest_observation_at": (
-                    operational_health.latest_observation_at.isoformat()
-                    if operational_health.latest_observation_at
-                    else None
-                ),
-                "error_count": operational_health.error_count,
-            }
-            if operational_health
-            else None
-        ),
-        "kind": state.kind,
-        "run_status": state.run_status,
-        "as_of": state.as_of.isoformat() if state.as_of else None,
-        "matches": [
-            {
-                "player_1": m.player_1,
-                "player_2": m.player_2,
-                "tournament": m.tournament,
-                "competition_tier": pres.tier_label(m.competition_tier),
-                "scheduled_start": m.scheduled_start.isoformat() if m.scheduled_start else None,
-                "model_pick": m.selected_player,
-                "consensus_probability": pres.percent(m.consensus_probability),
-                "manager_status": m.manager_status,
-                "client_state": pres.client_state(
-                    m.manager_status,
-                    m.sharp_available,
-                    market_by_match.get(m.match_id).decision_status if market_by_match.get(m.match_id) else None,
-                ),
-                "client_state_label": pres.state_label(
-                    pres.client_state(
+    with _route_offer_overlay(request,requested_date,tz) as (market_by_match,review):
+        upcoming = _load_upcoming()
+        operational_health = _load_live_health()
+        today_picks = _compose_route_picks(request,state,market_by_match,review)
+        payload = {
+            "date": state.run_date.isoformat() if state.run_date else None,
+            # Canonical timestamps stay timezone-aware ISO-8601 UTC. This block only
+            # tells a client how the calendar dates were resolved for display.
+            "display_timezone": {
+                "key": tz.key,
+                "iana": tz.iana,
+                "label": tz.display_label,
+            },
+            "picks": [_pick_payload(pick) for pick in today_picks.picks],
+            "pick_counts": {
+                "total": today_picks.total,
+                "value_bets": today_picks.value_bet_count,
+                "model_picks": today_picks.model_pick_count,
+                "blocked": today_picks.blocked_count,
+                "evaluated": today_picks.evaluated_count,
+                "qualified_model_picks": today_picks.qualified_model_pick_count,
+                "wide_spread_model_picks": today_picks.wide_spread_model_pick_count,
+                "total_model_picks": today_picks.total_model_pick_count,
+            },
+            "operational_health": (
+                {
+                    "status": operational_health.status,
+                    "freshness_state": operational_health.freshness_state,
+                    "checked_at": operational_health.checked_at.isoformat(),
+                    "latest_observation_at": (
+                        operational_health.latest_observation_at.isoformat()
+                        if operational_health.latest_observation_at
+                        else None
+                    ),
+                    "error_count": operational_health.error_count,
+                }
+                if operational_health
+                else None
+            ),
+            "kind": state.kind,
+            "run_status": state.run_status,
+            "as_of": state.as_of.isoformat() if state.as_of else None,
+            "matches": [
+                {
+                    "player_1": m.player_1,
+                    "player_2": m.player_2,
+                    "tournament": m.tournament,
+                    "competition_tier": pres.tier_label(m.competition_tier),
+                    "scheduled_start": m.scheduled_start.isoformat() if m.scheduled_start else None,
+                    "model_pick": m.selected_player,
+                    "consensus_probability": pres.percent(m.consensus_probability),
+                    "manager_status": m.manager_status,
+                    "client_state": pres.client_state(
                         m.manager_status,
                         m.sharp_available,
                         market_by_match.get(m.match_id).decision_status if market_by_match.get(m.match_id) else None,
-                    )
-                ),
-                "player_1_price": str(m.player_1_price) if m.player_1_price else None,
-                "player_2_price": str(m.player_2_price) if m.player_2_price else None,
-                "offered_price": str(market_by_match[m.match_id].market_decimal_price)
-                if m.match_id in market_by_match and market_by_match[m.match_id].market_decimal_price is not None
-                else None,
-                "offered_bookmaker": market_by_match[m.match_id].price_bookmaker_code
-                if m.match_id in market_by_match
-                else None,
-                "edge_pct": pres.precise_percent(market_by_match[m.match_id].edge_pct)
-                if m.match_id in market_by_match
-                else "—",
-                "market_reason": pres.market_reason_explanation(market_by_match[m.match_id].reason_code)
-                if m.match_id in market_by_match
-                else None,
-            }
-            for m in state.matches
-        ],
-        "upcoming": [
-            {
-                "player_1": m.player_1,
-                "player_2": m.player_2,
-                "tournament": m.tournament,
-                "competition_tier": pres.tier_label(m.competition_tier),
-                "scheduled_start": m.scheduled_start.isoformat(),
-                "model_pick": m.selected_player,
-                "consensus_probability": pres.percent(m.consensus_probability),
-                "manager_status": m.manager_status,
-                "market_state": m.market_state,
-                "market_state_label": pres.state_label(m.market_state),
-                "offered_price": str(m.market_decimal_price) if m.market_decimal_price is not None else None,
-                "offered_bookmaker": m.price_bookmaker_code,
-                "edge_pct": pres.precise_percent(m.edge_pct),
-                "min_acceptable_odds": str(m.min_acceptable_odds) if m.min_acceptable_odds is not None else None,
-                "market_reason": pres.market_reason_explanation(m.market_reason_code),
-            }
-            for m in upcoming
-        ],
-    }
-    return JSONResponse(payload)
+                    ),
+                    "client_state_label": pres.state_label(
+                        pres.client_state(
+                            m.manager_status,
+                            m.sharp_available,
+                            market_by_match.get(m.match_id).decision_status if market_by_match.get(m.match_id) else None,
+                        )
+                    ),
+                    "player_1_price": str(m.player_1_price) if m.player_1_price else None,
+                    "player_2_price": str(m.player_2_price) if m.player_2_price else None,
+                    "offered_price": str(market_by_match[m.match_id].market_decimal_price)
+                    if m.match_id in market_by_match and market_by_match[m.match_id].market_decimal_price is not None
+                    else None,
+                    "offered_bookmaker": market_by_match[m.match_id].price_bookmaker_code
+                    if m.match_id in market_by_match
+                    else None,
+                    "edge_pct": pres.precise_percent(market_by_match[m.match_id].edge_pct)
+                    if m.match_id in market_by_match
+                    else "—",
+                    "market_reason": pres.market_reason_explanation(market_by_match[m.match_id].reason_code)
+                    if m.match_id in market_by_match
+                    else None,
+                }
+                for m in state.matches
+            ],
+            "upcoming": [
+                {
+                    "player_1": m.player_1,
+                    "player_2": m.player_2,
+                    "tournament": m.tournament,
+                    "competition_tier": pres.tier_label(m.competition_tier),
+                    "scheduled_start": m.scheduled_start.isoformat(),
+                    "model_pick": m.selected_player,
+                    "consensus_probability": pres.percent(m.consensus_probability),
+                    "manager_status": m.manager_status,
+                    "market_state": m.market_state,
+                    "market_state_label": pres.state_label(m.market_state),
+                    "offered_price": str(m.market_decimal_price) if m.market_decimal_price is not None else None,
+                    "offered_bookmaker": m.price_bookmaker_code,
+                    "edge_pct": pres.precise_percent(m.edge_pct),
+                    "min_acceptable_odds": str(m.min_acceptable_odds) if m.min_acceptable_odds is not None else None,
+                    "market_reason": pres.market_reason_explanation(m.market_reason_code),
+                }
+                for m in upcoming
+            ],
+        }
+        if review:
+            # Secondary fixture projections are not issued current offers.
+            for entry in [*payload["matches"],*payload["upcoming"]]:
+                for key in ("offered_price","offered_bookmaker","edge_pct","player_1_price",
+                            "player_2_price","min_acceptable_odds"):
+                    if key in entry:
+                        entry[key]=None
+                for key in ("client_state","market_state"):
+                    if key in entry:
+                        entry[key]="CURRENT_OFFER_UNVERIFIED"
+                for key in ("client_state_label","market_state_label"):
+                    if key in entry:
+                        entry[key]="Current offer unverified"
+        return JSONResponse(payload)
 
 
 @app.get("/api/dashboard/history")
@@ -618,27 +714,29 @@ def api_value(request: Request, date: str | None = Query(default=None)):
     if requested_date is None:
         return JSONResponse({"error": "invalid date"}, status_code=400)
     state = _load_state(requested_date, tz)
-    market_by_match = _load_issued_market_overlay(requested_date, tz)
-    today_picks = build_today_picks(state.matches, market_by_match)
-    return JSONResponse(
-        {
-            "date": state.run_date.isoformat() if state.run_date else None,
-            "display_timezone": {
-                "key": tz.key,
-                "iana": tz.iana,
-                "label": tz.display_label,
-            },
-            "value_bets": [
-                _pick_payload(p) for p in today_picks.picks if p.kind == VALUE_BET
-            ],
-            "blocked": [
-                _pick_payload(p) for p in today_picks.picks if p.kind == BLOCKED
-            ],
-            "model_picks_without_value": [
-                _pick_payload(p) for p in today_picks.picks if p.kind == MODEL_PICK
-            ],
-        }
-    )
+    with _route_offer_overlay(request,requested_date,tz) as (market_by_match,review):
+        today_picks = _compose_route_picks(request,state,market_by_match,review)
+        return JSONResponse(
+            {
+                "date": state.run_date.isoformat() if state.run_date else None,
+                "display_timezone": {
+                    "key": tz.key,
+                    "iana": tz.iana,
+                    "label": tz.display_label,
+                },
+                "value_bets": [
+                    _pick_payload(p) for p in today_picks.picks if p.kind == VALUE_BET and (not review or p.is_actionable_bet)
+                ],
+                **({"issued_history": [_pick_payload(p) for p in today_picks.picks
+                    if p.kind == VALUE_BET and not p.is_actionable_bet]} if review else {}),
+                "blocked": [
+                    _pick_payload(p) for p in today_picks.picks if p.kind == BLOCKED
+                ],
+                "model_picks_without_value": [
+                    _pick_payload(p) for p in today_picks.picks if p.kind == MODEL_PICK
+                ],
+            }
+        )
 
 
 @app.get("/api/dashboard/clv")

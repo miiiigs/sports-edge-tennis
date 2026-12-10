@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
+from collections.abc import Callable
 
 import psycopg
 
@@ -20,20 +21,19 @@ def publish_new_bet_decision(
     *,
     decision_id: int,
     published_at: datetime,
+    pending_review_fence: Callable[..., bool] | None = None,
 ) -> datetime:
     """Stamp a newly persisted final BET as client-published exactly once.
 
     Publication is intentionally narrower than decision persistence. Market has
-    already validated the offered price and source freshness at ``decision.as_of``.
-    This boundary therefore checks only snapshots that were not yet visible at
-    generation but became visible before publication. If the selected offered
-    market closes or its price drifts below the stored ``min_acceptable_odds`` in
-    that interval, publication fails closed.
+    already validated price and freshness at ``decision.as_of``. This boundary
+    checks new normalized observations and cutoff-visible raw suspension evidence.
+    If availability or the exact advertised price changes, publication fails
+    closed and requires a fresh decision rather than rewriting a stored one.
 
-    This preserves point-in-time historical replay semantics: a replay executed
-    later in wall-clock time is not rejected merely because its already-validated
-    historical quote is old. A genuinely newer observation in the replay/live
-    publication interval is still authoritative.
+    This preserves point-in-time historical replay semantics: use the supplied
+    publication timestamp, not today's wall clock. A newly issued offer cannot
+    cross the existing policy's quote expiry even if no newer observation exists.
 
     This helper never converts NO_BET/VETOED rows, never rewrites an existing
     publication timestamp, and never backfills historical rows implicitly.
@@ -51,7 +51,9 @@ def publish_new_bet_decision(
             selection_type::text,
             min_acceptable_odds,
             price_source_system,
-            price_bookmaker_code
+            price_bookmaker_code,
+            market_decimal_price,
+            market_policy_version_id
         FROM decisions
         WHERE decision_id = %s
         """,
@@ -69,6 +71,8 @@ def publish_new_bet_decision(
         min_acceptable_odds,
         price_source_system,
         price_bookmaker_code,
+        decision_price,
+        market_policy_version_id,
     ) = state
 
     if status != "BET":
@@ -93,8 +97,34 @@ def publish_new_bet_decision(
         or min_acceptable_odds is None
         or price_source_system is None
         or price_bookmaker_code is None
+        or decision_price is None
     ):
         raise PublicationError("BET decision is missing publication price lineage")
+
+    reference_rows = conn.execute(
+        """SELECT l.snapshot_role::text, o.odds_snapshot_id, o.source_system,
+                  o.bookmaker_code, o.selection_type::text, o.source_snapshot_id
+           FROM decision_odds_snapshots l
+           JOIN odds_snapshots o ON o.odds_snapshot_id=l.odds_snapshot_id
+           WHERE l.decision_id=%s AND l.snapshot_role IN
+               ('REFERENCE_PLAYER_1','REFERENCE_PLAYER_2')""",
+        (decision_id,),
+    ).fetchall()
+
+    # Explicit isolated review dependency only. Use the exact source/book
+    # identities from persisted lineage; do not guess provider aliases.
+    # The callback must keep both scope locks in this transaction through commit.
+    if pending_review_fence is not None:
+        by_role = {r[0]: r for r in reference_rows}
+        if len(reference_rows) != 2 or set(by_role) != {"REFERENCE_PLAYER_1","REFERENCE_PLAYER_2"}:
+            raise PublicationError("pending review reference lineage missing")
+        a,b = by_role["REFERENCE_PLAYER_1"],by_role["REFERENCE_PLAYER_2"]
+        if a[2:4] != b[2:4] or a[5] != b[5] or (a[4],b[4]) != ("PLAYER_1","PLAYER_2"):
+            raise PublicationError("pending review reference lineage inconsistent")
+        if not pending_review_fence(conn, decision_id=decision_id, cutoff=published_at, match_id=match_id,
+                offered_identity=(price_source_system,price_bookmaker_code),
+                reference_identity=(a[2],a[3])):
+            raise PublicationError("pending review market pair unavailable")
 
     # Market already validated snapshots for which BOTH source_observed_at and
     # as_of were <= decision_as_of. A snapshot is newly visible before publication
@@ -133,6 +163,76 @@ def publish_new_bet_decision(
             raise PublicationError("offered market closed before publication")
         if decimal_price < min_acceptable_odds:
             raise PublicationError("offered price is below min_acceptable_odds at publication")
+        if decimal_price != decision_price:
+            raise PublicationError("offered price changed before publication; fresh decision required")
+
+    # A provider can explicitly suspend a market without emitting a normalized
+    # quote. Reuse the cutoff-bounded raw-lineage guard at publication, rather
+    # than trusting the newer-normalized-row query alone. Do not rewrite history.
+    from sports_edge_tennis.market.persistence import load_match_winner_odds
+
+    current = [q for q in load_match_winner_odds(
+        conn, match_id=match_id, decision_as_of=published_at,
+    ) if q.selection_type == selection_type and q.source_system == price_source_system
+        and q.bookmaker_code == price_bookmaker_code]
+    if not current:
+        raise PublicationError("offered price evidence missing at publication")
+    latest = max(current, key=lambda q: (q.source_observed_at, q.as_of, q.odds_snapshot_id))
+    if latest.market_status != "OPEN":
+        raise PublicationError("offered market unavailable at publication")
+    if latest.decimal_price != decision_price:
+        raise PublicationError("offered price changed before publication; fresh decision required")
+
+    # Keep the offered observation bound to the original decision, just as
+    # for the reference pair. A same-price replacement is not evidence that
+    # the original offered generation remained valid or continuously active.
+    offered_rows = conn.execute(
+        """SELECT o.odds_snapshot_id, o.match_id, o.market_type::text,
+                  o.selection_type::text, o.source_system, o.bookmaker_code
+           FROM decision_odds_snapshots l
+           JOIN odds_snapshots o ON o.odds_snapshot_id=l.odds_snapshot_id
+           WHERE l.decision_id=%s AND l.snapshot_role='OFFERED_SELECTION'""",
+        (decision_id,),
+    ).fetchall()
+    if len(offered_rows) != 1 or tuple(offered_rows[0][1:]) != (
+            match_id, "MATCH_WINNER", selection_type, price_source_system, price_bookmaker_code):
+        raise PublicationError("offered price lineage inconsistent at publication")
+    if offered_rows[0][0] != latest.odds_snapshot_id:
+        raise PublicationError("offered observation changed before publication; fresh decision required")
+
+    # The decision's reference pair is also part of the commercial evidence.
+    # A new reference generation requires reassessment, even at equal prices:
+    # never publish against a mixed or withdrawn pair.
+    publication_quotes = load_match_winner_odds(
+        conn, match_id=match_id, decision_as_of=published_at)
+    validate_reference_at_publication(reference_rows, publication_quotes)
+
+    # Reapply the persisted policy at the publication clock, not the earlier
+    # decision clock. Match the customer deadline: expiry itself is unavailable.
+    # An unchanged price or absence of a new observation cannot extend it.
+    from sports_edge_tennis.market.persistence import load_market_policy_version
+    policy = load_market_policy_version(conn, market_policy_version_id=market_policy_version_id)
+    lifetime = timedelta(minutes=policy.odds_max_staleness_minutes)
+    reference_ids = {row[1] for row in reference_rows}
+    references = [q for q in publication_quotes if q.odds_snapshot_id in reference_ids]
+    if published_at >= latest.source_observed_at + lifetime:
+        raise PublicationError("offered quote expired before publication")
+    if any(published_at >= q.source_observed_at + lifetime for q in references):
+        raise PublicationError("reference quote expired before publication")
+
+    # A material fixture revision invalidates a previously evaluated binding,
+    # including when a subsequent version restores the original schedule.
+    # Check immediately before the final control check and publication update.
+    validate_fixture_at_publication(conn, match_id=match_id,
+        decision_as_of=decision_as_of, published_at=published_at)
+
+    # Preserve the runner's intentional HALT exception contract. A second
+    # check narrows the validation window, but does not serialize all writers.
+    control = load_publication_control_state(conn)
+    if not control.enabled:
+        raise PublicationHalted(
+            "publication halted by control state during final verification"
+        )
 
     row = conn.execute(
         """
@@ -153,6 +253,74 @@ def publish_new_bet_decision(
     # transition was lost or blocked unexpectedly. Fail closed rather than
     # reporting a published BET without durable evidence.
     raise PublicationError("BET decision could not be published")
+
+
+def validate_fixture_at_publication(conn, *, match_id, decision_as_of, published_at):
+    """Fence material fixture changes using the recorded decision and issue clocks.
+
+    Preserve historical replay compatibility: the semantic clock guard also
+    rejects changes recorded by a replay even if inserted today. Prefer the
+    baseline that was actually stored by the decision cutoff when it exists.
+    A newly persisted backdated version within the publication window is also
+    evidence requiring review, not permission to reuse the earlier decision.
+    This is not a transaction-commit visibility or concurrent-writer guarantee.
+    """
+    row = conn.execute("""
+        WITH baseline AS (
+            SELECT player_1_id,player_2_id,match_start_at,match_status,
+                   tour_scope,competition_tier,surface,round_code,best_of_sets,qualifying_flag,
+                   as_of,source_observed_at,match_version_id
+            FROM match_versions
+            WHERE match_id=%s AND as_of<=%s AND source_observed_at<=%s
+            ORDER BY (ingested_at<=%s AND created_at<=%s) DESC,
+                     as_of DESC,source_observed_at DESC,match_version_id DESC
+            LIMIT 1
+        )
+        SELECT b.match_start_at,b.match_status::text,
+               EXISTS (
+                   SELECT 1 FROM match_versions v
+                   WHERE v.match_id=%s
+                     AND v.as_of<=%s AND v.source_observed_at<=%s
+                     AND (
+                       (v.as_of>%s OR v.source_observed_at>%s)
+                       OR (v.ingested_at<=%s AND v.created_at<=%s
+                           AND (v.ingested_at>%s OR v.created_at>%s))
+                     )
+                     AND (v.player_1_id,v.player_2_id,v.match_start_at,v.match_status,
+                          v.tour_scope,v.competition_tier,v.surface,v.round_code,v.best_of_sets,v.qualifying_flag)
+                         IS DISTINCT FROM
+                         (b.player_1_id,b.player_2_id,b.match_start_at,b.match_status,
+                          b.tour_scope,b.competition_tier,b.surface,b.round_code,b.best_of_sets,b.qualifying_flag)
+               )
+        FROM baseline b
+    """, (match_id,decision_as_of,decision_as_of,decision_as_of,decision_as_of,
+          match_id,published_at,published_at,decision_as_of,decision_as_of,
+          published_at,published_at,decision_as_of,decision_as_of)).fetchone()
+    if row is None:
+        raise PublicationError("fixture evidence missing before publication")
+    start,status,changed = row
+    if start is None or start<=published_at or status!="SCHEDULED":
+        raise PublicationError("fixture not scheduled in the future at publication")
+    if changed:
+        raise PublicationError("material fixture revision before publication; fresh decision required")
+
+
+def validate_reference_at_publication(rows, quotes):
+    by_role = {r[0]:r for r in rows}
+    if len(rows) != 2 or set(by_role) != {"REFERENCE_PLAYER_1", "REFERENCE_PLAYER_2"}:
+        raise PublicationError("reference pair lineage missing at publication")
+    a,b = (by_role["REFERENCE_PLAYER_1"],by_role["REFERENCE_PLAYER_2"])
+    if a[2:4] != b[2:4] or a[5] != b[5] or (a[4],b[4]) != ("PLAYER_1","PLAYER_2"):
+        raise PublicationError("reference pair lineage inconsistent at publication")
+    for role in (a,b):
+        candidates = [q for q in quotes if (q.source_system,q.bookmaker_code,q.selection_type)==tuple(role[2:5])]
+        if not candidates:
+            raise PublicationError("reference price evidence missing at publication")
+        latest = max(candidates,key=lambda q:(q.source_observed_at,q.as_of,q.odds_snapshot_id))
+        if latest.market_status != "OPEN":
+            raise PublicationError("reference market unavailable at publication")
+        if latest.odds_snapshot_id != role[1]:
+            raise PublicationError("reference observation changed before publication; fresh decision required")
 
 
 __all__ = ["PublicationError", "PublicationHalted", "publish_new_bet_decision"]

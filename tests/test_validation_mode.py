@@ -103,6 +103,9 @@ def _wire_validation_main(monkeypatch):
         lambda conn, configured, *, env: _primary_decision(),
     )
     monkeypatch.setattr(production_batch.psycopg, "connect", _Connect())
+    monkeypatch.setattr(production_batch, "_verify_existing_runner_schema",
+                        lambda conn, **kwargs: {"checks":{"required":True},
+                        "sentinels_ready":True,"publication_control":"HALT"})
     monkeypatch.setattr(production_batch, "_ensure_quarter_kelly_schema", lambda conn: "EXISTING")
     monkeypatch.setattr(production_batch, "_ensure_publication_control_schema", lambda conn: "EXISTING")
     monkeypatch.setattr(
@@ -294,3 +297,36 @@ def test_pending_refresh_failure_preserves_settlement_and_warns(monkeypatch):
     monkeypatch.setattr(production_batch, "_live_operational_health_cycle", lambda *a, **k: called.append(k["terminal_reason"]))
     assert production_batch.main([]) == 0
     assert called == ["settlement", "PENDING_REFRESH_UNAVAILABLE"]
+
+
+def test_runner_schema_preflight_blocks_missing_schema_without_bootstrap(monkeypatch, capsys):
+    _wire_validation_main(monkeypatch)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("bootstrap or live acquisition must not execute")
+    for name in ("_ensure_quarter_kelly_schema", "_ensure_publication_control_schema",
+                 "ensure_model_identity_bridge_schema","_ensure_strict_manager_v2_schema",
+                 "_ensure_prediction_abstention_reason_schema",
+                 "_ensure_tournament_identity_corrections_schema",
+                 "_ensure_provider_fixture_metadata_schema","_ensure_a3_support_diagnostics_schema",
+                 "_ensure_oddspapi_ledger_schema","live_batch_main","_resolve_provider_decision"):
+        monkeypatch.setattr(production_batch,name,forbidden)
+    monkeypatch.setattr(production_batch,"_verify_existing_runner_schema",
+        lambda conn, **kwargs: {"checks":{"oddspapi_ledger":False},
+                               "sentinels_ready":False,"publication_control":"HALT"})
+    assert production_batch.main([])==2
+    assert "mode=VERIFY_ONLY missing=oddspapi_ledger" in capsys.readouterr().out
+
+
+def test_runner_schema_ready_path_does_not_invoke_explicit_bootstrap(monkeypatch, capsys):
+    _wire_validation_main(monkeypatch)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("migration bootstrap must not execute")
+    for name in ("_ensure_quarter_kelly_schema", "_ensure_publication_control_schema",
+                 "ensure_model_identity_bridge_schema","_ensure_strict_manager_v2_schema",
+                 "_ensure_prediction_abstention_reason_schema",
+                 "_ensure_tournament_identity_corrections_schema",
+                 "_ensure_provider_fixture_metadata_schema","_ensure_a3_support_diagnostics_schema",
+                 "_ensure_oddspapi_ledger_schema"):
+        monkeypatch.setattr(production_batch,name,forbidden)
+    assert production_batch.main([])==0
+    assert "SCHEMA_PREFLIGHT status=EXISTING mode=VERIFY_ONLY" in capsys.readouterr().out

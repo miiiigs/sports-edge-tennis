@@ -44,7 +44,7 @@ def fetch_oddspapi_tennis_fixtures(
     *,
     from_at: datetime,
     to_at: datetime,
-    bookmakers: Sequence[str] = (ODDSPAPI_SHARP_BOOKMAKER,),
+    bookmakers: Sequence[str] | None = (ODDSPAPI_SHARP_BOOKMAKER,),
     timeout: float = DEFAULT_TIMEOUT,
     base_url: str = ODDSPAPI_BASE_URL,
     clock: callable | None = None,
@@ -66,20 +66,25 @@ def fetch_oddspapi_tennis_fixtures(
         "from": _iso_z(from_at),
         "to": _iso_z(to_at),
         "statusId": 0,
-        "hasOdds": "true",
-        "bookmakers": ",".join(_clean_bookmakers(bookmakers)),
         "language": "en",
     }
+    # Identity discovery must not require an existing quote or a particular
+    # bookmaker. None explicitly selects the unpriced fixture discovery path;
+    # preserve the legacy filtered transport for other callers.
+    if bookmakers is not None:
+        params["hasOdds"] = "true"
+        params["bookmakers"] = ",".join(_clean_bookmakers(bookmakers))
+    receipts = []
     payload = _get_json(
         f"{base_url.rstrip('/')}/fixtures",
         params=params,
         timeout=timeout,
         label="oddspapi fixtures",
         ledger=ledger,
+        receipt_clock=clock,
+        receipt_sink=receipts.append,
     )
-    received_at = clock()
-    rows = _fixture_list(payload)
-    return received_at, rows
+    return receipts[-1], _fixture_list(payload)
 
 
 def fetch_oddspapi_tennis_odds_by_tournaments(
@@ -115,6 +120,7 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
         "verbosity": 3,
         "oddsFormat": "decimal",
     }
+    receipts = []
     payload = _get_json(
         f"{base_url.rstrip('/')}/odds-by-tournaments",
         params=params,
@@ -123,9 +129,10 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
         ledger=ledger,
         bookmaker=book,
         chunk_size=len(ids),
+        receipt_clock=clock,
+        receipt_sink=receipts.append,
     )
-    received_at = clock()
-    return received_at, _fixture_list(payload)
+    return receipts[-1], _fixture_list(payload)
 
 
 _FALLBACK_STAT_KEYS = (
@@ -179,6 +186,14 @@ def fetch_oddspapi_tennis_odds_for_books(
     received_at: datetime | None = None
     first = True
 
+    def _record_receipt(chunk_rows, book, receipt):
+        # Local transport evidence, never a supplier generation or change time.
+        # Overwrite the reserved field even if a provider response contains it.
+        if receipt.tzinfo is None or receipt.utcoffset() is None:
+            raise ValueError("board receipt must be timezone-aware")
+        for row in chunk_rows:
+            rows.append({**row, "_brazzy365_request_receipts": {book: receipt.isoformat()}})
+
     def _pace() -> None:
         nonlocal first
         if not first:
@@ -202,7 +217,7 @@ def fetch_oddspapi_tennis_odds_for_books(
                 )
                 requests_used += 1
                 stats["batch_requests"] += 1
-                rows.extend(chunk_rows)
+                _record_receipt(chunk_rows, book, received_at)
                 continue
             except TransportError as exc:
                 requests_used += 1
@@ -233,13 +248,36 @@ def fetch_oddspapi_tennis_odds_for_books(
                         ledger=ledger,
                     )
                     stats["fallback_ok"] += 1
-                    rows.extend(chunk_rows)
+                    _record_receipt(chunk_rows, book, received_at)
                 except TransportError as inner:
                     if inner.kind == "HTTP_404":
                         stats["fallback_404"] += 1
                         continue
                     raise
     return received_at or (clock or _utc_now)(), rows, requests_used
+
+
+def _board_binding_conflicts(anchor: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    # Sparse repeated identity is allowed by the existing discovery/cache
+    # contract; a contradictory explicit identity is never silently erased.
+    for key in ("sportId", "tournamentId", "participant1Id", "participant2Id"):
+        a, b = anchor.get(key), row.get(key)
+        if a is not None and b is not None and str(a).strip() != str(b).strip():
+            return True
+    if anchor.get("startTime") is not None and row.get("startTime") is not None:
+        try:
+            if _parse_timestamp(anchor["startTime"], "bad anchor") != _parse_timestamp(row["startTime"], "bad board"):
+                return True
+        except ValueError:
+            return True
+    return False
+
+
+def _hold_book(reason: str, payloads: Sequence[Any]) -> dict[str, Any]:
+    # Local provenance, not a fabricated supplier suspension flag. Preserve
+    # conflicting inputs for the existing raw observation persistence route.
+    return {"_brazzy365_market_hold": reason,
+            "_brazzy365_conflicting_book_payloads": list(payloads)}
 
 
 def merge_oddspapi_odds_books(
@@ -262,52 +300,112 @@ def merge_oddspapi_odds_books(
     Rows without a trusted identity are dropped (fail closed).
     """
     discovery: dict[str, dict[str, Any]] = {}
+    discovery_states: dict[str, list[Any]] = {}
+    disputed = set()
     for row in fixture_rows:
-        fixture_id = str(row.get("fixtureId") or "").strip()
-        if fixture_id and fixture_id not in discovery:
-            discovery[fixture_id] = dict(row)
-
-    trusted = {
-        str(value).strip()
-        for value in (trusted_fixture_ids or ())
-        if str(value).strip()
-    }
-
-    identity_keys = {
-        "fixtureId",
-        "sportId",
-        "tournamentId",
-        "participant1Id",
-        "participant1Name",
-        "participant2Id",
-        "participant2Name",
-        "startTime",
-        "externalProviders",
-    }
-    merged: dict[str, dict[str, Any]] = {}
-    for row in odds_rows:
         fixture_id = str(row.get("fixtureId") or "").strip()
         if not fixture_id:
             continue
-        base = discovery.get(fixture_id)
-        if base is None:
-            if fixture_id not in trusted:
-                continue
-            base = dict(row)
-        target = merged.setdefault(fixture_id, dict(base))
-        for key, value in row.items():
-            if key == "bookmakerOdds" or key in identity_keys:
-                continue
-            target[key] = value
-        books = row.get("bookmakerOdds")
-        if isinstance(books, Mapping):
-            existing = target.get("bookmakerOdds")
-            if not isinstance(existing, dict):
-                existing = {}
-                target["bookmakerOdds"] = existing
-            for slug, book_payload in books.items():
-                existing[str(slug)] = book_payload
-    return list(merged.values())
+        if "statusId" in row:
+            discovery_states.setdefault(fixture_id, []).append(row["statusId"])
+        if fixture_id in discovery:
+            if _board_binding_conflicts(discovery[fixture_id], row):
+                disputed.add(fixture_id)
+        else:
+            discovery[fixture_id] = dict(row)
+
+    trusted = {str(value).strip() for value in (trusted_fixture_ids or ())
+               if str(value).strip()}
+    identity_keys = {
+        "fixtureId", "sportId", "tournamentId",
+        "participant1Id", "participant1Name", "participant2Id",
+        "participant2Name", "startTime", "externalProviders",
+    }
+    grouped: dict[str, list[Mapping[str, Any]]] = {}
+    for row in odds_rows:
+        fixture_id = str(row.get("fixtureId") or "").strip()
+        if fixture_id and (fixture_id in discovery or fixture_id in trusted):
+            grouped.setdefault(fixture_id, []).append(row)
+    merged = []
+    for fixture_id, rows in grouped.items():
+        base = discovery.get(fixture_id, rows[0])
+        target = dict(base)
+        # Compare BEFORE overwriting identity. Warm-cache conflicts hold all
+        # represented books rather than selecting one version by arrival order.
+        binding_bad = fixture_id in disputed or any(
+            _board_binding_conflicts(base, row) for row in rows
+        )
+        # Also compare board pairs in case discovery is sparse.
+        binding_bad = binding_bad or any(
+            _board_binding_conflicts(left, right)
+            for i, left in enumerate(rows) for right in rows[i+1:]
+        )
+        # Explicit state disagreement is not resolved by arrival order. A
+        # sparse board can omit status, but conflicting/invalid supplied
+        # values cannot be silently replaced by another bookmaker's state.
+        states = discovery_states.get(fixture_id, []) + [
+            row["statusId"] for row in rows if "statusId" in row
+        ]
+        state_bad = bool(states) and (
+            any(type(value) is not int for value in states)
+            or any(value != states[0] for value in states[1:])
+        )
+        by_book: dict[str, list[Any]] = {}
+        receipts_by_book: dict[str, list[datetime | None]] = {}
+        tagged = any("_brazzy365_request_receipts" in row for row in rows)
+        for row in rows:
+            for key, value in row.items():
+                if key not in ("bookmakerOdds", "_brazzy365_request_receipts",
+                               "_brazzy365_book_receipts") and key not in identity_keys:
+                    target[key] = value
+            books = row.get("bookmakerOdds")
+            if isinstance(books, Mapping):
+                for slug, payload in books.items():
+                    slug = str(slug)
+                    by_book.setdefault(slug, []).append(payload)
+                    if tagged:
+                        clocks = row.get("_brazzy365_request_receipts")
+                        receipt = None
+                        if isinstance(clocks, Mapping) and isinstance(clocks.get(slug), str):
+                            try:
+                                receipt = _parse_timestamp(clocks[slug], "invalid local receipt")
+                            except (TypeError, ValueError):
+                                pass
+                        receipts_by_book.setdefault(slug, []).append(receipt)
+        result_books = {}
+        merged_receipts = {}
+        # Preserve existing discovery books only when actually repeated in
+        # board rows: do not relabel discovery-only odds as a fresh board.
+        for slug, payloads in by_book.items():
+            clocks = receipts_by_book.get(slug, [])
+            receipt_bad = tagged and (not clocks or any(c is None for c in clocks))
+            if tagged and not receipt_bad:
+                merged_receipts[slug] = min(clocks).isoformat()
+            if receipt_bad:
+                result_books[slug] = _hold_book("REQUEST_RECEIPT_UNPROVEN", payloads)
+            elif binding_bad:
+                result_books[slug] = _hold_book("IDENTITY_CONFLICT", payloads)
+            elif state_bad:
+                result_books[slug] = _hold_book("FIXTURE_STATE_CONFLICT", payloads)
+            elif any(p != payloads[0] for p in payloads[1:]):
+                result_books[slug] = _hold_book("UNORDERED_BOOK_CONFLICT", payloads)
+            else:
+                result_books[slug] = payloads[0]
+        if binding_bad:
+            target["_brazzy365_conflicting_board_bindings"] = [
+                {k: row[k] for k in sorted(identity_keys) if k in row}
+                for row in rows
+            ]
+        if state_bad:
+            target["_brazzy365_conflicting_fixture_states"] = states
+            target.pop("statusId", None)
+        target.pop("_brazzy365_request_receipts", None)
+        target.pop("_brazzy365_book_receipts", None)
+        if tagged:
+            target["_brazzy365_book_receipts"] = merged_receipts
+        target["bookmakerOdds"] = result_books
+        merged.append(target)
+    return merged
 
 
 def merge_oddspapi_fixture_odds(
@@ -321,41 +419,7 @@ def merge_oddspapi_fixture_odds(
     authoritative for participants, start time, tournament, sport, and external
     provider links; the odds row overlays price/status fields.
     """
-    discovery: dict[str, dict[str, Any]] = {}
-    for row in fixture_rows:
-        fixture_id = str(row.get("fixtureId") or "").strip()
-        if fixture_id and fixture_id not in discovery:
-            discovery[fixture_id] = dict(row)
-
-    merged: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for row in odds_rows:
-        fixture_id = str(row.get("fixtureId") or "").strip()
-        if not fixture_id or fixture_id in seen:
-            continue
-        base = discovery.get(fixture_id)
-        if base is None:
-            continue
-        combined = dict(base)
-        combined.update(dict(row))
-        # Identity fields stay governed by fixture discovery even when an odds
-        # response happens to repeat them with a different omission/shape.
-        for key in (
-            "fixtureId",
-            "sportId",
-            "tournamentId",
-            "participant1Id",
-            "participant1Name",
-            "participant2Id",
-            "participant2Name",
-            "startTime",
-            "externalProviders",
-        ):
-            if key in base:
-                combined[key] = base[key]
-        merged.append(combined)
-        seen.add(fixture_id)
-    return merged
+    return merge_oddspapi_odds_books(fixture_rows, odds_rows)
 
 
 def parse_oddspapi_tennis_fixture(
@@ -462,7 +526,18 @@ def _get_json(
     ledger: Any | None = None,
     bookmaker: str | None = None,
     chunk_size: int | None = None,
+    receipt_clock: Any = None,
+    receipt_sink: Any = None,
 ) -> Any:
+    # Only explicit request scope metadata; never the URL, API key, headers,
+    # response payload, player names, prices, or exception messages.
+    scope = {k:params[k] for k in ("sportId","from","to","statusId","hasOdds",
+                                  "bookmakers","tournamentIds","bookmaker") if k in params}
+    def trace(stage, **fields):
+        callback = getattr(ledger, "trace_attempt", None)
+        if callable(callback):
+            callback(stage=stage, ledger_id=ledger_id, endpoint=label,
+                     retry_sequence=attempt-1, **fields)
     max_attempts = 3
     for attempt in range(1, max_attempts + 1):
         ledger_id: int | None = None
@@ -473,6 +548,7 @@ def _get_json(
                 chunk_size=chunk_size,
                 retry_sequence=attempt - 1,
             )
+        trace("REQUEST_START", at=_utc_now().isoformat(), scope=scope)
         try:
             response = requests.get(url, params=dict(params), timeout=timeout)
         except requests.exceptions.Timeout as exc:
@@ -483,13 +559,28 @@ def _get_json(
             if ledger_id is not None:
                 ledger.record(ledger_id, success=False, error_kind="NETWORK", retry_sequence=attempt - 1)
             raise TransportError("NETWORK", f"{label} request failed") from exc
+        receipt = (receipt_clock or _utc_now)()
+        if receipt.tzinfo is None or receipt.utcoffset() is None:
+            raise ValueError("aware response receipt required")
+        trace("HTTP_RECEIPT", at=receipt.isoformat(), http_status=response.status_code)
         if response.status_code == 200:
+            try:
+                payload = response.json()
+                # Validate the envelope before the ledger can claim successful
+                # parsing. A malformed mixed list cannot silently lose rows.
+                rows = _fixture_list(payload)
+            except (ValueError, TransportError) as exc:
+                if ledger_id is not None:
+                    ledger.record(ledger_id, success=False, http_status=200,
+                                  error_kind="PARSE", retry_sequence=attempt - 1)
+                trace("PARSE_REJECTED", at=_utc_now().isoformat())
+                raise TransportError("PARSE", f"{label} response was not valid fixture JSON") from exc
             if ledger_id is not None:
                 ledger.record(ledger_id, success=True, http_status=200, retry_sequence=attempt - 1)
-            try:
-                return response.json()
-            except ValueError as exc:
-                raise TransportError("PARSE", f"{label} response was not valid JSON") from exc
+            trace("PARSE_ACCEPTED", at=_utc_now().isoformat(), row_count=len(rows))
+            if receipt_sink is not None:
+                receipt_sink(receipt)
+            return payload
         if attempt < max_attempts and (
             response.status_code == 429 or 500 <= response.status_code < 600
         ):
@@ -523,14 +614,14 @@ def _get_json(
 
 
 def _fixture_list(payload: Any) -> list[dict[str, Any]]:
-    if isinstance(payload, list):
-        return [dict(row) for row in payload if isinstance(row, Mapping)]
     if isinstance(payload, Mapping):
         if payload.get("fixtureId") is not None:
             return [dict(payload)]
-        fixtures = payload.get("fixtures")
-        if isinstance(fixtures, list):
-            return [dict(row) for row in fixtures if isinstance(row, Mapping)]
+        payload = payload.get("fixtures")
+    if isinstance(payload, list):
+        if any(not isinstance(row, Mapping) for row in payload):
+            raise TransportError("PARSE", "oddspapi response contained malformed fixture rows")
+        return [dict(row) for row in payload]
     raise TransportError("PARSE", "oddspapi response did not contain fixture rows")
 
 
