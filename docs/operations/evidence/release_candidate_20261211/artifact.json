@@ -1,122 +1,132 @@
 {
+  "acceptance": {
+    "activation_controls": "TENNIS_REFERENCE_GUARD=revision + TENNIS_REFERENCE_RECOVERY_EPOCH + TENNIS_AGENT2_EVIDENCE_CAPTURE=1 + 40-char revision; fail-closed",
+    "application_rollback_rehearsal": {
+      "command": "python ops/validation/application_rollback_rehearsal.py --previous-source ...",
+      "database_downgraded": false,
+      "evidence": "application-rollback-rehearsal.json",
+      "halt_observed": true,
+      "migration_head": "0029",
+      "ok": true,
+      "previous_revision": "b69fec7f4509bb3c39f85ae72569a7f5d19aff20",
+      "row_counts_unchanged": true,
+      "schema_unchanged": true
+    },
+    "continuous_fixture_to_settlement_trace": "tests/test_final_bet_publication.py::test_continuous_fixture_prediction_pricing_publication_settlement_trace",
+    "daily_completeness_export": {
+      "command": "python ops/validation/daily_completeness_export.py --dsn ... --day YYYY-MM-DD",
+      "evidence": "daily-completeness-synthetic-pg18.json",
+      "executed_on_disposable_postgres": 18,
+      "independent_verification": null,
+      "module": "sports_edge_tennis.validation.daily_completeness",
+      "official_denominator": null,
+      "operational_acceptance": false
+    },
+    "deployed_dashboard_3ca20c2_compatibility": "deployed-dashboard-3ca20c2-compat.json",
+    "deployed_runner_27905a6_compatibility": "deployed-runner-27905a6-compat.json",
+    "full_suite_disposable_postgresql": {
+      "command": "TEST_POSTGRES_DSN=... python -m pytest -q",
+      "failed": 0,
+      "note": "Clean run at the release commit. No failures.",
+      "passed": 3581,
+      "previous_failures_resolved": [
+        "tests/test_production_batch_staging_postgres.py::test_staging_production_batch_failover_then_recovery",
+        "tests/test_runner_release_preflight.py::test_reference_preflight_detects_missing_policy_without_seeding",
+        "tests/test_integrated_real_writer_routes.py::test_combined_real_writer_and_customer_routes[schedule_revision]"
+      ],
+      "seconds": 1043.1,
+      "skipped": 39
+    },
+    "generation_guard_measurement": {
+      "oracle_capture_ms": 299.46,
+      "oracle_guarded_write_ms": 301.4,
+      "relation_rows": 20000,
+      "revision_capture_ms": 3.62,
+      "revision_guarded_write_ms": 5.68,
+      "six_write_cycle_ms": 37.58
+    },
+    "integrated_scenario_matrix": {
+      "command": "TEST_POSTGRES_DSN=... python ops/validation/integrated_acceptance_matrix.py",
+      "evidence": "integrated-acceptance.json",
+      "revision": "95b8bb8ddc97ce248275797318db47ab7bef4fb1",
+      "scenarios": 10,
+      "scenarios_passed": 10,
+      "tests_passed": 297
+    },
+    "migration_acceptance": {
+      "command": "python ops/validation/migration_acceptance.py --dsn ... --confirm-disposable",
+      "ok": true,
+      "postgres16": "migration-acceptance-pg16.json",
+      "postgres18": "migration-acceptance-pg18.json"
+    },
+    "publication_gate": {
+      "default": "FAIL_CLOSED",
+      "empty_history_enabled": false,
+      "obsolete_enable_recovery": "TENNIS_PUBLICATION_RECOVERY_EPOCH; latest ENABLE before epoch is obsolete",
+      "publication_raises": "PublicationHalted",
+      "release_gate_requires_latest_action": "HALT"
+    },
+    "recovery_rehearsal": {
+      "command": "python ops/security/backup_restore_rehearsal.py --container rc-dec11-pg18",
+      "dump_bytes": 382465,
+      "dump_sha256": "41be5199db799803244af702528958bf896218bb69498f4a08e9b942adc68414",
+      "evidence": "recovery-rehearsal-pg18.json",
+      "ok": true,
+      "postgres": 18,
+      "restore_seconds": 2.083,
+      "row_total": 58,
+      "tables": 56
+    },
+    "schema_and_permissions_0027_0029": "recovery-rehearsal-pg18.json; security acceptance permission test",
+    "unit_suite_no_database": {
+      "command": "python -m pytest -q",
+      "failed": 0,
+      "passed": 2585,
+      "seconds": 102.5,
+      "skipped": 1024
+    }
+  },
   "artifact": {
-    "kind": "python-wheel",
-    "name": "sports_edge_tennis-0.1.0-py3-none-any.whl",
-    "bytes": 1339115,
-    "sha256": "e2b7ef8de2f5e5a562936e15ad2aedce455665095b7370274cff899fe9fce9f7",
+    "bytes": 1340441,
     "dashboard_package_data_verified": true,
     "dashboard_static_files": 4,
     "dashboard_template_files": 9,
-    "new_module_present": "sports_edge_tennis/validation/daily_completeness.py"
+    "kind": "python-wheel",
+    "name": "sports_edge_tennis-0.1.0-py3-none-any.whl",
+    "new_module_present": "sports_edge_tennis/validation/daily_completeness.py",
+    "sha256": "c704783e3ef4c5ca49df2658d793af93c4a41ac428014a074f1a3d62ebabace1"
+  },
+  "authorization": {
+    "credentials_rotated": false,
+    "deployed": false,
+    "models_promoted": false,
+    "production_migrated": false,
+    "publication_enabled": false,
+    "pushed": false,
+    "remote_ci_submitted": false
   },
   "candidate": {
-    "branch": "release/dec11-integrated-candidate",
-    "commit": "ea7ea575885733ba801b7e1d2a5902728fd6ecfe",
-    "tree": "da255457d327e06a58b646e39eebe65d5e15a773",
     "base_lineage": {
       "pr444": "b69fec7f4509bb3c39f85ae72569a7f5d19aff20",
       "pr451": "cc0103631954859096cdc9976f855ce1ea14d01e",
       "pr456": "8db9ba90c98c6874db019751af4b91cd813c52b1"
     },
-    "commits_over_pr444": 174,
-    "files_changed_over_pr444": 141,
-    "insertions_over_pr444": 28236,
-    "deletions_over_pr444": 2608,
-    "migration_head": "0029_input_generation_revisions"
+    "branch": "release/dec11-integrated-candidate",
+    "commit": "95b8bb8ddc97ce248275797318db47ab7bef4fb1",
+    "commits_over_pr444": 176,
+    "deletions_over_pr444": 2598,
+    "files_changed_over_pr444": 146,
+    "insertions_over_pr444": 29238,
+    "migration_head": "0029_input_generation_revisions",
+    "tree": "2e38e5d31ede3c3dd19ca92aa1a83ba60c0a0486"
   },
   "environment": {
-    "python": "3.13.5",
-    "platform": "win32",
     "dependency_freeze": "acceptance-environment-freeze.txt",
-    "postgres_test_servers": ["16", "18"]
-  },
-  "acceptance": {
-    "unit_suite_no_database": {
-      "command": "python -m pytest -q",
-      "passed": 2585,
-      "skipped": 1024,
-      "failed": 0,
-      "seconds": 102.5
-    },
-    "full_suite_disposable_postgresql": {
-      "command": "TEST_POSTGRES_DSN=... python -m pytest -q",
-      "passed": 3570,
-      "skipped": 39,
-      "failed": 0,
-      "seconds": 1660.4,
-      "note": "Clean serialized rerun at the committed revision. One earlier run under concurrent host load hit a transient Windows socket WinError 10053 in tests/test_forward_original_collector.py; that module passed in isolation and in this rerun, so it is an environment flake, not a revision defect.",
-      "previous_failures_resolved": [
-        "tests/test_production_batch_staging_postgres.py::test_staging_production_batch_failover_then_recovery",
-        "tests/test_runner_release_preflight.py::test_reference_preflight_detects_missing_policy_without_seeding",
-        "tests/test_integrated_real_writer_routes.py::test_combined_real_writer_and_customer_routes[schedule_revision]"
-      ]
-    },
-    "integrated_scenario_matrix": {
-      "command": "TEST_POSTGRES_DSN=... python ops/validation/integrated_acceptance_matrix.py",
-      "scenarios": 10,
-      "scenarios_passed": 10,
-      "tests_passed": 297,
-      "evidence": "integrated-acceptance.json"
-    },
-    "migration_acceptance": {
-      "command": "python ops/validation/migration_acceptance.py --dsn ... --confirm-disposable",
-      "postgres16": "migration-acceptance-pg16.json",
-      "postgres18": "migration-acceptance-pg18.json",
-      "ok": true
-    },
-    "recovery_rehearsal": {
-      "command": "python ops/security/backup_restore_rehearsal.py --container rc-dec11-pg18",
-      "postgres": 18,
-      "ok": true,
-      "tables": 56,
-      "row_total": 58,
-      "dump_bytes": 382465,
-      "dump_sha256": "41be5199db799803244af702528958bf896218bb69498f4a08e9b942adc68414",
-      "restore_seconds": 2.083,
-      "evidence": "recovery-rehearsal-pg18.json"
-    },
-    "application_rollback_rehearsal": {
-      "command": "python ops/validation/application_rollback_rehearsal.py --previous-source ...",
-      "previous_revision": "b69fec7f4509bb3c39f85ae72569a7f5d19aff20",
-      "migration_head": "0029",
-      "ok": true,
-      "database_downgraded": false,
-      "schema_unchanged": true,
-      "row_counts_unchanged": true,
-      "halt_observed": true,
-      "evidence": "application-rollback-rehearsal.json"
-    },
-    "publication_gate": {
-      "default": "FAIL_CLOSED",
-      "empty_history_enabled": false,
-      "publication_raises": "PublicationHalted",
-      "release_gate_requires_latest_action": "HALT"
-    },
-    "daily_completeness_export": {
-      "module": "sports_edge_tennis.validation.daily_completeness",
-      "command": "python ops/validation/daily_completeness_export.py --dsn ... --day YYYY-MM-DD",
-      "executed_on_disposable_postgres": 18,
-      "evidence": "daily-completeness-synthetic-pg18.json",
-      "official_denominator": null,
-      "independent_verification": null,
-      "operational_acceptance": false
-    },
-    "generation_guard_measurement": {
-      "relation_rows": 20000,
-      "oracle_capture_ms": 299.46,
-      "oracle_guarded_write_ms": 301.4,
-      "revision_capture_ms": 3.62,
-      "revision_guarded_write_ms": 5.68,
-      "six_write_cycle_ms": 37.58
-    }
-  },
-  "authorization": {
-    "pushed": false,
-    "remote_ci_submitted": false,
-    "deployed": false,
-    "production_migrated": false,
-    "publication_enabled": false,
-    "credentials_rotated": false,
-    "models_promoted": false
+    "platform": "win32",
+    "postgres_test_servers": [
+      "16",
+      "18"
+    ],
+    "python": "3.13.5"
   }
 }

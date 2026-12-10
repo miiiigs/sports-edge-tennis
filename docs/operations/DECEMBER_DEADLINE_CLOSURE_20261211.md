@@ -38,7 +38,7 @@ Candidate: branch `release/dec11-integrated-candidate`, commit
 ### Executed tests
 
 - `pytest -q` without a DSN: **2 585 passed, 1 024 skipped, 0 failed**.
-- Full PostgreSQL suite (`TEST_POSTGRES_DSN` disposable): **3 570 passed, 39 skipped, 0 failed** (clean serialized rerun at `ea7ea57`). One earlier host-loaded run hit a transient Windows socket `WinError 10053` in `test_forward_original_collector.py`; that module passed in isolation and in the clean rerun.
+- Full PostgreSQL suite (`TEST_POSTGRES_DSN` disposable): **3 581 passed, 39 skipped, 0 failed** at the final release commit.
 - Integrated scenario matrix: **10/10 scenarios, 297 tests, 0 failed**.
 - Migration acceptance: PostgreSQL 16 and 18, **`ok=true`**, six checks pass on both.
 - Recovery rehearsal (`backup_restore_rehearsal.py`, PG18, container tools): **`ok=true`**, 56 tables, 58 rows, dump sha256 `41be5199…c68414`, restore 2.083 s, HALT continuity and append-only triggers preserved.
@@ -161,7 +161,7 @@ reopened without new authorized evidence.
 
 | Requirement | Evidence | Result |
 |---|---|---|
-| Three PostgreSQL failures | Full suite at `ea7ea57` | **3 570 passed, 39 skipped, 0 failed** (previously 3 failed). The fixed modules are `test_production_batch_staging_postgres.py`, `test_runner_release_preflight.py::test_reference_preflight_detects_missing_policy_without_seeding`, and `test_integrated_real_writer_routes.py[schedule_revision]`. |
+| Three PostgreSQL failures | Full suite at `95b8bb8` | **3 581 passed, 39 skipped, 0 failed**. The fixed modules are `test_production_batch_staging_postgres.py`, `test_runner_release_preflight.py::test_reference_preflight_detects_missing_policy_without_seeding`, and `test_integrated_real_writer_routes.py[schedule_revision]`. |
 | Fail-closed publication | `src/sports_edge_tennis/publication_control.py`, `src/sports_edge_tennis/publication.py`, `ops/validation/publication_halt_verification.py`, tests | Empty control history now returns `enabled=False` and publication raises `PublicationHalted`. A new/restored database cannot publish until an operator records an explicit append-only ENABLE. The release gate still requires the latest action to be HALT. |
 | Generation protection / concurrency | `tests/test_reference_generation_revision.py`, `tests/test_reference_generation_guard.py` | 28 tests pass, including concurrent committed mutation, stale token refusal, row-lock behaviour, recovery-epoch mismatch, deterministic capture and bounded six-write cycle. Measured revision capture 3.62 ms / guarded write 5.68 ms versus oracle 299.46 / 301.40 ms on 20 000 rows. |
 | Complete integration | `integrated-acceptance.json` | **10/10 scenarios, 297 tests, 0 failed**: complete trace, abstention, rejected fixture, late statistic, concurrent stale worker, withdrawn price, disputed settlement, duplicate attempts, restart/recovery, exact original-input replay. |

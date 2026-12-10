@@ -14,12 +14,12 @@ explicit open item.
 | Item | Value |
 |---|---|
 | Branch | `release/dec11-integrated-candidate` |
-| Tested revision | `ea7ea575885733ba801b7e1d2a5902728fd6ecfe` (tree `da255457`) |
+| Tested revision | `95b8bb8ddc97ce248275797318db47ab7bef4fb1` (tree `2e38e5d3`) |
 | Base lineage | PR444 `b69fec7f4509bb3c39f85ae72569a7f5d19aff20` (model / evidence / Agent 1-3) |
 | Integrated sibling | PR451 `cc0103631954859096cdc9976f855ce1ea14d01e` (runner, transport, settlement dispute, SourceFix) |
 | Production runner lineage | PR456 `8db9ba90c98c6874db019751af4b91cd813c52b1` (contains deployed runner revision `27905a6`) |
-| Artifact | `sports_edge_tennis-0.1.0-py3-none-any.whl`, 1 339 115 bytes, sha256 `e2b7ef8de2f5e5a562936e15ad2aedce455665095b7370274cff899fe9fce9f7` |
-| Delta over PR444 | 174 commits, 141 files, +28 236 / −2 608 |
+| Artifact | `sports_edge_tennis-0.1.0-py3-none-any.whl`, 1 340 441 bytes, sha256 `c704783e3ef4c5ca49df2658d793af93c4a41ac428014a074f1a3d62ebabace1` |
+| Delta over PR444 | 176 commits, 146 files, +29 238 / −2 598 |
 | Worktree | `C:\dev\sports-edge-tennis-rc-dec11` (isolated, non-deploying) |
 | Migration head | `0029_input_generation_revisions` |
 | Machine-readable evidence | `docs/operations/evidence/release_candidate_20261211/artifact.json` |
@@ -177,6 +177,12 @@ HALT and reports an empty history as `control_history_empty=true`. Isolated
 tests that exercise publication record one explicit ENABLE in their own setup;
 the production default is "blocked without an operator decision".
 
+A restored database can carry an old ENABLE. Setting
+`TENNIS_PUBLICATION_RECOVERY_EPOCH` to the independently witnessed restore
+boundary makes any earlier ENABLE obsolete; publication stays blocked until a
+new HALT and a new post-recovery operator ENABLE are recorded. The gate reports
+`obsolete_enable=true` and exits non-zero.
+
 Post-deployment acceptance (after an authorized deploy):
 
 1. `publication_halt_verification.py` returns 0 on the production DSN.
@@ -203,7 +209,11 @@ Application rollback is by revision, not by database downgrade:
 
 The actual application rollback rehearsal proves step 3 on a disposable `0029`
 database: the previous source tree imports, reads and preserves the schema, HALT
-and checkpoint state.
+and checkpoint state. The actual deployed predecessors were also checked:
+runner `27905a6721aa5dcf634d74230eb70e83de3c9a61` and dashboard
+`3ca20c2f853c1d8c4f42b932cdb6efb0484b33c0` both load against `0029` without
+schema or row mutation (`deployed-runner-27905a6-compat.json`,
+`deployed-dashboard-3ca20c2-compat.json`).
 
 ## 9. Revision log and executed commands
 
@@ -215,10 +225,15 @@ and checkpoint state.
 | Migration acceptance | `migration_acceptance.py` on PG16 and PG18 | `ok=true`, six checks pass on both |
 | Merge PR456 | `git merge --no-ff 8db9ba9` | 5 conflicts resolved to the newer implementation; no code delta |
 | Unit suite at final revision | `python -m pytest -q` | **2585 passed, 1024 skipped, 0 failed** (102 s) |
-| Full suite, disposable PostgreSQL | `TEST_POSTGRES_DSN=... python -m pytest -q` | **3570 passed, 39 skipped, 0 failed** (1 660 s, clean serialized rerun at the committed revision). One earlier host-loaded run hit a transient Windows socket `WinError 10053` in `test_forward_original_collector.py`; that module passed in isolation and in the clean rerun. |
+| Full suite, disposable PostgreSQL | `TEST_POSTGRES_DSN=... python -m pytest -q` | **3581 passed, 39 skipped, 0 failed** (1 043 s, release commit) |
 | Integrated scenario matrix | `integrated_acceptance_matrix.py` | **10/10 scenarios, 297 tests, 0 failed** |
 | Recovery rehearsal | `ops/security/backup_restore_rehearsal.py --container ...` | **`ok=true`**, PG18, dump sha256 `41be5199…c68414`, restore 2.083 s |
 | Application rollback rehearsal | `application_rollback_rehearsal.py --previous-source ...` | **`ok=true`**, previous source `b69fec7`, schema and row counts unchanged |
+| Deployed runner compatibility | `application_rollback_rehearsal.py --previous-source ...27905a6` | **`ok=true`**, actual deployed runner reads `0029`, HALT observed, schema/rows unchanged |
+| Deployed dashboard compatibility | `application_rollback_rehearsal.py --previous-source ...3ca20c2` | **`ok=true`**, actual deployed dashboard reads `0029`, HALT observed, schema/rows unchanged |
+| Continuous fixture-to-settlement trace | `test_continuous_fixture_prediction_pricing_publication_settlement_trace` | **passed**; exact result/decision/prediction binding, idempotent re-settlement |
+| Obsolete ENABLE recovery | publication control tests + gate | **passed**; pre-recovery ENABLE is obsolete and cannot publish |
+| Activation controls | `tests/test_reference_activation.py` | **7 passed**; partial or missing migration/epoch/revision configuration fails closed |
 | Wheel + package data | `pip wheel . --no-deps` | 1 339 115 bytes, sha256 `e2b7ef8d…fce9f7`, dashboard assets and new module present |
 
 ## 10. Closed limitation: shared-database test isolation
@@ -252,6 +267,8 @@ requires an authorized read-only DSN to run against production-like data.
 ## 12. Not authorized and not performed
 
 * No push to `main`, no remote CI submission and no protected-branch action.
+  The non-deploying branch/PR commands and Railway binding audit are in
+  `docs/operations/FINAL_RELEASE_SUBMISSION_20261211.md`.
 * No production deploy, redeploy or scale change.
 * No production migration, including `0027`–`0029`.
 * No credential rotation, password change, or `tennis_research` grant. The

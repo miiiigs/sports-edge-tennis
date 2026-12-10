@@ -6,19 +6,22 @@
     "constraints_equal": true,
     "dashboard_reads": true,
     "functions_equal": true,
+    "generation_counter_runtime_select_only": true,
     "halt_continuity": true,
     "immutability_enforced": true,
     "indexes_equal": true,
     "preflight_ready": true,
+    "private_evidence_research_select_only": true,
+    "private_evidence_runtime_insert": true,
     "research_reads": true,
     "row_counts_equal": true,
     "schema_columns_equal": true,
     "triggers_equal": true
   },
   "control_events": 1,
-  "dump_bytes": 382465,
-  "dump_seconds": 0.486,
-  "dump_sha256": "41be5199db799803244af702528958bf896218bb69498f4a08e9b942adc68414",
+  "dump_bytes": 382655,
+  "dump_seconds": 0.651,
+  "dump_sha256": "7d43bdf8da60ad90c13cce0a082b4b0d7a07603183ebe78ab80c419ba34373b6",
   "immutable": {
     "control_event_update": "ENFORCED",
     "decisions_delete": "ENFORCED",
@@ -36,7 +39,7 @@
   },
   "production_data_used": false,
   "restore_db": "tennis_backup_dst",
-  "restore_seconds": 2.083,
+  "restore_seconds": 4.276,
   "row_total": 58,
   "source_db": "tennis_backup_src",
   "synthetic_ids": {
@@ -45,5 +48,5 @@
     "prediction_run": 1
   },
   "tables": 56,
-  "total_seconds": 4.346
+  "total_seconds": 7.613
 }

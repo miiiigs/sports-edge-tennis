@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-10T16:43:33.434923+00:00",
+  "generated_at": "2026-12-10T18:36:24.397126+00:00",
   "ok": true,
-  "revision": "ea7ea575885733ba801b7e1d2a5902728fd6ecfe",
+  "revision": "95b8bb8ddc97ce248275797318db47ab7bef4fb1",
   "scenarios": {
     "concurrent_stale_worker": {
       "modules": [
@@ -10,7 +10,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "28 passed in 16.86s"
+      "summary": "28 passed in 17.29s"
     },
     "disputed_settlement_with_unrelated_success": {
       "modules": [
@@ -18,7 +18,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "13 passed in 7.64s"
+      "summary": "13 passed in 17.27s"
     },
     "duplicate_attempts_and_retries": {
       "modules": [
@@ -28,7 +28,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "34 passed in 13.84s"
+      "summary": "34 passed in 9.03s"
     },
     "exact_original_input_replay": {
       "modules": [
@@ -37,7 +37,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "18 passed in 4.32s"
+      "summary": "18 passed in 5.16s"
     },
     "late_or_corrected_statistic": {
       "modules": [
@@ -46,7 +46,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "23 passed in 11.03s"
+      "summary": "23 passed in 16.26s"
     },
     "legitimate_abstention": {
       "modules": [
@@ -55,7 +55,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "7 passed in 4.89s"
+      "summary": "7 passed in 5.06s"
     },
     "process_restart_and_database_recovery": {
       "modules": [
@@ -65,7 +65,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "61 passed in 19.91s"
+      "summary": "61 passed in 18.63s"
     },
     "rejected_or_incomplete_fixture": {
       "modules": [
@@ -74,7 +74,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "40 passed in 3.99s"
+      "summary": "40 passed in 4.13s"
     },
     "successful_complete_trace": {
       "modules": [
@@ -83,7 +83,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "42 passed in 29.54s"
+      "summary": "42 passed in 34.40s"
     },
     "withdrawn_or_suspended_price": {
       "modules": [
@@ -93,7 +93,7 @@
       ],
       "returncode": 0,
       "status": "PASSED",
-      "summary": "31 passed in 1.44s"
+      "summary": "31 passed in 1.50s"
     }
   }
 }
