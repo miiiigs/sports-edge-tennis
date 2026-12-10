@@ -485,3 +485,52 @@ def test_brian_dec10_settlement_conflict_isolates_unrelated_decision(
         assert grade(unrelated) == (fresh, "WON")
         assert _fetchval(db, "SELECT count(*) FROM decision_settlements") == 2
     assert capsys.readouterr().out.count("SETTLEMENT_CONFLICT") == 3
+
+
+def test_private_settlement_review_retains_conflict_after_matching_replay(db):
+    from sports_edge_tennis.settlement.private_review import (
+        load_settlement_review, summarize_settlement_review,
+    )
+
+    match_id = _seed_match(db)
+    decision = _seed_bet(db, match_id=match_id)
+    first = _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                         winner_side=1, observed_at=_dt(14))
+    settle_type_a_match_winner_decisions(db, settled_at=_dt(14,1))
+    baseline = load_settlement_review(db)
+    assert baseline[0].decision_id == decision
+    assert summarize_settlement_review(baseline)["consistent_won"] == 1
+    conflict = _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                            winner_side=2, observed_at=_dt(15))
+    later = _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                         winner_side=1, observed_at=_dt(16))
+    assert later != conflict
+    reviewed = load_settlement_review(db)
+    assert reviewed[0].original_result_id == first
+    assert reviewed[0].stored_status == "WON"
+    assert reviewed[0].conflicting_result_ids == (conflict,)
+    assert reviewed[0].review_status == "DISPUTED"
+    counts = summarize_settlement_review(reviewed)
+    assert counts["issued"] == counts["disputed"] == 1
+    assert counts["consistent_won"] == counts["consistent_lost"] == 0
+    assert load_settlement_review(db) == reviewed
+
+
+def test_private_settlement_review_pending_and_equivalent_control(db):
+    from sports_edge_tennis.settlement.private_review import (
+        load_settlement_review, summarize_settlement_review,
+    )
+
+    match_id = _seed_match(db)
+    _seed_bet(db, match_id=match_id)
+    assert summarize_settlement_review(load_settlement_review(db))["pending"] == 1
+    _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                 winner_side=1, observed_at=_dt(14))
+    settle_type_a_match_winner_decisions(db, settled_at=_dt(14,1))
+    _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                 winner_side=1, observed_at=_dt(15))
+    rows = load_settlement_review(db)
+    assert rows[0].conflicting_result_ids == ()
+    assert summarize_settlement_review(rows)["consistent_won"] == 1
+    with pytest.raises(ValueError, match="duplicate"):
+        summarize_settlement_review(rows + rows)
