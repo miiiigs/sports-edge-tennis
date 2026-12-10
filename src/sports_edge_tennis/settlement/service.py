@@ -232,6 +232,8 @@ def settle_type_a_match_winner_decisions(
     lost = 0
     void = 0
     cancelled = 0
+    conflicts = 0
+    conflict_samples: list[str] = []
 
     for row in rows:
         decision_id = int(row[0])
@@ -247,57 +249,66 @@ def settle_type_a_match_winner_decisions(
             winner_side=result.winner_side,
             selection_side=selection_side,
         )
-        existing_state = _reconcile_existing(
-            conn,
-            decision_id=decision_id,
-            match_id=match_id,
-            result=result,
-            expected_status=status,
-        )
-        if existing_state == "EXISTING":
-            existing += 1
-        elif existing_state == "RECONCILED":
-            reconciled += 1
-        else:
-            created = conn.execute(
-                """
-                INSERT INTO decision_settlements (
-                    decision_id,
-                    match_result_observation_id,
-                    settlement_status,
-                    settled_at,
-                    settlement_notes
-                )
-                VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (decision_id) DO NOTHING
-                RETURNING decision_id
-                """,
-                (
-                    decision_id,
-                    result.observation_id,
-                    status,
-                    settled_at,
-                    _settlement_notes(result, status),
-                ),
-            ).fetchone()
-            if created is None:
-                # A concurrent settlement worker won the insert race. Reconcile
-                # its immutable truth rather than treating that as a failure.
-                concurrent_state = _reconcile_existing(
-                    conn,
-                    decision_id=decision_id,
-                    match_id=match_id,
-                    result=result,
-                    expected_status=status,
-                )
-                if concurrent_state == "RECONCILED":
-                    reconciled += 1
-                elif concurrent_state == "EXISTING":
-                    existing += 1
-                else:
-                    raise AssertionError("settlement conflict row disappeared after ON CONFLICT")
+        try:
+            existing_state = _reconcile_existing(
+                conn,
+                decision_id=decision_id,
+                match_id=match_id,
+                result=result,
+                expected_status=status,
+            )
+            if existing_state == "EXISTING":
+                existing += 1
+            elif existing_state == "RECONCILED":
+                reconciled += 1
             else:
-                inserted += 1
+                created = conn.execute(
+                    """
+                    INSERT INTO decision_settlements (
+                        decision_id,
+                        match_result_observation_id,
+                        settlement_status,
+                        settled_at,
+                        settlement_notes
+                    )
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (decision_id) DO NOTHING
+                    RETURNING decision_id
+                    """,
+                    (
+                        decision_id,
+                        result.observation_id,
+                        status,
+                        settled_at,
+                        _settlement_notes(result, status),
+                    ),
+                ).fetchone()
+                if created is None:
+                    # A concurrent settlement worker won the insert race. Reconcile
+                    # its immutable truth rather than treating that as a failure.
+                    concurrent_state = _reconcile_existing(
+                        conn,
+                        decision_id=decision_id,
+                        match_id=match_id,
+                        result=result,
+                        expected_status=status,
+                    )
+                    if concurrent_state == "RECONCILED":
+                        reconciled += 1
+                    elif concurrent_state == "EXISTING":
+                        existing += 1
+                    else:
+                        raise AssertionError("settlement conflict row disappeared after ON CONFLICT")
+                else:
+                    inserted += 1
+
+        except SettlementEvidenceConflict as exc:
+            # The production caller is autocommit. Preserve its alarm but
+            # allow unrelated immutable settlements to finish first.
+            conflicts += 1
+            if len(conflict_samples) < 5:
+                conflict_samples.append(str(exc))
+            continue
 
         if status == "WON":
             won += 1
@@ -307,6 +318,15 @@ def settle_type_a_match_winner_decisions(
             void += 1
         elif status == "CANCELLED":
             cancelled += 1
+
+    if conflicts:
+        # No forced commit: a caller-owned transaction retains its own
+        # rollback semantics. Only evidence conflicts are isolated.
+        raise SettlementEvidenceConflict(
+            f"conflicts={conflicts} inserted_unrelated={inserted} "
+            f"existing_unrelated={existing} reconciled_unrelated={reconciled}; "
+            + "; ".join(conflict_samples)
+        )
 
     return SettlementOutcome(
         eligible_decisions=len(rows),

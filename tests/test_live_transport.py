@@ -137,28 +137,29 @@ def test_api_tennis_invalid_json(fake_get):
 
 
 @pytest.mark.parametrize(
-    ("payload", "shape", "category"),
+    ("payload", "fragment", "category"),
     [
-        ({"success": 1}, "MISSING", "UNCLASSIFIED"),
-        ({"success": 1, "result": None}, "NULL", "UNCLASSIFIED"),
-        ({"success": 1, "result": "NO_DATA SECRET_KEY"}, "STRING", "UNCLASSIFIED"),
-        ({"success": 1, "result": {"error": "Too many requests SECRET_KEY"}}, "OBJECT", "QUOTA_OR_RATE"),
-        ({"success": 1, "result": 42}, "NUMBER", "UNCLASSIFIED"),
-        ({"success": 1, "result": False}, "BOOLEAN", "UNCLASSIFIED"),
+        ({"success": 1}, "result_key=MISSING", "UNCLASSIFIED"),
+        ({"success": 1, "result": None}, "result_type=NULL", "UNCLASSIFIED"),
+        ({"success": 1, "result": "NO_DATA SECRET_KEY"}, "result_type=STRING", "UNCLASSIFIED"),
+        ({"success": 1, "result": {"error": "Too many requests SECRET_KEY"}}, "result_type=OBJECT", "QUOTA_OR_RATE"),
+        ({"success": 1, "result": 42}, "result_type=NUMBER", "UNCLASSIFIED"),
+        ({"success": 1, "result": False}, "result_type=BOOLEAN", "UNCLASSIFIED"),
     ],
 )
 def test_api_tennis_success_envelope_missing_list_is_safe_and_fail_closed(
-    fake_get, payload, shape, category
+    fake_get, payload, fragment, category
 ):
     fake_get.response = FakeResponse(json_data=payload)
     with pytest.raises(TransportError) as err:
         fetch_api_tennis_fixtures("SECRET_KEY", SLATE, clock=lambda: CLOCK)
     assert err.value.kind == "PARSE"
-    assert f"shape={shape}" in str(err.value)
+    assert fragment in str(err.value)
     assert f"diagnostic={category}" in str(err.value)
     assert "SECRET_KEY" not in str(err.value)
     assert "NO_DATA" not in str(err.value)
-    assert "endpoint=get_fixtures http=200 provider_success=1" in str(err.value)
+    assert "http_status=200" in str(err.value)
+    assert "timezone=UTC" in str(err.value)
 
 
 def test_pinnapi_endpoint_and_header(fake_get):
@@ -295,4 +296,52 @@ def test_api_tennis_explicit_empty_list_is_success_not_missing(fake_get):
     received, fixtures = fetch_api_tennis_fixtures("SECRET_KEY", SLATE, clock=lambda: CLOCK)
     assert received == CLOCK
     assert fixtures == []
+    assert len(fake_get.calls) == 1
+
+
+@pytest.mark.parametrize("payload,expected", [
+    ({"success":0,"result":"DO_NOT_LEAK"}, "envelope=OBJECT success=INTEGER_0 result=STRING"),
+    ({"success":"1","result":[]}, "envelope=OBJECT success=STRING_ONE result=LIST"),
+    ({"message":"DO_NOT_LEAK"}, "envelope=OBJECT success=MISSING result=NULL"),
+    (["DO_NOT_LEAK"], "envelope=LIST success=NOT_APPLICABLE result=NOT_APPLICABLE"),
+    ({"success":"DO_NOT_LEAK","result":{"secret":"DO_NOT_LEAK"}}, "envelope=OBJECT success=STRING result=OBJECT"),
+])
+def test_fixture_failure_shape_is_bounded_and_does_not_relax_validation(fake_get, payload, expected):
+    fake_get.response = FakeResponse(json_data=payload)
+    with pytest.raises(TransportError) as exc_info:
+        fetch_api_tennis_fixtures("KEY123", SLATE)
+    assert exc_info.value.kind == "PROVIDER_ERROR"
+    assert expected in str(exc_info.value)
+    assert "DO_NOT_LEAK" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize("payload,expected", [
+    ({"success": 1}, "result_key=MISSING result_type=NOT_APPLICABLE"),
+    ({"success": 1, "result": None}, "result_key=PRESENT result_type=NULL"),
+    ({"success": 1, "result": [None]}, "result_length=1 object_items=0 invalid_items=1"),
+    ({"success": 1, "result": [{"event_key": "SECRET_FIXTURE"}, None]}, "result_length=2 object_items=1 invalid_items=1"),
+    ({"success": 1, "result": ["SECRET_FIXTURE"]}, "result_length=1 object_items=0 invalid_items=1"),
+])
+def test_fixture_envelope_differentiates_invalid_result_shapes(fake_get, payload, expected):
+    fake_get.response = FakeResponse(json_data=payload)
+    with pytest.raises(TransportError) as err:
+        fetch_api_tennis_fixtures("SECRET_KEY", SLATE, clock=lambda: CLOCK)
+    assert err.value.kind == "PARSE"
+    message = str(err.value)
+    assert expected in message
+    assert "date_start=2026-09-05 date_stop=2026-09-05 timezone=UTC" in message
+    assert "http_status=200" in message
+    assert "SECRET_KEY" not in message and "SECRET_FIXTURE" not in message
+    assert len(fake_get.calls) == 1
+
+
+@pytest.mark.parametrize("rows", [[], [{"event_key": "SECRET_FIXTURE"}]])
+def test_fixture_envelope_counts_empty_and_object_rows(fake_get, capsys, rows):
+    fake_get.response = FakeResponse(json_data={"success": 1, "result": rows})
+    received, returned = fetch_api_tennis_fixtures("SECRET_KEY", SLATE, clock=lambda: CLOCK)
+    assert received == CLOCK and returned == rows
+    output = capsys.readouterr().out
+    assert "API_TENNIS_FIXTURE_ENVELOPE" in output
+    assert f"result_length={len(rows)} object_items={len(rows)} invalid_items=0" in output
+    assert "SECRET_KEY" not in output and "SECRET_FIXTURE" not in output
     assert len(fake_get.calls) == 1

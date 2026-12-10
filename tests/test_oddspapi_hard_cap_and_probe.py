@@ -435,8 +435,8 @@ def test_local_probe_wrapper_refuses_an_explicit_dsn():
         wrapper.main(["--dsn", "somewhere-else"])
 
 
-def test_answered_diagnostic_attempts_draw_from_the_monthly_allowance(db: psycopg.Connection):
-    """A probe request OddsPapi answered is billed; an unsent synthetic reservation is not."""
+def test_all_diagnostic_reservations_draw_from_the_monthly_allowance(db: psycopg.Connection):
+    """A durable reservation is charged even if its worker never records an outcome."""
     from sports_edge_tennis.live.oddspapi_ledger import (
         month_to_date_count,
         record_outcome,
@@ -461,12 +461,58 @@ def test_answered_diagnostic_attempts_draw_from_the_monthly_allowance(db: psycop
 
     record_outcome(db, ledger_id=_reserve("DIAGNOSTIC"), success=True, http_status=200)
     record_outcome(db, ledger_id=_reserve("DIAGNOSTIC"), success=False, http_status=429)
-    _reserve("DIAGNOSTIC")  # synthetic: never sent, no outcome
     assert month_to_date_count(db, month=month) == 2
-
-    _reserve("PRODUCTION")  # reserved before the socket opens: always counted
+    _reserve("DIAGNOSTIC")  # outcome unknown: reserve conservatively
     assert month_to_date_count(db, month=month) == 3
-    with pytest.raises(OddspapiBudgetExceeded):
-        _reserve("PRODUCTION")
+    for classification in ("PRODUCTION", "DIAGNOSTIC", "SHADOW"):
+        with pytest.raises(OddspapiBudgetExceeded):
+            _reserve(classification)
+    assert month_to_date_count(db, month=month) == 3
 
     db.execute("DELETE FROM oddspapi_request_ledger WHERE billing_month = %s", (month,))
+
+
+def test_brian_last_shared_slot_two_workers(db, migrated_postgres):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from sports_edge_tennis.live.oddspapi_ledger import month_to_date_count, reserve_attempt
+
+    now = datetime(2091,4,15,12,tzinfo=UTC)
+    month = "2091-04"
+    config = OddspapiLedgerConfig(monthly_limit=1,reserve=0)
+    barrier = Barrier(2,timeout=10)
+    db.execute("DELETE FROM oddspapi_request_ledger WHERE billing_month=%s",(month,))
+
+    def worker(kind):
+        with psycopg.connect(migrated_postgres,autocommit=True) as conn:
+            # Even a connection with a stricter default must count from a fresh
+            # snapshot after locking. No real transport is exercised.
+            conn.execute("SET default_transaction_isolation='repeatable read'")
+            barrier.wait()
+            try:
+                reserve_attempt(conn,config=config,endpoint="odds-by-tournaments",
+                    request_purpose="DIAGNOSTIC" if kind=="DIAGNOSTIC" else "QUALIFICATION",
+                    classification=kind,now=now,correlation_id=_cid())
+                return "RESERVED"
+            except OddspapiBudgetExceeded:
+                return "BLOCKED"
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            result=list(pool.map(worker,["PRODUCTION","DIAGNOSTIC"]))
+        assert sorted(result)==["BLOCKED","RESERVED"]
+        assert month_to_date_count(db,month=month)==1
+    finally:
+        db.execute("DELETE FROM oddspapi_request_ledger WHERE billing_month=%s",(month,))
+
+
+def test_brian_nested_reservation_rejected_before_dispatch(db):
+    from sports_edge_tennis.live.oddspapi_ledger import month_to_date_count, reserve_attempt
+    now=datetime(2091,5,15,12,tzinfo=UTC)
+    db.execute("DELETE FROM oddspapi_request_ledger WHERE billing_month='2091-05'")
+    with db.transaction():
+        with pytest.raises(RuntimeError,match="idle autocommit"):
+            reserve_attempt(db,config=OddspapiLedgerConfig(monthly_limit=1,reserve=0),
+                endpoint="odds-by-tournaments",request_purpose="QUALIFICATION",
+                classification="PRODUCTION",now=now,correlation_id=_cid())
+    assert month_to_date_count(db,month="2091-05")==0

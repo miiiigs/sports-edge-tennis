@@ -35,6 +35,7 @@ from sports_edge_tennis.runner.contracts import ResolvedTargetV1
 from sports_edge_tennis.runner.live_model_cache import (
     AGENT2_CACHE_KEY,
     AGENT3_CACHE_KEY,
+    capture_history_visibility,
     checkpoint_requires_rebuild,
     decode_agent2_snapshot,
     decode_agent3_snapshot,
@@ -129,6 +130,11 @@ def _agent2_full_snapshot(conn: psycopg.Connection, cutoff: datetime):
 
 def build_agent2_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
     cutoff = utc_history_instant(cutoff)
+    # Capture before any history query or cache validation. A concurrent
+    # commit after this boundary cannot be silently certified at save time.
+    visibility_counts = capture_history_visibility(
+        conn, cutoff=cutoff, include_match_stats=True,
+    )
     checkpoint = load_checkpoint(
         conn,
         checkpoint_key=AGENT2_CACHE_KEY,
@@ -207,6 +213,7 @@ def build_agent2_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
         checkpoint_cutoff=cutoff,
         observation_count=observation_count,
         payload=encode_agent2_snapshot(snapshot),
+        visibility_counts=visibility_counts,
     )
     return snapshot
 
@@ -270,6 +277,11 @@ def _agent3_bootstrap_snapshot(conn: psycopg.Connection, cutoff: datetime):
 
 def build_agent3_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
     cutoff = utc_history_instant(cutoff)
+    # Capture before any history query or cache validation. A concurrent
+    # commit after this boundary cannot be silently certified at save time.
+    visibility_counts = capture_history_visibility(
+        conn, cutoff=cutoff, include_match_stats=False,
+    )
     checkpoint = load_checkpoint(
         conn,
         checkpoint_key=AGENT3_CACHE_KEY,
@@ -353,6 +365,7 @@ def build_agent3_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
         checkpoint_cutoff=cutoff,
         observation_count=observation_count,
         payload=encode_agent3_snapshot(snapshot),
+        visibility_counts=visibility_counts,
     )
     return snapshot
 

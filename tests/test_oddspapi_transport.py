@@ -420,3 +420,86 @@ def test_independent_fixture_discovery_does_not_filter_unpriced_matches(monkeypa
     assert "bookmakers" not in seen
     assert seen["sportId"] == 12
     assert seen["statusId"] == 0
+
+
+def test_identity_discovery_does_not_require_existing_odds(monkeypatch):
+    seen = {}
+    fixture = {"fixtureId":"unpriced-fixture","hasOdds":False}
+    def fake_get(url, params, timeout):
+        seen.update(url=url, params=params)
+        return _Response(200,[fixture])
+    monkeypatch.setattr(oddspapi.requests,"get",fake_get)
+    received, rows = oddspapi.fetch_oddspapi_tennis_fixtures(
+        "synthetic-key",from_at=datetime(2026,12,7,tzinfo=UTC),
+        to_at=datetime(2026,12,8,tzinfo=UTC),bookmakers=None)
+    assert rows == [fixture]
+    assert seen["params"]["sportId"] == 12 and seen["params"]["statusId"] == 0
+    assert "hasOdds" not in seen["params"] and "bookmakers" not in seen["params"]
+
+
+@pytest.mark.parametrize("payload,expected_success", [([], True), (ValueError("bad JSON"), False)])
+def test_http_200_ledger_outcome_includes_decode_status(monkeypatch, payload, expected_success):
+    class Ledger:
+        def __init__(self):
+            self.reservations = []
+            self.outcomes = []
+        def reserve(self, **kwargs):
+            self.reservations.append(kwargs)
+            return 77
+        def record(self, ledger_id, **kwargs):
+            self.outcomes.append((ledger_id, kwargs))
+    ledger = Ledger()
+    monkeypatch.setattr(oddspapi.requests, "get", lambda *a, **k: _Response(200, payload))
+    kwargs = dict(params={}, timeout=1, label="synthetic-fixtures", ledger=ledger)
+    if expected_success:
+        assert oddspapi._get_json("https://example.invalid", **kwargs) == []
+    else:
+        with pytest.raises(TransportError) as exc:
+            oddspapi._get_json("https://example.invalid", **kwargs)
+        assert exc.value.kind == "PARSE"
+    assert len(ledger.reservations) == len(ledger.outcomes) == 1
+    expected = dict(success=expected_success, http_status=200, retry_sequence=0)
+    if not expected_success:
+        expected["error_kind"] = "PARSE"
+    assert ledger.outcomes == [(77, expected)]
+
+
+@pytest.mark.parametrize("payload,accepted", [([{"fixtureId":"f1"}],True),
+    ([{"fixtureId":"f1"},42],False), ({"unexpected":[]},False)])
+
+
+def test_attempt_trace_precedes_parsing_and_does_not_retain_payload(monkeypatch,payload,accepted):
+    from sports_edge_tennis.live.oddspapi_ledger import OddspapiLedgerBinding, OddspapiLedgerConfig
+    from sports_edge_tennis.live import oddspapi_ledger
+    trace=[]
+    monkeypatch.setattr(oddspapi_ledger,"reserve_attempt",lambda *a,**k:7)
+    outcomes=[]
+    monkeypatch.setattr(oddspapi_ledger,"record_outcome",lambda *a,**k:outcomes.append(k))
+    binding=OddspapiLedgerBinding(conn=None,config=OddspapiLedgerConfig(),
+        request_purpose="QUALIFICATION",classification="PRODUCTION",
+        correlation_id="synthetic-cycle",trace_sink=trace.append)
+    now=datetime(2026,12,8,14,0,tzinfo=UTC)
+    class Response(_Response):
+        def json(self):
+            assert [e["stage"] for e in trace]==["REQUEST_START","HTTP_RECEIPT"]
+            return super().json()
+    def get(*a,**k):
+        assert [e["stage"] for e in trace]==["REQUEST_START"]
+        return Response(200,payload)
+    monkeypatch.setattr(oddspapi.requests,"get",get)
+    call=lambda:oddspapi.fetch_oddspapi_tennis_odds_by_tournaments(
+        "synthetic-key-not-in-evidence",tournament_ids=[12,34],bookmaker="1xbet",
+        clock=lambda:now,ledger=binding)
+    if accepted:
+        received,rows=call()
+        assert received==now and len(rows)==1
+    else:
+        with pytest.raises(TransportError,match="valid fixture JSON"):
+            call()
+    assert len(outcomes)==1 and outcomes[0]["success"] is accepted
+    assert [e["stage"] for e in trace]==["REQUEST_START","HTTP_RECEIPT",
+        "PARSE_ACCEPTED" if accepted else "PARSE_REJECTED"]
+    assert trace[0]["scope"]=={"tournamentIds":"12,34","bookmaker":"1xbet"}
+    assert all(e["ledger_id"]==7 and e["correlation_id"]=="synthetic-cycle" for e in trace)
+    assert trace[1]["at"]==now.isoformat()
+    assert "synthetic-key-not-in-evidence" not in str(trace) and "fixtureId" not in str(trace)

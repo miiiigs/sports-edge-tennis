@@ -92,6 +92,10 @@ class PickCard:
     primary_a2_probability: Decimal | None = None
     primary_average_probability: Decimal | None = None
     primary_probability_spread: Decimal | None = None
+    current_offer_available: bool | None = None
+    issued_price: Decimal | None = None
+    issued_bookmaker: str | None = None
+    current_offer_deadline: datetime | None = None
 
     @property
     def is_wide_spread(self) -> bool:
@@ -99,12 +103,16 @@ class PickCard:
 
     @property
     def kind_label(self) -> str:
+        if self.kind == VALUE_BET and self.current_offer_available is False:
+            return "ISSUED VALUE BET · NOT CURRENT"
         if self.is_wide_spread:
             return "MODEL PICK · WIDE SPREAD"
         return KIND_LABELS.get(self.kind, self.kind)
 
     @property
     def kind_summary(self) -> str:
+        if self.kind == VALUE_BET and self.current_offer_available is False:
+            return "Historical selection only. No verified current price or stake."
         if self.is_wide_spread:
             return WIDE_SPREAD_SUMMARY
         return KIND_SUMMARIES.get(self.kind, "")
@@ -112,7 +120,7 @@ class PickCard:
     @property
     def is_actionable_bet(self) -> bool:
         """True only for a Market-qualified bet that the Veto did not kill."""
-        return self.kind == VALUE_BET
+        return self.kind == VALUE_BET and self.current_offer_available is not False
 
     @property
     def is_weak(self) -> bool:
@@ -471,3 +479,43 @@ __all__ = [
     "pick_kind",
     "wide_spread_primary_details",
 ]
+
+
+def build_review_today_picks(matches, market_by_match, *, now):
+    """Review-only composition; historic fields never act as current quotes.
+
+    Do not change the existing historical or demo reader contract. An issued
+    decision takes precedence over a later model orientation in this lane.
+    """
+    from dataclasses import replace
+    cards=[]
+    for match in matches:
+        decision=market_by_match.get(match.match_id)
+        card=build_pick_card(match,None)
+        if decision is not None and decision.decision_status=="BET" and decision.published_at is not None:
+            identity=bool(decision.issued_player and decision.issued_opponent and
+                          decision.consensus_probability is not None and decision.decision_id is not None)
+            deadline=decision.current_offer_deadline
+            available=bool(identity and decision.current_offer_available is True and
+                           deadline is not None and deadline.utcoffset() is not None and deadline>now)
+            card=PickCard(match_id=match.match_id,kind=VALUE_BET,classification="VALUE_BET",
+                player=decision.issued_player if identity else "Original selection unverified",
+                opponent=decision.issued_opponent if identity else "Original opponent unverified",
+                win_probability=decision.consensus_probability if identity else None,
+                tournament=match.tournament,competition_tier=match.competition_tier,
+                scheduled_start=match.scheduled_start,
+                offered_price=decision.market_decimal_price if available else None,
+                bookmaker=decision.price_bookmaker_code if available else None,
+                edge_pct=decision.edge_pct if available else None,
+                stake_fraction=decision.suggested_stake_fraction if available else None,
+                sharp_reference_price=decision.sharp_reference_price if available else None,
+                market_reason_code=decision.reason_code,published_at=decision.published_at,
+                current_offer_available=available,issued_price=decision.market_decimal_price,
+                issued_bookmaker=decision.price_bookmaker_code,
+                current_offer_deadline=deadline if available else None)
+        if card is not None:
+            cards.append(card)
+    cards.sort(key=_sort_key)
+    return TodayPicks(picks=tuple(cards),value_bet_count=sum(c.is_actionable_bet for c in cards),
+        model_pick_count=sum(c.kind==MODEL_PICK for c in cards),
+        blocked_count=sum(c.kind==BLOCKED for c in cards),evaluated_count=len(matches))

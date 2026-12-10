@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+
+import pytest
 from types import SimpleNamespace
 
 import sports_edge_tennis.live.batch as batch
@@ -25,9 +27,11 @@ class _Connect:
 
 class _NoopLedger:
     def __init__(self, *args, **kwargs):
-        pass
+        self.before_attempt = kwargs.get("before_attempt")
 
     def reserve(self, *args, **kwargs):
+        if self.before_attempt is not None:
+            self.before_attempt()
         return 1
 
     def record(self, *args, **kwargs):
@@ -66,7 +70,11 @@ def _oddspapi_row():
     }
 
 
-def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path):
+@pytest.mark.parametrize("pending_review", [False, True])
+def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path, pending_review):
+    guard_calls = []
+    def guard():
+        guard_calls.append("before_attempt")
     authority = SimpleNamespace(
         data_mode=batch.TARGET_DATA_MODE,
         odds_mode=batch.TARGET_ODDS_MODE,
@@ -121,6 +129,7 @@ def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path):
 
     def fake_discovery(key, **kwargs):
         discovery_calls.append((key, kwargs))
+        kwargs["ledger"].reserve(endpoint="synthetic discovery")
         return odds_received, [_oddspapi_row()]
 
     monkeypatch.setattr(
@@ -177,6 +186,7 @@ def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path):
 
     def fake_board(key, **kwargs):
         board_calls.append((key, kwargs))
+        kwargs["ledger"].reserve(endpoint="synthetic qualification")
         return odds_received, [_oddspapi_row()], 1
 
     monkeypatch.setattr(
@@ -238,18 +248,57 @@ def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path):
     monkeypatch.setattr(batch, "consecutive_zero_signal_days", lambda *a, **k: 0)
     monkeypatch.setattr(batch, "activation_from_env", lambda: None)
 
-    rc = batch.main(
-        [
-            "--start-date",
-            "2026-09-19",
-            "--days",
-            "1",
-            "--dsn",
-            "postgresql://example",
-            "--artifacts-dir",
-            str(tmp_path),
-        ]
-    )
+    if pending_review:
+        # Exercise the real private runner entrypoint, using a mocked provider
+        # and DB here; durable behavior is covered by the separate PG suite.
+        def forbidden(*args, **kwargs):
+            raise AssertionError("commercial stage ran in pending review")
+        for name in ("ensure_market_policy_version_v2",
+                     "evaluate_and_persist_market_slate", "scan_type_b_value_signals",
+                     "persist_type_b_scan"):
+            monkeypatch.setattr(batch, name, forbidden)
+        args = SimpleNamespace(start_date=date(2026,9,19), days=1,
+                               dsn="postgresql://example", artifacts_dir=str(tmp_path))
+        summaries = []
+        from contextlib import contextmanager
+        class ReviewOwner:
+            books=batch.ODDSPAPI_PLAN_BOOKMAKERS
+            @contextmanager
+            def locked_writer(self):
+                yield None
+            tokens={book:1 for book in books}
+            def before_attempt(self):
+                guard()
+            def persist_held_observations(self, **kwargs):
+                assert kwargs.pop('response_id')
+                return fake_oddspapi_ingest(None, **kwargs)
+        monkeypatch.setattr(batch,'ReviewPendingAcquisition',ReviewOwner)
+        monkeypatch.setattr(batch,'ingest_oddspapi_tennis_odds',forbidden)
+        assert batch._run_batch(args, summaries.append,pending_review_before_attempt=guard)==2
+        assert not guard_calls and not ingest_calls and not live_calls
+        with monkeypatch.context() as patch:
+            patch.setenv("RAILWAY_ENVIRONMENT_NAME","production")
+            assert batch._run_batch(args, summaries.append,pending_review_owner=ReviewOwner())==2
+        assert not guard_calls and not live_calls
+        rc = batch._run_batch(args, summaries.append,pending_review_owner=ReviewOwner())
+        assert guard_calls == ["before_attempt", "before_attempt"]
+        assert summaries[-1]["targets"] == 1
+        assert summaries[-1]["bets"] == 0
+        assert summaries[-1]["type_b_value_signals"] == 0
+    else:
+        rc = batch.main(
+            [
+                "--start-date",
+                "2026-09-19",
+                "--days",
+                "1",
+                "--dsn",
+                "postgresql://example",
+                "--artifacts-dir",
+                str(tmp_path),
+            ]
+        )
+        assert not guard_calls
 
     assert rc == 0
     assert len(live_calls) == 1
@@ -259,7 +308,7 @@ def test_target_mode_uses_only_sportradar_and_oddspapi(monkeypatch, tmp_path):
     assert live_calls[0]["pinnapi_key"] is None
     assert price_calls[0]["source_systems"] == ("SPORTRADAR",)
     assert discovery_calls[0][0] == "odds-key"
-    assert discovery_calls[0][1]["bookmakers"] == ("pinnacle+30",)
+    assert discovery_calls[0][1]["bookmakers"] is None
     assert board_calls[0][0] == "odds-key"
     assert board_calls[0][1]["tournament_ids"] == (303,)
     assert board_calls[0][1]["bookmakers"] == (
@@ -352,7 +401,8 @@ def test_target_mode_zero_consensus_makes_no_oddspapi_calls(monkeypatch, tmp_pat
     assert board_calls == []
 
 
-def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path):
+@pytest.mark.parametrize("busy_slate", [False, True])
+def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path, busy_slate):
     authority = SimpleNamespace(
         data_mode=batch.TARGET_DATA_MODE,
         odds_mode=batch.TARGET_ODDS_MODE,
@@ -390,10 +440,11 @@ def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path):
         "partition_cached_identities",
         lambda conn, candidates, now: (
             {
-                1: SimpleNamespace(
-                    oddspapi_tournament_id=303,
+                i: SimpleNamespace(
+                    oddspapi_tournament_id=303+i-1,
                     oddspapi_event_id="id1200000000000001",
                 )
+                for i in range(1, 7 if busy_slate else 2)
             },
             [],
         ),
@@ -471,9 +522,25 @@ def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path):
 
     assert rc == 0
     assert discovery_calls == []
-    assert board_calls[0]["tournament_ids"] == (303,)
+    assert len(board_calls)==1
+    if busy_slate:
+        assert len(board_calls[0]["tournament_ids"])==5
+        assert set(board_calls[0]["tournament_ids"])<=set(range(303,309))
+        assert board_calls[0]["fallback_budget"]==2
+    else:
+        assert board_calls[0]["tournament_ids"] == (303,)
     # Warm-cache cycle: discovery is skipped, but the qualified board odds must
     # still reach ingestion.
     assert len(ingest_calls) == 1
     assert ingest_calls[0]["payload_rows"], "warm-cache board rows were discarded"
     assert ingest_calls[0]["payload_rows"][0]["fixtureId"] == "id1200000000000001"
+
+
+def test_acquisition_correlation_is_unique_per_invocation_and_binds_run_scope():
+    first = batch._new_acquisition_correlation_id(date(2026,12,8), [61,60,60])
+    second = batch._new_acquisition_correlation_id(date(2026,12,8), [60,61])
+    assert first.startswith("live:2026-12-08:60,61:")
+    assert second.startswith("live:2026-12-08:60,61:")
+    assert first != second
+    assert batch._new_acquisition_correlation_id(date(2026,12,8), []).startswith(
+        "live:2026-12-08:none:")

@@ -685,3 +685,48 @@ def test_preissue_collection_cannot_make_expired_target_forecastable():
     )
     assert result.target_count == 0
     assert result.prediction_run_id is None
+
+
+@pytest.mark.parametrize("accepted,excluded,unknown,expected", [
+    (0,37,21,"LIVE_MVP_INCOMPLETE_EMPTY_SLATE"),
+    (0,0,2,"LIVE_MVP_INCOMPLETE_EMPTY_SLATE"),
+    (0,37,0,"LIVE_MVP_SUCCESS_EMPTY_SLATE"),
+    (0,0,0,"LIVE_MVP_SUCCESS_EMPTY_SLATE"),
+    (21,0,0,"LIVE_MVP_SUCCESS_NO_CONSENSUS"),
+    (2,0,0,"LIVE_MVP_SUCCESS_NO_CONSENSUS"),
+    (1,37,21,"LIVE_MVP_PARTIAL_FIXTURE_INGEST"),
+])
+def test_dec10_rejected_fixture_slates_do_not_claim_complete_coverage(
+    accepted, excluded, unknown, expected,
+):
+    # Synthetic row counts mirror the reported Dec9 rejection and later
+    # recovery, without inventing missing original provider payloads.
+    rejected = tuple(
+        {"reason":"out_of_scope_event_type","event_key":f"excluded-{i}"}
+        for i in range(excluded)
+    ) + tuple(
+        {"reason":"unsupported_event_status","event_key":f"unknown-{i}",
+         "raw_event_status":"1"}
+        for i in range(unknown)
+    )
+    ids=list(range(1001,1001+accepted))
+    calls=[]
+    def run_slate(conn, match_ids, as_of):
+        calls.extend(match_ids)
+        return _run_outcome()
+    result=run_live_mvp(
+        None,slate_date=SLATE,api_tennis_key="unused",pinnapi_key=None,
+        preflight=lambda conn:None,
+        fetch_fixtures=lambda *a:(FIXED,[{}]*(accepted+excluded+unknown)),
+        ingest_fixtures=lambda *a:_ingest_outcome(ids,rejected_rows=rejected),
+        run_slate=run_slate,load_consensus=lambda *a:[],
+        build_match_entries=lambda *a:[],write_summary=lambda *a,**k:"private",
+        clock=lambda:FIXED,
+    )
+    assert result.status==expected
+    assert result.fixture_count==accepted+excluded+unknown
+    assert result.fixture_rows_rejected==excluded+unknown
+    assert result.target_count==accepted
+    assert calls==ids
+    assert result.pinnapi_requests==0
+    assert result.fixture_unsupported_statuses==((("1",unknown),) if unknown else ())

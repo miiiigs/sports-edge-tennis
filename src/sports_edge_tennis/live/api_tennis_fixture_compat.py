@@ -37,6 +37,8 @@ _BLANK_FINAL_RESULTS = {"", "-"}
 _NON_LIVE_VALUES = {"0", "false", "no"}
 _SUPPORTED_SURFACES = {
     "hard": "Hard",
+    "indoor hard": "Hard",
+    "hard (indoor)": "Hard",
     "clay": "Clay",
     "grass": "Grass",
     "carpet": "Carpet",
@@ -402,7 +404,11 @@ def _stored_api_tennis_prior_surface(
     ).fetchall()
     surfaces = {_normalize_surface(row[0]) for row in rows}
     surfaces.discard(None)
-    if len(surfaces) != 1:
+    # Conflicting stronger evidence must never be replaced by weaker
+    # name-based evidence. Only absence permits a cross-source fallback.
+    if len(surfaces) > 1:
+        return None
+    if not surfaces:
         return _stored_canonical_prior_surface(
             conn, tournament_key=tournament_key, season_year=season_year
         )
@@ -425,21 +431,23 @@ def _stored_canonical_prior_surface(
     """
     if not tournament_key:
         return None
-    anchor = conn.execute(
+    anchors = conn.execute(
         """
-        SELECT t.canonical_name, t.tour_scope::text
+        SELECT DISTINCT t.tournament_id, t.canonical_name, t.tour_scope::text
         FROM tournament_source_ids tsi
         JOIN tournaments t ON t.tournament_id = tsi.tournament_id
         WHERE tsi.source_system = 'API_TENNIS'
           AND tsi.source_tournament_id = %s
-        LIMIT 1
         """,
         (tournament_key,),
-    ).fetchone()
-    if anchor is None:
+    ).fetchall()
+    if len(anchors) != 1:
         return None
-    normalized_anchor = normalize_tournament_identity(str(anchor[0]))
-    scope = str(anchor[1])
+    _, name, scope = anchors[0]
+    normalized_anchor = normalize_tournament_identity(str(name))
+    if not normalized_anchor:
+        return None
+    scope = str(scope)
     rows = conn.execute(
         """
         SELECT DISTINCT t.canonical_name, te.surface::text
@@ -485,7 +493,10 @@ def enrich_api_tennis_fixture_surfaces(
     id agree on a single supported surface. Transport failures remain fail-closed.
     """
     rows = [dict(fixture) for fixture in fixtures]
+    # Cache only edition-level evidence here. Whether weaker prior evidence
+    # may be used is a fixture-level policy, not a property of the first row.
     cache: dict[tuple[str, int], tuple[str | None, str]] = {}
+    prior_cache: dict[tuple[str, int], str | None] = {}
 
     for row in rows:
         existing = _normalize_surface(row.get("surface") or row.get("event_surface"))
@@ -500,9 +511,7 @@ def enrich_api_tennis_fixture_surfaces(
 
         if cache_key not in cache:
             stored = _stored_api_tennis_surface(
-                conn,
-                tournament_key=tournament_key,
-                season_year=season_year,
+                conn, tournament_key=tournament_key, season_year=season_year,
             )
             if stored is not None:
                 cache[cache_key] = (stored, "DB")
@@ -510,31 +519,7 @@ def enrich_api_tennis_fixture_surfaces(
                 try:
                     _received_at, payload = fetch_draw(api_key, tournament_key, season_year)
                     draw_surface = _draw_surface(payload)
-                    if draw_surface is not None:
-                        cache[cache_key] = (draw_surface, "DRAW")
-                    else:
-                        prior = None
-                        if _allows_prior_season_surface_fallback(row):
-                            prior = _stored_api_tennis_prior_surface(
-                                conn,
-                                tournament_key=tournament_key,
-                                season_year=season_year,
-                            )
-                        if prior is not None:
-                            cache[cache_key] = (prior, "DB_PRIOR_SEASON")
-                        else:
-                            kind = (
-                                "DRAW_NO_SURFACE"
-                                if _allows_prior_season_surface_fallback(row)
-                                else "DRAW_NO_SURFACE_TEAM_EVENT"
-                            )
-                            print(
-                                "API_TENNIS_SURFACE_UNAVAILABLE "
-                                f"tournament_key={tournament_key} season={season_year} "
-                                f"kind={kind}",
-                                flush=True,
-                            )
-                            cache[cache_key] = (None, kind)
+                    cache[cache_key] = (draw_surface, "DRAW" if draw_surface else "DRAW_NO_SURFACE")
                 except TransportError as exc:
                     print(
                         "API_TENNIS_SURFACE_UNAVAILABLE "
@@ -543,35 +528,33 @@ def enrich_api_tennis_fixture_surfaces(
                     )
                     cache[cache_key] = (None, "DRAW_FAILED")
             else:
-                prior = None
-                if _allows_prior_season_surface_fallback(row):
-                    prior = _stored_api_tennis_prior_surface(
-                        conn,
-                        tournament_key=tournament_key,
-                        season_year=season_year,
-                    )
-                if prior is not None:
-                    cache[cache_key] = (prior, "DB_PRIOR_SEASON")
-                else:
-                    cache[cache_key] = (
-                        None,
-                        "NO_API_KEY"
-                        if _allows_prior_season_surface_fallback(row)
-                        else "NO_API_KEY_TEAM_EVENT",
-                    )
+                cache[cache_key] = (None, "NO_API_KEY")
 
-            surface, source = cache[cache_key]
-            if surface is not None:
-                print(
-                    "API_TENNIS_SURFACE "
-                    f"tournament_key={tournament_key} season={season_year} "
-                    f"surface={surface.upper()} source={source}",
-                    flush=True,
-                )
-
-        surface, _source = cache[cache_key]
+        surface, source = cache[cache_key]
+        if surface is None and source in ("DRAW_NO_SURFACE", "NO_API_KEY"):
+            if _allows_prior_season_surface_fallback(row):
+                if cache_key not in prior_cache:
+                    prior_cache[cache_key] = _stored_api_tennis_prior_surface(
+                        conn, tournament_key=tournament_key, season_year=season_year,
+                    )
+                if prior_cache[cache_key] is not None:
+                    surface, source = prior_cache[cache_key], "DB_PRIOR_SEASON"
+            else:
+                source += "_TEAM_EVENT"
         if surface is not None:
             row["surface"] = surface
+            print(
+                "API_TENNIS_SURFACE "
+                f"tournament_key={tournament_key} season={season_year} "
+                f"surface={surface.upper()} source={source}",
+                flush=True,
+            )
+        elif source != "DRAW_FAILED":
+            print(
+                "API_TENNIS_SURFACE_UNAVAILABLE "
+                f"tournament_key={tournament_key} season={season_year} kind={source}",
+                flush=True,
+            )
 
     return rows
 

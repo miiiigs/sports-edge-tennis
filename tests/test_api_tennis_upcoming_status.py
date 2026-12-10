@@ -159,3 +159,11 @@ def test_unsupported_draw_surface_remains_missing(db: psycopg.Connection):
     )
 
     assert rows[0].get("surface") is None
+
+
+def test_unverified_numeric_status_is_not_promoted_by_blank_status_rule():
+    fixture = _fixture(event_status="1")
+    result = normalize_api_tennis_upcoming_status(
+        [fixture], received_at=_received_at()
+    )
+    assert result[0]["event_status"] == "1"

@@ -144,6 +144,12 @@ def migrated_postgres(postgres_dsn: str) -> str:
     _reset_public_schema(postgres_dsn)
     _run_manifest_migrations(postgres_dsn, "up")
     try:
+        # Provision the derived cache explicitly in disposable test databases.
+        # The runtime must not create schema objects as a side effect of reads/writes.
+        from sports_edge_tennis.runner.live_model_cache import ensure_live_model_checkpoint_table
+
+        with psycopg.connect(postgres_dsn, autocommit=True) as conn:
+            ensure_live_model_checkpoint_table(conn)
         yield postgres_dsn
     finally:
         with psycopg.connect(postgres_dsn, autocommit=True) as conn:

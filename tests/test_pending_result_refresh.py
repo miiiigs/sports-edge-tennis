@@ -722,7 +722,7 @@ def test_pending_cycle_is_fail_isolated(monkeypatch, capsys):
     )
     monkeypatch.setattr(production_batch.psycopg, "connect", lambda *a, **k: _ConnCtx())
     monkeypatch.setenv("API_TENNIS_API_KEY", "secret")
-    production_batch._pending_result_refresh_cycle("postgresql://example")
+    assert production_batch._pending_result_refresh_cycle("postgresql://example") is False
     out = capsys.readouterr().out
     assert "PENDING_RESULT_REFRESH_FAILED error_type=RuntimeError" in out
 

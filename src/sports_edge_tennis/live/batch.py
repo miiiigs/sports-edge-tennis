@@ -16,7 +16,9 @@ import os
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from contextlib import nullcontext
 from typing import Any, Callable
+from uuid import uuid4
 
 import psycopg
 
@@ -38,8 +40,7 @@ from sports_edge_tennis.live.oddspapi import (
 from sports_edge_tennis.live.oddspapi_budget import (
     OddspapiBudgetError,
     OddspapiBudgetPolicy,
-    enforce_oddspapi_budget,
-    plan_oddspapi_qualification,
+    bounded_qualification_plan,
 )
 from sports_edge_tennis.live.oddspapi_ledger import (
     OddspapiAttemptCap,
@@ -53,6 +54,8 @@ from sports_edge_tennis.live.oddspapi_identity_cache import (
     upsert_cached_identity,
 )
 from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
+from sports_edge_tennis.live.pending_acquisition_review import ReviewPendingAcquisition
+from sports_edge_tennis.odds.providers.oddspapi_tennis import new_oddspapi_response_id
 from sports_edge_tennis.live.prospective_manager_capture import (
     capture_heartbeat,
     observe_first_issued_runs,
@@ -88,6 +91,7 @@ from sports_edge_tennis.live.transport import (
     fetch_api_tennis_odds,
     fetch_pinnapi_board,
 )
+from sports_edge_tennis.publication import PublicationHalted
 from sports_edge_tennis.market import (
     SharpReferenceSpec,
     ensure_market_policy_version_v2,
@@ -114,6 +118,12 @@ def _today_utc() -> date:
 
 def _log(message: str) -> None:
     print(message, flush=True)
+
+
+def _new_acquisition_correlation_id(start_date: date, prediction_run_ids: list[int]) -> str:
+    """A unique acquisition invocation, not a reusable calendar-day label."""
+    run_scope = ",".join(str(i) for i in sorted(set(prediction_run_ids))) or "none"
+    return f"live:{start_date.isoformat()}:{run_scope}:{uuid4().hex}"
 
 
 def _load_manager_reason_counts(
@@ -443,7 +453,7 @@ def _resolve_cold_oddspapi_identities(
 def main(
     argv: list[str] | None = None,
     *,
-    summary_sink: Callable[[dict[str, int]], None] | None = None,
+    summary_sink: Callable[[dict[str, int | tuple[int, ...]]], None] | None = None,
     provider_decision: provider_circuit.CircuitDecision | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description="Sports Edge Tennis scheduled live horizon")
@@ -613,10 +623,29 @@ def _apply_primary_circuit_policy(
 
 def _run_batch(
     args,
-    summary_sink: Callable[[dict[str, int]], None] | None,
+    summary_sink: Callable[[dict[str, int | tuple[int, ...]]], None] | None,
     *,
     provider_decision: provider_circuit.CircuitDecision | None = None,
+    pending_review_before_attempt: Callable[[], None] | None = None,
+    pending_review_owner: ReviewPendingAcquisition | None = None,
 ) -> int:
+    if pending_review_before_attempt is not None:
+        # A callback alone cannot prove the eventual writer owns the same
+        # generation. Reject old review invocation rather than bypass ownership.
+        _log("BLOCKED_PENDING_REVIEW_OWNER_REQUIRED")
+        return 2
+    if pending_review_owner is not None:
+        if os.environ.get("RAILWAY_PROJECT_ID") or os.getenv("RAILWAY_ENVIRONMENT_NAME","").lower()=="production":
+            _log("BLOCKED_PENDING_REVIEW_PRODUCTION")
+            return 2
+        if (not isinstance(pending_review_owner, ReviewPendingAcquisition)
+                or pending_review_owner.books != ODDSPAPI_PLAN_BOOKMAKERS):
+            _log("BLOCKED_PENDING_REVIEW_SCOPE")
+            return 2
+        pending_review_before_attempt = pending_review_owner.before_attempt
+    # Explicit isolated review dependency only. No CLI or environment activation.
+    # Until publication/delivery share this barrier, never evaluate commercial
+    # decisions in this review mode. The normal runner remains unchanged.
     try:
         configured_authority = load_provider_authority(os.environ)
     except ValueError as exc:
@@ -640,6 +669,9 @@ def _run_batch(
     else:
         circuit_decision = provider_decision
     provider_authority = circuit_decision.authority
+    if pending_review_before_attempt is not None and provider_authority.odds_mode != TARGET_ODDS_MODE:
+        _log("BLOCKED_PENDING_REVIEW_UNSUPPORTED_ODDS_AUTHORITY")
+        return 2
     provider_env = circuit_decision.apply_env(os.environ)
     # API_TENNIS + ODDSPAPI_TENNIS is admitted only by load_provider_authority's
     # explicit authorization gate; readiness is asserted below like every pair.
@@ -803,7 +835,13 @@ def _run_batch(
                     )
                     continue
 
-                totals["slates"] += 1
+                incomplete_empty = result.status == "LIVE_MVP_INCOMPLETE_EMPTY_SLATE"
+                if incomplete_empty:
+                    totals["failed_slates"] += 1
+                else:
+                    totals["slates"] += 1
+                if result.status == "LIVE_MVP_PARTIAL_FIXTURE_INGEST":
+                    totals["partial_fixture_slates"] = totals.get("partial_fixture_slates", 0) + 1
                 totals["fixtures"] += result.fixture_count
                 totals["targets"] += result.target_count
                 totals["consensus"] += result.manager_consensus_count
@@ -844,10 +882,12 @@ def _run_batch(
                             )
                             if shadow_report is None:
                                 raise ValueError("observer returned no report")
-                            shadow_capture_successful += 1
                             shadow_capture_records += int(
                                 shadow_report["first_issued_future_targets"]
                             )
+                            if shadow_report.get("target_reconciliation", {}).get("status") != "RECONCILED":
+                                raise ValueError("observer target evidence incomplete")
+                            shadow_capture_successful += 1
                         except Exception as exc:
                             shadow_capture_failed += 1
                             _log(
@@ -884,7 +924,7 @@ def _run_batch(
 
             if totals["slates"] == 0 and totals["failed_slates"]:
                 if summary_sink is not None:
-                    summary_sink(dict(totals))
+                    summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
                 _log("LIVE_BATCH_FAILED_NO_SUCCESSFUL_SLATES")
                 return 2
 
@@ -985,12 +1025,26 @@ def _run_batch(
                         )
                     else:
                         ledger_config = _oddspapi_ledger_config_from_env()
-                        correlation_id = f"live:{args.start_date.isoformat()}"
+                        correlation_id = _new_acquisition_correlation_id(
+                            args.start_date, prediction_run_ids)
+                        _log("ODDSPAPI_ACQUISITION_BEGIN " + json.dumps({
+                            "correlation_id": correlation_id,
+                            "prediction_run_ids": sorted(set(prediction_run_ids)),
+                            "consensus_match_ids": sorted({int(x["match_id"]) for x in consensus_context}),
+                            "books": list(ODDSPAPI_PLAN_BOOKMAKERS),
+                        }, separators=(",", ":"), sort_keys=True))
                         # Every billable attempt (retries included) in this cycle
                         # draws from one hard cap, so 429/5xx retries can never
                         # push a cycle past per_cycle_limit.
                         if cycle_attempt_cap is None:
                             cycle_attempt_cap = OddspapiAttemptCap(int(budget_policy.per_cycle_limit))
+                        review_kwargs = (
+                            {"before_attempt": pending_review_before_attempt}
+                            if pending_review_before_attempt is not None else {}
+                        )
+                        def trace_attempt(fields):
+                            _log("ODDSPAPI_ATTEMPT_EVIDENCE " + json.dumps(
+                                fields, separators=(",", ":"), sort_keys=True))
                         discovery_ledger = OddspapiLedgerBinding(
                             conn=conn,
                             config=ledger_config,
@@ -998,6 +1052,8 @@ def _run_batch(
                             classification="PRODUCTION",
                             correlation_id=correlation_id,
                             attempt_cap=cycle_attempt_cap,
+                            trace_sink=trace_attempt,
+                            **review_kwargs,
                         )
                         qualification_ledger = OddspapiLedgerBinding(
                             conn=conn,
@@ -1006,6 +1062,8 @@ def _run_batch(
                             classification="PRODUCTION",
                             correlation_id=correlation_id,
                             attempt_cap=cycle_attempt_cap,
+                            trace_sink=trace_attempt,
+                            **review_kwargs,
                         )
                         try:
                             now = market_as_of
@@ -1052,23 +1110,29 @@ def _run_batch(
                                         oddspapi_key,
                                         from_at=window_start,
                                         to_at=window_end,
-                                        bookmakers=(ODDSPAPI_SHARP_BOOKMAKER,),
+                                        # Discover identity even when no sharp price exists.
+                                        # Same single request; Manager qualification and caps unchanged.
+                                        bookmakers=None,
                                         ledger=discovery_ledger,
                                     )
                                 )
                                 discovery_performed = True
                                 totals["offered_requests"] += 1
-                                (
-                                    discovered_tournaments,
-                                    cold_cached,
-                                    cold_rejected,
-                                ) = _resolve_cold_oddspapi_identities(
-                                    conn,
-                                    discovery_rows=discovery_rows,
-                                    cold_context=cold_context,
-                                    # Identity cannot be known before the discovery response arrives.
-                                    now=discovery_received_at,
+                                identity_writer = (
+                                    nullcontext(conn) if pending_review_owner is None
+                                    else pending_review_owner.locked_writer()
                                 )
+                                with identity_writer as identity_conn:
+                                    (
+                                        discovered_tournaments,
+                                        cold_cached,
+                                        cold_rejected,
+                                    ) = _resolve_cold_oddspapi_identities(
+                                        identity_conn,
+                                        discovery_rows=discovery_rows,
+                                        cold_context=cold_context,
+                                        now=now,
+                                    )
                                 tournament_ids.extend(discovered_tournaments)
                             _log(
                                 "ODDSPAPI_IDENTITY_CACHE "
@@ -1077,16 +1141,29 @@ def _run_batch(
                                 f"cold_rejected={cold_rejected}"
                             )
 
-                            plan = plan_oddspapi_qualification(
+                            plan, deferred_tournaments = bounded_qualification_plan(
                                 tournament_ids=tournament_ids,
                                 books=ODDSPAPI_PLAN_BOOKMAKERS,
                                 discovery_book=ODDSPAPI_SHARP_BOOKMAKER,
                                 policy=budget_policy,
-                                # A discovery call already made this cycle counts
-                                # against the same per-cycle cap.
-                                include_discovery=discovery_performed,
+                                discovery_performed=discovery_performed,
+                                slot=now,
                             )
                             enforce_oddspapi_budget(plan, policy=budget_policy)
+                            _log("ODDSPAPI_ACQUISITION_PLAN " + json.dumps({
+                                "correlation_id": correlation_id,
+                                "scheduled_tournament_ids": list(plan.tournament_ids),
+                                "deferred_tournament_ids": list(deferred_tournaments),
+                                "planned_requests": plan.total_requests,
+                                "discovery_performed": discovery_performed,
+                            }, separators=(",", ":"), sort_keys=True))
+                            if deferred_tournaments:
+                                _log(
+                                    "ODDSPAPI_QUALIFICATION_DEFERRED "
+                                    f"reason=BOUNDED_BUDGET tournaments={len(deferred_tournaments)} "
+                                    f"tournament_ids={','.join(map(str, deferred_tournaments))} "
+                                    f"scheduled={len(plan.tournament_ids)}"
+                                )
                             if preissue_callback is not None and plan.odds_requests > cycle_attempt_cap.remaining:
                                 raise OddspapiBudgetError("shared attempt allowance insufficient after preissue collection")
                             # Extra requests allowed for 404 individual retries stay
@@ -1129,19 +1206,28 @@ def _run_batch(
                                     trusted_fixture_ids=trusted_fixture_ids,
                                 )
 
-                            oddspapi = ingest_oddspapi_tennis_odds(
-                                conn,
+                            ingest_kwargs = dict(
                                 payload_rows=odds_rows,
                                 received_at=odds_received_at,
                                 candidate_match_ids=candidate_match_ids,
-                                # Same identity window as cold discovery: API-Tennis
-                                # fixtures have no Betradar id to fall back on.
+                                # Preserve the normal identity window.
                                 max_start_delta_minutes=(
                                     ODDSPAPI_DISCOVERY_MAX_START_DELTA_MINUTES
                                     if provider_authority.data_mode == LEGACY_DATA_MODE
                                     else None
                                 ),
                             )
+                            if pending_review_owner is None:
+                                oddspapi = ingest_oddspapi_tennis_odds(conn, **ingest_kwargs)
+                            else:
+                                # Warm-cache no-request cycles have no owner
+                                # token: never manufacture one to write odds.
+                                if not pending_review_owner.tokens:
+                                    raise RuntimeError("review ingestion requires prior acquisition")
+                                oddspapi = pending_review_owner.persist_held_observations(
+                                    **ingest_kwargs,
+                                    response_id=new_oddspapi_response_id(received_at=odds_received_at),
+                                )
                             totals["offered_quotes"] = oddspapi.normalized_quotes
                             totals["oddspapi_events"] = oddspapi.provider_events_seen
                             totals["oddspapi_exact"] = (
@@ -1165,7 +1251,8 @@ def _run_batch(
                                 f"conflict={oddspapi.conflict_events} "
                                 f"quotes={oddspapi.normalized_quotes} "
                                 f"unknown_bookmaker={oddspapi.unknown_bookmaker_groups} "
-                                f"unknown_participant={oddspapi.unknown_participant_groups}"
+                                f"unknown_participant={oddspapi.unknown_participant_groups} "
+                                f"correlation_id={correlation_id}"
                             )
                         except (OddspapiBudgetError, OddspapiBudgetExceeded) as exc:
                             # Fail closed: no OddsPapi quotes, so no sharp
@@ -1191,11 +1278,13 @@ def _run_batch(
 
 
             policy = None
-            if prediction_run_ids or candidate_match_ids:
+            if (prediction_run_ids or candidate_match_ids) and pending_review_before_attempt is None:
                 policy = ensure_market_policy_version_v2(conn)
                 market_as_of = max(market_as_of, datetime.now(timezone.utc))
 
-            if prediction_run_ids and policy is not None:
+            if pending_review_before_attempt is not None:
+                _log("PENDING_REVIEW_COMMERCIAL_STAGES_SKIPPED")
+            if prediction_run_ids and policy is not None and pending_review_before_attempt is None:
                 for prediction_run_id in prediction_run_ids:
                     outcome = evaluate_and_persist_market_slate(
                         conn,
@@ -1258,7 +1347,7 @@ def _run_batch(
                                 f"latest_offered_at={latest_offered_at.isoformat() if latest_offered_at else '-'}"
                             )
 
-            if candidate_match_ids and policy is not None:
+            if candidate_match_ids and policy is not None and pending_review_before_attempt is None:
                 type_b_signals = scan_type_b_value_signals(
                     conn,
                     match_ids=candidate_match_ids,
@@ -1337,18 +1426,30 @@ def _run_batch(
                     f"clv_created={close_outcome.clv_created_count} "
                     f"clv_unavailable={close_outcome.clv_unavailable_count}"
                 )
+    except PublicationHalted:
+        # The market transaction has rolled back. Forecasts and earlier
+        # committed observations remain evidence. Do not resume the remaining
+        # commercial stages or turn an intentional hold into a runner crash.
+        totals["publication_halted"] = 1
+        _log("LIVE_BATCH_PUBLICATION_HALTED remaining_commercial_stages=SKIPPED")
     except LiveMvpError as exc:
         _log(f"{exc.result_code}: {exc}")
+        if summary_sink is not None:
+            summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
         return 2
     except MissingCredentialError as exc:
         _log(f"BLOCKED_MISSING_CREDENTIAL: {exc}")
+        if summary_sink is not None:
+            summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
         return 2
     except Exception as exc:  # noqa: BLE001 - fail closed and surface one concise error
         _log(f"IMPLEMENTATION_FAILED: {type(exc).__name__}: {exc}")
+        if summary_sink is not None:
+            summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
         return 2
 
     if summary_sink is not None:
-        summary_sink(dict(totals))
+        summary_sink({**totals, "prediction_run_ids": tuple(prediction_run_ids)})
     # One privacy-safe liveness line even if disabled or no new runs were
     # produced. The log is NOT evidence that future records were archived.
     _log(capture_heartbeat(
@@ -1359,7 +1460,7 @@ def _run_batch(
         failed=shadow_capture_failed,
     ))
     _log(
-        "LIVE_BATCH_SUCCESS "
+        ("LIVE_BATCH_HALTED " if totals.get("publication_halted") else "LIVE_BATCH_SUCCESS ")
         + " ".join(f"{key}={value}" for key, value in totals.items())
     )
     return 0

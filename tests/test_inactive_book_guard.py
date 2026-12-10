@@ -56,9 +56,17 @@ def test_raw_only_active_does_not_reopen_old_quote():
          raw_only(3, {"bookmakerIsActive": True})]) == {1,4}
 
 
-def test_normalized_reopening_only_admits_new_quotes():
-    assert raw_suspension_snapshot_ids([row(1, True), row(3, None), row(4, True), row(5, None)],
-        [raw_only(2, {"bookmakerIsActive": False})]) == {1,3}
+def test_withdrawal_latch_keeps_feed_blocked_without_verified_generation():
+    """Receipt order is not verified provider generation order.
+
+    The Dec03 withdrawal latch (PR451) deliberately refuses to reopen a feed
+    from a later active observation. Reopening requires a separately verified
+    generation and complete-pair contract, so every earlier quote in the feed
+    stays blocked instead of being silently re-admitted.
+    """
+    assert raw_suspension_snapshot_ids(
+        [row(1, True), row(3, None), row(4, True), row(5, None)],
+        [raw_only(2, {"bookmakerIsActive": False})]) == {1, 3, 4, 5}
 
 
 def test_raw_suspension_is_exact_event_and_bookmaker():
