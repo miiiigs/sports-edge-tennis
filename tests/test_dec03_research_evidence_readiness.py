@@ -60,3 +60,23 @@ def test_a2_missing_and_late_evidence_do_not_become_eligible():
     assert result["exclusions"]=={"ORIGINAL_TARGET_TIMING_UNVERIFIED":1}
     result=run_frozen([target],{88:replace(evidence,identity_review_reference="")})
     assert result["exclusions"]=={"MISSING_REVIEW_REFERENCE":1}
+
+
+def test_selective_archive_reconciles_stored_and_elo_controls():
+    root=Path(__file__).resolve().parents[1]
+    spec=importlib.util.spec_from_file_location("a1_selective",root/"ops/validation/a1_archived_timing_audit_20261203.py")
+    mod=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    r=mod.compare_selective_archive(root/"docs/research/evidence/a1_selective_population_20261126.csv")
+    assert r["timing_excluded"]==83
+    for key, expected in {
+        "all":(3223,2028,2023,2116,2100),
+        "timing_eligible":(3140,1973,1969,2068,2053),
+        "early_30":(1154,751,749,785,798),
+        "early_main":(815,526,524,550,556),
+        "november_frozen_selection":(411,305,305,314,314),
+    }.items():
+        row=r[key]
+        assert tuple(row[k] for k in ("n","stored_correct","original_correct","corrected_correct","overall_elo_correct"))==expected
+    assert r["november_frozen_selection"]["logloss_corrected"] < r["november_frozen_selection"]["overall_elo_logloss"]
+    assert not r["production_promotion"] and not r["feature_visibility_verified"]

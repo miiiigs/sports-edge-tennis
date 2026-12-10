@@ -81,3 +81,30 @@ def test_small_or_unsupported_category_reports_insufficient_evidence():
     result = evaluate_category(rows, category)
     assert result["n"] == 10
     assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
+
+
+def test_locked_diagnostic_support_uses_return_opportunities_not_wins():
+    from sports_edge_tennis.validation.agent2_specialist_audit import (
+        locked_diagnostic_support, minimum_supported,
+    )
+    payload = {}
+    for i in (1, 2):
+        payload.update({
+            f"player_{i}_prior_usable_matches": 5,
+            f"player_{i}_overall_serve_points": 300,
+            f"player_{i}_overall_return_points": 300,
+            f"player_{i}_overall_return_points_won": 120,
+        })
+    assert minimum_supported(locked_diagnostic_support(payload))
+    del payload["player_2_overall_return_points"]
+    assert all(value is None for value in locked_diagnostic_support(payload).values())
+    assert not minimum_supported(locked_diagnostic_support(payload))
+
+
+def test_missing_diagnostics_do_not_become_zero_or_support():
+    from sports_edge_tennis.validation.agent2_specialist_audit import (
+        locked_diagnostic_support, minimum_supported,
+    )
+    fields = locked_diagnostic_support(None)
+    assert len(fields) == 6 and all(value is None for value in fields.values())
+    assert not minimum_supported(fields)

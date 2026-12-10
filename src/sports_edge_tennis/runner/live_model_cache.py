@@ -28,7 +28,10 @@ from sports_edge_tennis.data.agent2_history import (
 )
 from sports_edge_tennis.data.model_identity_bridge import LIVE_FIXTURE_SOURCE_SYSTEMS
 
-CACHE_SCHEMA_VERSION = "live_model_state_v1"
+# Old aggregates may contain stale contributions even if no new change arrives.
+# Reject them once on candidate startup; do not change prediction versions.
+CACHE_SCHEMA_VERSION = "live_model_state_v2"
+AGENT3_CACHE_SCHEMA_VERSION = "live_model_state_v3_a3_utc"
 AGENT2_CACHE_KEY = "AGENT_2_HIERARCHICAL_MARKOV"
 AGENT3_CACHE_KEY = "AGENT_3_INTRANSITIVITY"
 
@@ -98,7 +101,8 @@ def load_checkpoint(
     ).fetchone()
     if row is None:
         return None
-    if row[1] != CACHE_SCHEMA_VERSION or row[2] != model_version or row[3] != feature_version:
+    expected_schema = AGENT3_CACHE_SCHEMA_VERSION if checkpoint_key == AGENT3_CACHE_KEY else CACHE_SCHEMA_VERSION
+    if row[1] != expected_schema or row[2] != model_version or row[3] != feature_version:
         return None
     payload = bytes(row[7])
     digest = hashlib.sha256(payload).hexdigest()
@@ -168,7 +172,7 @@ def save_checkpoint(
         """,
         (
             checkpoint_key,
-            CACHE_SCHEMA_VERSION,
+            AGENT3_CACHE_SCHEMA_VERSION if checkpoint_key == AGENT3_CACHE_KEY else CACHE_SCHEMA_VERSION,
             model_version,
             feature_version,
             checkpoint_cutoff,
@@ -226,7 +230,6 @@ def checkpoint_requires_rebuild(
             SELECT 1
             FROM match_result_observations mro
             WHERE mro.ingested_at > %s
-              AND mro.outcome_status = 'COMPLETED'
               AND mro.source_observed_at <= %s
               AND mro.as_of <= %s
         )
@@ -245,8 +248,7 @@ def checkpoint_requires_rebuild(
         SELECT EXISTS (
             SELECT 1
             FROM match_result_observations newer
-            WHERE newer.outcome_status = 'COMPLETED'
-              AND GREATEST(newer.source_observed_at, newer.as_of) >= %s
+            WHERE GREATEST(newer.source_observed_at, newer.as_of) >= %s
               AND newer.source_observed_at <= %s
               AND newer.as_of <= %s
               AND EXISTS (
@@ -270,6 +272,23 @@ def checkpoint_requires_rebuild(
     if corrected_completed_match:
         return "COMPLETED_MATCH_CORRECTION"
 
+    # The incremental loaders use a short source-date window. A result with
+    # an old source date can first become effective now via its as_of clock.
+    # Use the full reference rather than silently omitting it from the delta.
+    old_dated_effective_result = conn.execute(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM match_result_observations mro
+            WHERE mro.source_observed_at < %(previous)s
+              AND mro.as_of >= %(previous)s
+              AND mro.as_of < %(current)s
+        )
+        """,
+        {"previous": checkpoint.checkpoint_cutoff, "current": current_cutoff},
+    ).fetchone()[0]
+    if old_dated_effective_result:
+        return "OLD_DATED_EFFECTIVE_RESULT"
+
     if include_match_stats:
         late_stats = conn.execute(
             """
@@ -289,6 +308,32 @@ def checkpoint_requires_rebuild(
         ).fetchone()[0]
         if late_stats:
             return "LATE_MATCH_STAT_BACKFILL"
+
+        # A result can be unchanged while its usable point pair appears or
+        # is corrected. These rows must never be appended to an aggregate:
+        # the old contribution (if any) has to be removed first.
+        effective_stats = conn.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM match_stat_observations mso
+                WHERE mso.observation_kind = 'RAW_SOURCE'
+                  AND mso.source_observed_at <= %(current)s
+                  AND mso.as_of <= %(current)s
+                  AND GREATEST(mso.source_observed_at, mso.as_of) >= %(previous)s
+                  AND EXISTS (
+                      SELECT 1 FROM match_result_observations old
+                      WHERE old.match_id = mso.match_id
+                        AND old.outcome_status = 'COMPLETED'
+                        AND old.source_observed_at < %(previous)s
+                        AND old.as_of < %(previous)s
+                  )
+            )
+            """,
+            {"previous": checkpoint.checkpoint_cutoff, "current": current_cutoff},
+        ).fetchone()[0]
+        if effective_stats:
+            return "EFFECTIVE_MATCH_STAT_CHANGE"
 
     return None
 

@@ -57,6 +57,8 @@ class PredictiveAgentMatrixPrediction:
     #: Exact request-time Agent 1 rating state, when the caller has it. Written
     #: in the same transaction as the prediction so neither can commit alone.
     agent1_features: Agent1FeatureContext | None = None
+    # Opt-in private reference capture, exact request/result bytes.
+    agent2_input_evidence: bytes | None = None
 
 
 def insert_prediction_run_targets(
@@ -228,6 +230,15 @@ def persist_and_finalize_prediction_matrix(
                 variant_id=row.variant_id,
             )
             inserted_ids.append(prediction_id)
+            if row.agent2_input_evidence is not None:
+                if row.result.agent_code != "AGENT_2_HIERARCHICAL_MARKOV" or row.match_version_id is None:
+                    raise PredictiveAgentContractError("Agent 2 evidence requires a bound Agent 2 prediction")
+                from sports_edge_tennis.data.agent2_input_evidence import persist_agent2_input
+                persist_agent2_input(
+                    conn, prediction_id=prediction_id,
+                    match_version_id=row.match_version_id,
+                    payload=row.agent2_input_evidence,
+                )
             if row.agent1_features is not None:
                 persist_feature_snapshot(
                     conn,

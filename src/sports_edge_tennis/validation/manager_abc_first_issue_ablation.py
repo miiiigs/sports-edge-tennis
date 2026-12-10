@@ -21,7 +21,7 @@ import psycopg
 
 from sports_edge_tennis.performance.calibration import brier, log_loss
 
-VERSION="MANAGER_ABC_FIRST_ISSUED_PIT_ABLATION_SHADOW_V1"
+VERSION="MANAGER_ABC_FIRST_ISSUED_PIT_ABLATION_SHADOW_V2"
 CODES=("AGENT_1_SURFACE_ELO","AGENT_2_HIERARCHICAL_MARKOV",
        "AGENT_3_INTRANSITIVITY")
 PREMATCH_MINUTES=30
@@ -201,6 +201,9 @@ def summarize(rows:list[tuple], *, start:datetime,end:datetime,as_of:datetime)->
                        float(prob) if prob is not None else None)
         active=_available_agents(pred)
         proposed=_policy(active)
+        without_a3=_policy({code: vote for code, vote in active.items() if code!=CODES[2]})
+        if CODES[2] not in active and proposed!=without_a3:
+            raise RuntimeError("silent A3 changed matched shadow policy")
         manager=None
         if mc_status=="CONSENSUS" and mc_side in (1,2) and mc_conf is not None:
             prob=float(mc_conf)
@@ -230,6 +233,7 @@ def summarize(rows:list[tuple], *, start:datetime,end:datetime,as_of:datetime)->
             "original_manager_reason":str(mc_reason or "NONE"),
             "outcome":outcome,
             "policies":{**proposed,"original_manager":manager},
+            "without_a3":without_a3,
         })
     names=(*_policy({}).keys(),"original_manager")
     def grade(population:list[dict],name:str)->dict[str,Any]:
@@ -249,6 +253,63 @@ def summarize(rows:list[tuple], *, start:datetime,end:datetime,as_of:datetime)->
             "brier":brier(y),"log_loss":log_loss(y),
             "not_full_eligible_coverage":True,
         }
+    def matched_a3(population):
+        # Compare only the same frozen shadow policy with one input removed.
+        # Do not confuse this with the production Manager or with unpaired
+        # accuracy differences when selections are added/removed.
+        result={}
+        for name in _policy({}):
+            counts=Counter()
+            y_with=[]
+            y_without=[]
+            for row in population:
+                with_a3=row["policies"][name]
+                without=row["without_a3"][name]
+                if not row["a3_predicted"]:
+                    if with_a3!=without:
+                        raise RuntimeError("silent A3 changed shadow result")
+                    continue
+                counts["active"]+=1
+                if with_a3 is None and without is None:
+                    counts["neither"]+=1
+                elif without is None:
+                    counts["added"]+=1
+                elif with_a3 is None:
+                    counts["removed"]+=1
+                else:
+                    counts["shared"]+=1
+                    if with_a3[0]!=without[0]:
+                        counts["side_changes"]+=1
+                    if row["outcome"] not in (1,2):
+                        counts["shared_ungraded"]+=1
+                        continue
+                    win_with=with_a3[0]==row["outcome"]
+                    win_without=without[0]==row["outcome"]
+                    counts["shared_settled"]+=1
+                    counts["wins_with"]+=int(win_with)
+                    counts["wins_without"]+=int(win_without)
+                    counts["wrong_corrected"]+=int(win_with and not win_without)
+                    counts["correct_spoiled"]+=int(win_without and not win_with)
+                    actual=int(row["outcome"]==1)
+                    y_with.append((with_a3[1],actual))
+                    y_without.append((without[1],actual))
+            keys=("active","neither","added","removed","shared","shared_ungraded",
+                  "shared_settled","side_changes","wins_with","wins_without",
+                  "wrong_corrected","correct_spoiled")
+            result[name]={
+                **{key:counts[key] for key in keys},
+                "a3_abstained":sum(r["a3_abstained"] for r in population),
+                "a3_missing":sum(r["a3_missing"] for r in population),
+                "population":len(population),
+                "silent_changes":0,
+                "shared_brier_with":brier(y_with),
+                "shared_brier_without":brier(y_without),
+                "shared_log_loss_with":log_loss(y_with),
+                "shared_log_loss_without":log_loss(y_without),
+                "effect_measured_on_shared_settled":bool(y_with),
+                "production_manager_ablation":False,
+            }
+        return result
     per_tour={}
     for tour in ("ATP_MAIN","CHALLENGER"):
         data=[r for r in records if r["tour"]==tour]
@@ -263,6 +324,7 @@ def summarize(rows:list[tuple], *, start:datetime,end:datetime,as_of:datetime)->
                 if r["original_manager_status"]!="CONSENSUS"
             ).items())),
             "policies":{n:grade(data,n) for n in names},
+            "matched_shadow_a3_ablation":matched_a3(data),
         }
     return {
         "version":VERSION,"status":"HISTORICAL_ORIGINAL_RUN_SHADOW_ONLY",
@@ -276,6 +338,7 @@ def summarize(rows:list[tuple], *, start:datetime,end:datetime,as_of:datetime)->
         "a3_abstained":sum(r["a3_abstained"] for r in records),
         "a3_missing":sum(r["a3_missing"] for r in records),
         "policies":{n:grade(records,n) for n in names},
+        "matched_shadow_a3_ablation":matched_a3(records),
         "per_tour":per_tour,
         "no_market_inputs":True,
         "db_writes":False,"production_rules_changed":False,

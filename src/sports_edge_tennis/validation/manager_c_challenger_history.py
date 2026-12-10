@@ -62,6 +62,7 @@ from sports_edge_tennis.validation.manager_c_original_source import (
     VALIDATION_END,
     decode,
     original_sql,
+    research_snapshot,
     select_cohorts,
 )
 
@@ -132,12 +133,7 @@ def read_source(conn: psycopg.Connection, *, start, end, as_of) -> dict[str, Any
     if not conn.autocommit:
         raise ValueError("dedicated autocommit connection required")
     start, end, as_of = map(_utc, (start, end, as_of))
-    with conn.transaction():
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        conn.execute("SET LOCAL statement_timeout = '180s'")
-        conn.execute("SET LOCAL lock_timeout = '3s'")
-        if conn.execute("SHOW transaction_read_only").fetchone()[0] != "on":
-            raise RuntimeError("read-only transaction not established")
+    with research_snapshot(conn, timeout_seconds=180):
         raw = conn.execute(extended_original_sql(), {
             "start": start, "end": end, "as_of": as_of}).fetchall()
         version_ids = sorted({int(row[23]) for row in raw if row[23] is not None})
@@ -406,7 +402,7 @@ def _bootstrap_ci(rows: list[dict]) -> dict[str, Any]:
         if not n:
             continue
         wins = sum(r["winner"] == r["side"] for r in picked)
-        expected = sum(r["p"] for r in picked)
+        expected = sum(selected_probability(r) for r in picked)
         accuracies.append(wins / n)
         residuals.append(wins - expected)
         briers.append(sum((r["p"] - int(r["winner"] == 1)) ** 2 for r in picked) / n)

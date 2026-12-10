@@ -58,6 +58,30 @@ def _number(row: Mapping[str, Any], key: str) -> float | None:
         return None
 
 
+def locked_diagnostic_support(payload: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Translate the model's original diagnostic fields, never the raw proxy.
+
+    The caller must separately establish that the payload is the retained
+    original, bound to the exact prediction ID, run, model and cutoff. No
+    reconstructed point counts, wins or raw row counts are accepted here.
+    A missing or malformed field leaves the entire support band UNKNOWN.
+    """
+    fields = {
+        f"p{i}_{name}": f"player_{i}_{diagnostic}"
+        for i in (1, 2)
+        for name, diagnostic in (
+            ("matches", "prior_usable_matches"),
+            ("service_points", "overall_serve_points"),
+            ("return_points", "overall_return_points"),
+        )
+    }
+    values = {key: payload.get(field) if isinstance(payload, Mapping) else None
+              for key, field in fields.items()}
+    if any(type(value) is not int or value < 0 for value in values.values()):
+        return dict.fromkeys(fields)
+    return values
+
+
 def well_supported(row: Mapping[str, Any]) -> bool:
     """Both players clear the model's own minimum support with margin."""
     matches = [_number(row, "p1_matches"), _number(row, "p2_matches")]

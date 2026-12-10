@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 import psycopg
 
@@ -164,6 +164,13 @@ class Agent2MatchStatRow:
         return self.first_serve_points_won + self.second_serve_points_won
 
 
+def utc_history_instant(value: datetime) -> datetime:
+    """Compare instants, not local wall time (notably repeated DST hours)."""
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("timezone-aware history clock required")
+    return value.astimezone(UTC)
+
+
 @dataclass(frozen=True)
 class Agent2HistoricalMatch:
     match_id: int
@@ -190,7 +197,8 @@ class Agent2HistoricalMatch:
 
     @property
     def visibility_cohort(self) -> datetime:
-        return max(self.result_source_observed_at, self.result_as_of)
+        return max(utc_history_instant(self.result_source_observed_at),
+                   utc_history_instant(self.result_as_of))
 
 
 @dataclass(frozen=True)
@@ -1383,19 +1391,20 @@ def build_history_snapshot(
     *,
     cutoff: datetime,
 ) -> Agent2HistorySnapshot:
+    cutoff = utc_history_instant(cutoff)
     players: dict[int, _MutablePlayerAccumulator] = {}
     population = _MutablePopulationAccumulator()
     for observation in sorted(
         observations,
         key=lambda item: (
-            item.result_as_of,
-            item.result_source_observed_at,
+            utc_history_instant(item.result_as_of),
+            utc_history_instant(item.result_source_observed_at),
             item.match_id,
             item.player_1_id,
             item.player_2_id,
         ),
     ):
-        if observation.result_source_observed_at >= cutoff or observation.result_as_of >= cutoff:
+        if observation.visibility_cohort >= cutoff:
             continue
         apply_historical_match_in_place(players, population, observation)
     return snapshot_history_state(players, population)
@@ -1410,7 +1419,7 @@ def replay_historical_predictions(
         observations,
         key=lambda item: (
             item.visibility_cohort,
-            item.result_source_observed_at,
+            utc_history_instant(item.result_source_observed_at),
             item.match_id,
             item.player_1_id,
             item.player_2_id,
@@ -1428,8 +1437,8 @@ def replay_historical_predictions(
         cohort = sorted(
             grouped[visibility_cohort],
             key=lambda item: (
-                item.result_as_of,
-                item.result_source_observed_at,
+                utc_history_instant(item.result_as_of),
+                utc_history_instant(item.result_source_observed_at),
                 item.match_id,
                 item.player_1_id,
                 item.player_2_id,

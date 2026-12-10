@@ -86,3 +86,32 @@ def test_summary_reports_shares_and_small_samples():
     assert summary["issue_to_first_price"]["n"] == 2
     shares = summary["stage_component_medians_share_of_positive_lag"]
     assert shares["post_identity_provider_wait_seconds"] is not None
+
+
+def test_first_price_query_preserves_one_row_and_never_uses_unrelated_prediction_run(db):
+    """Exercise the exact first_price CTE with adversarial stored clocks in PG."""
+    from sports_edge_tennis.validation.acquisition_delay_decomposition import _CLOCK_SQL
+
+    start = _CLOCK_SQL.index("first_price AS (")
+    end = _CLOCK_SQL.index(",\nfirst_two_sided AS", start)
+    first_price = _CLOCK_SQL[start:end]
+    # Three distinct normalized observations: earliest observed, earliest
+    # persisted and smallest raw receipt ID do not belong to the same row.
+    with db.transaction(force_rollback=True):
+        rows = db.execute("""
+            WITH odds_snapshots(match_id, source_observed_at, as_of, ingested_at,
+                                raw_odds_observation_id, odds_snapshot_id) AS (
+                VALUES (1, %s::timestamptz, %s::timestamptz, %s::timestamptz, 90, 10),
+                       (1, %s::timestamptz, %s::timestamptz, %s::timestamptz, 91, 11),
+                       (1, %s::timestamptz, %s::timestamptz, %s::timestamptz, 1, 12),
+                       (2, %s::timestamptz, %s::timestamptz, %s::timestamptz, 90, 13)
+            ), raw(match_id, raw_odds_observation_id) AS (
+                VALUES (1,90),(1,91),(1,1)
+            ), """ + first_price + " SELECT * FROM first_price ORDER BY match_id",
+            (T,T,T+timedelta(hours=3),
+             T+timedelta(hours=1),T+timedelta(hours=1),T+timedelta(hours=1),
+             T+timedelta(hours=2),T+timedelta(hours=2),T+timedelta(hours=2),
+             T,T,T)).fetchall()
+        assert rows == [(1,T,T+timedelta(hours=3),90)]
+    assert "NULL::timestamptz AS batch_started_at" in _CLOCK_SQL
+    assert "FROM prediction_runs pr" not in _CLOCK_SQL

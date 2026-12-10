@@ -92,6 +92,29 @@ def _validate(rows, expected_ids, state, surface, cutoff):
         raise ValueError("control history counts do not reconcile")
 
 
+def _validate_shared_history(player_1_history, player_2_history):
+    """A shared historical match cannot describe two different contests.
+
+    Independently matching marginal point totals is insufficient: a conflicting
+    shared match ID could bind opponent context to the wrong fixture. Require
+    reciprocal identity, surface, start and point counts for the intersection.
+    Missing reciprocal history outside the intersection is not imputed.
+    """
+    by_id = {row.match_id: row for row in player_2_history}
+    for a in player_1_history:
+        b = by_id.get(a.match_id)
+        if b is None:
+            continue
+        if (a.opponent_id, b.opponent_id) != (b.player_id, a.player_id):
+            raise ValueError("shared history identity mismatch")
+        if (a.surface, a.match_start) != (b.surface, b.match_start):
+            raise ValueError("shared history fixture metadata mismatch")
+        if (a.serve_played != b.return_played or a.return_played != b.serve_played
+                or a.serve_won + b.return_won != a.serve_played
+                or a.return_won + b.serve_won != a.return_played):
+            raise ValueError("shared history reciprocal point totals mismatch")
+
+
 def _neutral_rate(rows, *, serve, prior, k):
     # Binomial log-likelihood score with the existing prior pseudo-counts.
     # Context offset is zero for a population-average opponent. Solve for the
@@ -147,6 +170,7 @@ def compare_request(request: PredictionRequest, player_1_history: Sequence[Oppon
         return result
     _validate(player_1_history,player_1_expected_ids,request.player_1_state,request.surface,request.as_of)
     _validate(player_2_history,player_2_expected_ids,request.player_2_state,request.surface,request.as_of)
+    _validate_shared_history(player_1_history,player_2_history)
     mu=control.diagnostics.mu_c
     s1,r1=_posterior(player_1_history,request.surface,float(mu),config)
     s2,r2=_posterior(player_2_history,request.surface,float(mu),config)

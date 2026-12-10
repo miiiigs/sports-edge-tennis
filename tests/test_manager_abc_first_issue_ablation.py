@@ -149,3 +149,30 @@ def test_wilson_interval_has_bounded_limits():
     assert _wilson(0,0) is None
     lo,hi=_wilson(2,3)
     assert 0<=lo<=2/3<=hi<=1
+
+
+def test_matched_shadow_a3_counts_selection_and_scoring_separately():
+    # C policy: two original agents agree at .75; a strong opposing A3
+    # removes their pick, rather than being counted as a settled loss.
+    rows=fixture(1,votes=((1,.75),(1,.75),(2,.95)),winner=1)
+    # A1/A2 abstain/disagree without C, A3 supplies a second agreeing vote.
+    rows+=fixture(2,votes=((1,.80),(None,None),(1,.80)),winner=1)
+    # With/without both select; A3 strengthens the probability.
+    rows+=fixture(3,votes=((1,.70),(1,.70),(1,.85)),winner=1)
+    rows+=fixture(4)
+    rows+=fixture(5)[:2]  # missing A3
+    out=audit(rows)["matched_shadow_a3_ablation"]["C_uncalibrated_mean_floor60"]
+    assert out["population"]==5 and out["active"]==3
+    assert out["added"]==out["removed"]==out["shared"]==1
+    assert out["shared_settled"]==1 and out["wins_with"]==out["wins_without"]==1
+    assert out["shared_brier_with"]<out["shared_brier_without"]
+    assert out["a3_abstained"]==out["a3_missing"]==1
+    assert out["silent_changes"]==0 and out["production_manager_ablation"] is False
+
+
+def test_no_active_a3_has_no_measured_shared_effect():
+    result=audit(fixture(1))["matched_shadow_a3_ablation"]
+    for out in result.values():
+        assert out["active"]==0 and out["shared_settled"]==0
+        assert out["shared_brier_with"] is None
+        assert out["effect_measured_on_shared_settled"] is False

@@ -68,3 +68,22 @@ def test_group_metrics_use_selected_side_expectation():
     assert metrics["wins"] == 1
     assert metrics["expected_wins"] == pytest.approx(1.40)
     assert metrics["residual"] == pytest.approx(-0.40)
+
+
+def test_manager_uses_same_fail_closed_stored_state_reader(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from sports_edge_tennis.validation import agent1_top800_bookmaker as shared
+    from sports_edge_tennis.validation.manager_c_identity_comparison import _bookmaker
+    lock=datetime(2026,11,20,12,tzinfo=UTC)
+    old=lock-timedelta(hours=1)
+    def q(side,status,when,receipt):
+        return dict(source="SHARP",bookmaker="BOOK",side=side,price=2.0,
+            status=status,observed=when,as_of=when,ingested=when,created=when,
+            received=when,raw_created=when,locked_at=lock,receipt_id=receipt,
+            snapshot_group=str(receipt))
+    items=[q("PLAYER_1","OPEN",old,1),q("PLAYER_2","OPEN",old,1),
+           q("PLAYER_1","SUSPENDED",lock,2)]
+    monkeypatch.setattr(shared,"load_quotes",lambda conn,ids:{1:items})
+    report=_bookmaker(None,[_row(1,1,(1,.7))])
+    assert report["eligible_fixtures"]==0
+    assert report["availability_verified"] is False

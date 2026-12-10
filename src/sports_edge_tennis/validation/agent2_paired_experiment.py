@@ -134,6 +134,8 @@ def evaluate(rows, *, expected_fixture_ids):
             raise ValueError("invalid outcome orientation")
         by_id[r.match_id] = r
     reasons = Counter()
+    coverage = Counter()
+    strata = defaultdict(Counter)
     groups = defaultdict(list)
     blocks = defaultdict(list)
     accepted = []
@@ -141,16 +143,30 @@ def evaluate(rows, *, expected_fixture_ids):
         r = by_id.get(mid)
         if r is None:
             reasons["MISSING_FIXTURE_ROW"] += 1
+            coverage["missing_fixture_rows"] += 1
             continue
+        counts = strata[(r.tour, r.surface)]
+        counts["known_fixture_rows"] += 1
+        coverage["known_fixture_rows"] += 1
         if r.evidence_status != "PIT_REVIEWED":
             reasons[r.exclusion_reason or "PIT_EVIDENCE_UNVERIFIED"] += 1
+            counts["unverified_rows"] += 1
+            coverage["unverified_rows"] += 1
             continue
         if not all(_valid(p) for p in (r.a1_p1,r.a2_control_p1,r.a2_adjusted_p1)):
             reasons[r.exclusion_reason or "INCOMPLETE_COMMON_SUPPORT"] += 1
+            counts["incomplete_common_support"] += 1
+            coverage["incomplete_common_support"] += 1
             continue
+        counts["common_forecast_support"] += 1
+        coverage["common_forecast_support"] += 1
         if r.winner is None:
             reasons["UNSETTLED_OR_VOID"] += 1
+            counts["supported_unsettled_or_void"] += 1
+            coverage["supported_unsettled_or_void"] += 1
             continue
+        counts["paired_settled"] += 1
+        coverage["paired_settled"] += 1
         a,b,c = r.a1_p1,r.a2_control_p1,r.a2_adjusted_p1
         record = ((a,b,c,(a+b)/2,(a+c)/2), int(r.winner == 1))
         accepted.append(record)
@@ -167,7 +183,25 @@ def evaluate(rows, *, expected_fixture_ids):
         comparisons[left+"_VS_"+right] = {
             metric: (overall[left][metric]-overall[right][metric]) if accepted else None
             for metric in ("accuracy","brier","log_loss")}
+    def coverage_summary(counts, denominator):
+        fields = ("known_fixture_rows", "unverified_rows", "incomplete_common_support",
+                  "common_forecast_support", "supported_unsettled_or_void", "paired_settled")
+        return {**{k: counts[k] for k in fields}, "denominator": denominator,
+                "common_forecast_fraction": counts["common_forecast_support"]/denominator if denominator else None,
+                "paired_settled_fraction": counts["paired_settled"]/denominator if denominator else None}
+
+    # Missing rows have no trustworthy tour/surface assignment. Never infer it
+    # from the scored sample or advertise conditional stratum rates as full coverage.
+    missing = coverage["missing_fixture_rows"]
     return {"eligible":len(expected),"paired_settled":len(accepted),
+            "coverage": {**coverage_summary(coverage, len(expected)),
+                         "missing_fixture_rows": missing,
+                         "denominator_scope": "FROZEN_REGISTER",
+                         "stratum_denominators_complete": missing == 0},
+            "tour_surface_coverage": {
+                tour+"/"+surface: {**coverage_summary(counts, counts["known_fixture_rows"]),
+                                  "denominator_scope": "KNOWN_FIXTURE_ROWS" if missing else "FROZEN_REGISTER_STRATUM"}
+                for (tour,surface),counts in sorted(strata.items())},
             "exclusions":dict(reasons),"arms":overall,"paired_deltas":comparisons,
             "tour_surface":{tour+"/"+surface:score(rs) for (tour,surface),rs in groups.items()},
             "calibration":{arm:_calibration([(p[i],y) for p,y in accepted]) for i,arm in enumerate(ARMS)},

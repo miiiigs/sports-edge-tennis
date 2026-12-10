@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
@@ -176,16 +177,43 @@ def run_full_slate(
     request: FullSlateRunRequestV1,
     *,
     clock: callable | None = None,
+    reference_recovery_epoch: str | None = None,
+    agent2_evidence_revision: str | None = None,
 ) -> FullSlateRunOutcomeV1:
     clock = clock or _utc_now
     execution_now = clock()
 
-    targets, configs, identity_provenance = _preflight(conn, request, execution_now)
+    # Isolated/private reference mode only: full source-content checks and
+    # table locks are intentionally expensive. Default runtime is unchanged.
+    # The caller owns independent recovery-epoch witnessing and authorization.
+    if agent2_evidence_revision is not None and reference_recovery_epoch is None:
+        raise RunnerRequestError("private Agent 2 input capture requires reference mode")
+    guard = nullcontext
+    if reference_recovery_epoch is not None:
+        from sports_edge_tennis.validation.reference_generation_guard import (
+            capture_reference_generation, guarded_reference_write,
+        )
+        token = capture_reference_generation(conn, recovery_epoch=reference_recovery_epoch)
+        def guard():
+            return guarded_reference_write(
+                conn, token, recovery_epoch=reference_recovery_epoch,
+            )
+
+    with guard():
+        targets, configs, identity_provenance = _preflight(conn, request, execution_now)
 
     run_id = create_prediction_run(conn, request=request, started_at=execution_now)
 
     try:
-        matrix = _execute_matrix(conn, targets, configs, request.as_of, prediction_run_id=run_id)
+        with guard():
+            if reference_recovery_epoch is None:
+                matrix = _execute_matrix(conn, targets, configs, request.as_of, prediction_run_id=run_id)
+            else:
+                matrix = _execute_matrix(
+                    conn, targets, configs, request.as_of, prediction_run_id=run_id,
+                    reference_cold_history=True,
+                    agent2_evidence_revision=agent2_evidence_revision,
+                )
         # Preserve research provenance on every agent row. Live requests keep
         # experiment_id=None, with no change to their forecasting methodology.
         if request.experiment_id is not None:
@@ -201,19 +229,20 @@ def run_full_slate(
         raise RunnerLifecycleError("ended_at must be >= prediction_finalized_at")
 
     try:
-        persist_and_finalize_prediction_matrix(
-            conn,
-            prediction_run_id=run_id,
-            rows=matrix,
-            prediction_finalized_at=finalized_at,
-            ended_at=ended_at,
-            require_agent1_features=True,
-            identity_resolution_observations=_identity_resolution_observations(
+        with guard():
+            persist_and_finalize_prediction_matrix(
+                conn,
                 prediction_run_id=run_id,
-                as_of=request.as_of,
-                provenance=identity_provenance,
-            ),
-        )
+                rows=matrix,
+                prediction_finalized_at=finalized_at,
+                ended_at=ended_at,
+                require_agent1_features=True,
+                identity_resolution_observations=_identity_resolution_observations(
+                    prediction_run_id=run_id,
+                    as_of=request.as_of,
+                    provenance=identity_provenance,
+                ),
+            )
     except Exception as exc:
         try:
             if is_started_run_failure_state(conn, prediction_run_id=run_id):
@@ -231,7 +260,20 @@ def run_full_slate(
                 "unable to determine authoritative prediction-run state after finalization failure"
             ) from read_exc
 
-    return _manager_handoff(conn, run_id, request, targets)
+    if reference_recovery_epoch is None:
+        return _manager_handoff(conn, run_id, request, targets)
+    try:
+        with guard():
+            return _manager_handoff(conn, run_id, request, targets)
+    except Exception as exc:
+        counts = persisted_counts(conn, prediction_run_id=run_id)
+        return FullSlateRunOutcomeV1(
+            prediction_run_id=run_id, runner_status="MANAGER_FAILED",
+            target_count=counts.target_count,
+            prediction_result_count=counts.prediction_count,
+            manager_result_count=counts.manager_count, as_of=request.as_of,
+            failure_stage="MANAGER", failure_reason=_reason(exc),
+        )
 
 
 def _preflight(
@@ -325,17 +367,30 @@ def _execute_matrix(
     as_of: datetime,
     *,
     prediction_run_id: int | None = None,
+    reference_cold_history: bool = False,
+    agent2_evidence_revision: str | None = None,
 ) -> list[PredictiveAgentMatrixPrediction]:
     agent1_history = load_agent1_history_observations(conn, as_of)
     agent1_replay = replay_agent1_history(agent1_history, as_of, AGENT1_DEFAULT_CONFIG)
-    agent2_snapshot = build_agent2_history_snapshot(conn, as_of)
-    agent3_snapshot = build_agent3_history_snapshot(conn, as_of)
+    if reference_cold_history:
+        # Never certify an old checkpoint merely because its source tables
+        # are unchanged during this run. Rebuild from the locked source view.
+        from sports_edge_tennis.runner.inputs import _agent2_full_snapshot, _agent3_bootstrap_snapshot
+        agent2_snapshot, _ = _agent2_full_snapshot(conn, as_of)
+        agent3_snapshot, _ = _agent3_bootstrap_snapshot(conn, as_of)
+    else:
+        agent2_snapshot = build_agent2_history_snapshot(conn, as_of)
+        agent3_snapshot = build_agent3_history_snapshot(conn, as_of)
 
     matrix: list[PredictiveAgentMatrixPrediction] = []
     shadow_counts = {"attempted": 0, "captured": 0, "failed": 0, "observer_elapsed_ns": 0}
     for target in targets:
         agent1 = _run_agent1(target, agent1_replay, configs[AGENT_1], as_of)
-        agent2 = _run_agent2(target, agent2_snapshot, configs[AGENT_2], as_of)
+        if agent2_evidence_revision is None:
+            agent2 = _run_agent2(target, agent2_snapshot, configs[AGENT_2], as_of)
+        else:
+            agent2 = _run_agent2(target, agent2_snapshot, configs[AGENT_2], as_of,
+                                 evidence_revision=agent2_evidence_revision)
         agent3 = _run_agent3(
             target, agent3_snapshot, configs[AGENT_3], as_of, conn=conn,
             prediction_run_id=prediction_run_id, shadow_counts=shadow_counts,
@@ -383,16 +438,24 @@ def _run_agent1(target, replay, config, as_of) -> PredictiveAgentMatrixPredictio
     )
 
 
-def _run_agent2(target, snapshot, config, as_of) -> PredictiveAgentMatrixPrediction:
+def _run_agent2(target, snapshot, config, as_of, *, evidence_revision=None) -> PredictiveAgentMatrixPrediction:
     request = build_agent2_request(target, snapshot, as_of)
     result = predict_agent2(request, config=AGENT2_DEFAULT_CONFIG)
     adapted = adapt_agent2_result(result)
     _validate_result(adapted, AGENT_2, config, as_of)
+    evidence = None
+    if evidence_revision is not None:
+        from sports_edge_tennis.data.agent2_input_evidence import capture_agent2_input
+        evidence = capture_agent2_input(
+            target=target, request=request, config=AGENT2_DEFAULT_CONFIG,
+            result=result, code_revision=evidence_revision,
+        )
     return PredictiveAgentMatrixPrediction(
         match_id=target.match_id,
         agent_config_version_id=config.agent_config_version_id,
         result=adapted,
         match_version_id=target.match_version_id,
+        agent2_input_evidence=evidence,
     )
 
 
