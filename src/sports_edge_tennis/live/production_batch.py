@@ -1001,7 +1001,7 @@ def _resolve_provider_decision(
     return decision
 
 
-def _settlement_cycle(dsn: str, *, settled_at: datetime) -> bool:
+def _settlement_cycle(dsn: str, *, settled_at: datetime, private_dispute_journal: bool = False) -> bool:
     """Reconcile only verified persisted outcomes; never create new decisions.
 
     The same append-only settlement service runs after successful live batches
@@ -1009,7 +1009,11 @@ def _settlement_cycle(dsn: str, *, settled_at: datetime) -> bool:
     """
     try:
         with psycopg.connect(dsn, autocommit=True) as conn:
-            outcome = settle_type_a_match_winner_decisions(conn, settled_at=settled_at)
+            if private_dispute_journal:
+                from sports_edge_tennis.settlement.private_review import settle_and_record_private_disputes
+                outcome = settle_and_record_private_disputes(conn, settled_at=settled_at)
+            else:
+                outcome = settle_type_a_match_winner_decisions(conn, settled_at=settled_at)
     except SettlementEvidenceConflict as exc:
         _log(f"SETTLEMENT_CONFLICT error={exc}")
         return False
