@@ -5,7 +5,7 @@ import psycopg
 import pytest
 
 from sports_edge_tennis.runner.live_model_cache import (
-    AGENT2_CACHE_KEY, save_checkpoint,
+    AGENT2_CACHE_KEY, save_checkpoint, ensure_live_model_checkpoint_table,
 )
 from sports_edge_tennis.validation.reference_generation_guard import (
     InputGenerationChanged, capture_reference_generation, guarded_reference_write,
@@ -24,6 +24,7 @@ def _save(conn):
 
 
 def _reset_cache(conn):
+    ensure_live_model_checkpoint_table(conn)
     conn.execute("DELETE FROM live_model_state_checkpoints WHERE checkpoint_key=%s",
                  (AGENT2_CACHE_KEY,))
 
@@ -94,6 +95,7 @@ def test_reference_guards_actual_prediction_and_manager_writes(db,migrated_postg
     from tests.test_full_slate_runner import _seed_configs, _insert_scheduled_target, _request, _utc
     from sports_edge_tennis.runner import full_slate as fs
 
+    ensure_live_model_checkpoint_table(db)
     db.execute("DELETE FROM live_model_state_checkpoints")
     _seed_configs(db)
     target=_insert_scheduled_target(db)
