@@ -547,6 +547,15 @@ def run_live_mvp(
     summary_path = write_summary(summary, artifacts_dir=artifacts_dir, run_id=run_id)
 
     status = _final_status(target_match_ids, consensus_match_ids)
+    # A rejected eligible or unresolved fixture is not proof of an empty slate.
+    # Scope exclusions alone are expected; all other rejections retain an
+    # incomplete-coverage status. Never guess the provider's numeric state.
+    expected_exclusions = fixture_reconciliation["fixture_rejection_reasons"].get("out_of_scope_event_type", 0)
+    unresolved_rejections = fixture_reconciliation["fixture_rows_rejected"] - expected_exclusions
+    if unresolved_rejections:
+        status = ("LIVE_MVP_PARTIAL_FIXTURE_INGEST" if target_match_ids
+                  else "LIVE_MVP_INCOMPLETE_EMPTY_SLATE")
+        notes.append(f"unresolved_fixture_rejections={unresolved_rejections}")
     return LiveMvpResult(
         status=status,
         run_id=run_id,
