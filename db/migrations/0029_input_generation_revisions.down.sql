@@ -13,7 +13,7 @@ BEGIN
         SELECT relation_name FROM input_generation_revisions ORDER BY relation_name
     LOOP
         EXECUTE format(
-            'DROP TRIGGER %I ON public.%I',
+            'DROP TRIGGER IF EXISTS %I ON public.%I',
             'trg_' || target_relation || '_input_generation',
             target_relation
         );

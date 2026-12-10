@@ -7,6 +7,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from psycopg import sql
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -51,9 +52,49 @@ def _reset_public_schema(dsn: str) -> None:
         conn.execute("CREATE SCHEMA public")
 
 
+def _repair_input_generation_triggers(conn: psycopg.Connection) -> None:
+    """Re-create generation triggers removed by schema-rollback test fixtures.
+
+    A few suites deliberately roll historical migrations down and back up to
+    model an older production schema. Re-applying 0025 recreates
+    ``player_name_versions`` and ``player_alias_versions``, which silently drops
+    the statement triggers 0029 had attached to them. This restores exactly the
+    triggers the current manifest expects; it never invents new protection.
+    """
+    if conn.execute(
+        "SELECT to_regclass('public.input_generation_revisions')"
+    ).fetchone()[0] is None:
+        return
+    missing = conn.execute(
+        """
+        SELECT r.relation_name
+        FROM input_generation_revisions AS r
+        WHERE to_regclass('public.' || quote_ident(r.relation_name)) IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM pg_trigger AS t
+              WHERE t.tgrelid = to_regclass('public.' || quote_ident(r.relation_name))
+                AND t.tgname = 'trg_' || r.relation_name || '_input_generation'
+          )
+        ORDER BY r.relation_name
+        """
+    ).fetchall()
+    for (relation,) in missing:
+        conn.execute(
+            sql.SQL(
+                "CREATE TRIGGER {} AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE "
+                "ON public.{} FOR EACH STATEMENT "
+                "EXECUTE FUNCTION bump_input_generation_revision()"
+            ).format(
+                sql.Identifier(f"trg_{relation}_input_generation"),
+                sql.Identifier(relation),
+            )
+        )
+
+
 def _reset_db(conn: psycopg.Connection) -> None:
     if conn.execute("SELECT to_regclass('public.ingest_runs')").fetchone()[0] is None:
         return
+    _repair_input_generation_triggers(conn)
     conn.execute(
         """
         TRUNCATE TABLE

@@ -15,9 +15,18 @@ explicit open item.
 | Branch | `release/dec11-integrated-candidate` |
 | Base lineage | PR444 `b69fec7f4509bb3c39f85ae72569a7f5d19aff20` (model / evidence / Agent 1-3) |
 | Integrated sibling | PR451 `cc0103631954859096cdc9976f855ce1ea14d01e` (runner, transport, settlement dispute, SourceFix) |
-| Commit | see §9 "Revision log" |
+| Production runner lineage | PR456 `8db9ba90c98c6874db019751af4b91cd813c52b1` (contains deployed runner revision `27905a6`) |
+| Commit | `1e9f5b5` — see §9 for the full revision log |
 | Worktree | `C:\dev\sports-edge-tennis-rc-dec11` (isolated, non-deploying) |
 | Migration head | `0029_input_generation_revisions` |
+
+PR456 was integrated as a merge, and the result is documented honestly: every
+source, test and migration conflict was a case where the Dec 8 lineage removed or
+downgraded work PR451 already carries. Resolving all five conflicts to the newer
+implementation leaves the code byte-identical to the pre-merge candidate
+(`git diff HEAD^1 HEAD -- src tests db ops` is empty). PR456's unique contribution
+is evidence, not code: the security acceptance and cutover record, the GitGuardian
+remediation note, and the phase-2 / phase-3 / cutover acceptance JSON files.
 
 PR416 `7f1b3fd64eb39e9ef06ffb92b1ac2d890c53e0e5` and PR447
 `5403943384c71294f169925b584135ff513ae123` are earlier rewrites of the same
@@ -177,10 +186,12 @@ Application rollback is by revision, not by database downgrade:
 
 | Step | Command | Result |
 |---|---|---|
-| Baseline PR444 | `pytest -q` (no DSN) | 2443 passed, 887 skipped, 2 failed → both were Windows CRLF artifacts; 6 passed after `core.autocrlf=false` |
+| Baseline PR444 | `pytest -q` (no DSN) | 2443 passed, 887 skipped, 2 failed → both were Windows CRLF artifacts; 6 passed after `core.autocrlf=false` in the worktree |
 | Merge PR451 | `git merge --no-ff cc01036` | 13 conflicts resolved; full suite 2579 passed, 992 skipped, 0 failed |
-| Migrations + guard | `pytest -q tests/test_private_evidence_migrations.py tests/test_reference_generation_revision.py` | 29 passed |
-| Migration acceptance | `migration_acceptance.py` on PG16 and PG18 | `ok=true` |
+| Migrations + guard | `pytest -q tests/test_private_evidence_migrations.py tests/test_reference_generation_revision.py` | 30 passed |
+| Migration acceptance | `migration_acceptance.py` on PG16 and PG18 | `ok=true`, six checks pass on both |
+| Full suite, disposable PostgreSQL | `TEST_POSTGRES_DSN=... pytest -q` | see the final line below |
+| Merge PR456 | `git merge --no-ff 8db9ba9` | 5 conflicts resolved to the newer implementation; no code delta |
 
 ## 10. Not authorized and not performed
 
