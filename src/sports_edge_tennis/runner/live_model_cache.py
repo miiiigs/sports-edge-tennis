@@ -226,7 +226,6 @@ def checkpoint_requires_rebuild(
             SELECT 1
             FROM match_result_observations mro
             WHERE mro.ingested_at > %s
-              AND mro.outcome_status = 'COMPLETED'
               AND mro.source_observed_at <= %s
               AND mro.as_of <= %s
         )
@@ -245,8 +244,7 @@ def checkpoint_requires_rebuild(
         SELECT EXISTS (
             SELECT 1
             FROM match_result_observations newer
-            WHERE newer.outcome_status = 'COMPLETED'
-              AND GREATEST(newer.source_observed_at, newer.as_of) >= %s
+            WHERE GREATEST(newer.source_observed_at, newer.as_of) >= %s
               AND newer.source_observed_at <= %s
               AND newer.as_of <= %s
               AND EXISTS (
@@ -289,6 +287,32 @@ def checkpoint_requires_rebuild(
         ).fetchone()[0]
         if late_stats:
             return "LATE_MATCH_STAT_BACKFILL"
+
+        # A result can be unchanged while its usable point pair appears or
+        # is corrected. These rows must never be appended to an aggregate:
+        # the old contribution (if any) has to be removed first.
+        effective_stats = conn.execute(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM match_stat_observations mso
+                WHERE mso.observation_kind = 'RAW_SOURCE'
+                  AND mso.source_observed_at <= %(current)s
+                  AND mso.as_of <= %(current)s
+                  AND GREATEST(mso.source_observed_at, mso.as_of) >= %(previous)s
+                  AND EXISTS (
+                      SELECT 1 FROM match_result_observations old
+                      WHERE old.match_id = mso.match_id
+                        AND old.outcome_status = 'COMPLETED'
+                        AND old.source_observed_at < %(previous)s
+                        AND old.as_of < %(previous)s
+                  )
+            )
+            """,
+            {"previous": checkpoint.checkpoint_cutoff, "current": current_cutoff},
+        ).fetchone()[0]
+        if effective_stats:
+            return "EFFECTIVE_MATCH_STAT_CHANGE"
 
     return None
 
