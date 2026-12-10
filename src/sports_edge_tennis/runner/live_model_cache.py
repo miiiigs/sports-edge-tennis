@@ -31,6 +31,7 @@ from sports_edge_tennis.data.model_identity_bridge import LIVE_FIXTURE_SOURCE_SY
 # Old aggregates may contain stale contributions even if no new change arrives.
 # Reject them once on candidate startup; do not change prediction versions.
 CACHE_SCHEMA_VERSION = "live_model_state_v2"
+AGENT3_CACHE_SCHEMA_VERSION = "live_model_state_v3_a3_utc"
 AGENT2_CACHE_KEY = "AGENT_2_HIERARCHICAL_MARKOV"
 AGENT3_CACHE_KEY = "AGENT_3_INTRANSITIVITY"
 
@@ -100,7 +101,8 @@ def load_checkpoint(
     ).fetchone()
     if row is None:
         return None
-    if row[1] != CACHE_SCHEMA_VERSION or row[2] != model_version or row[3] != feature_version:
+    expected_schema = AGENT3_CACHE_SCHEMA_VERSION if checkpoint_key == AGENT3_CACHE_KEY else CACHE_SCHEMA_VERSION
+    if row[1] != expected_schema or row[2] != model_version or row[3] != feature_version:
         return None
     payload = bytes(row[7])
     digest = hashlib.sha256(payload).hexdigest()
@@ -170,7 +172,7 @@ def save_checkpoint(
         """,
         (
             checkpoint_key,
-            CACHE_SCHEMA_VERSION,
+            AGENT3_CACHE_SCHEMA_VERSION if checkpoint_key == AGENT3_CACHE_KEY else CACHE_SCHEMA_VERSION,
             model_version,
             feature_version,
             checkpoint_cutoff,
