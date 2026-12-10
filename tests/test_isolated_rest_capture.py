@@ -84,10 +84,20 @@ def capture_schema(db,request):
     # production. Restore schema before the db fixture performs its cleanup.
     from pathlib import Path
     root=Path(__file__).resolve().parents[1]
-    entries=json.loads((root/"db/migrations/manifest.json").read_text())["migrations"][22:]
+    manifest=json.loads((root/"db/migrations/manifest.json").read_text())["migrations"]
+    # This fixture models the historical 0022 -> 0026 evidence-foundation
+    # boundary. Later additive migrations (0027+) are unrelated and must not be
+    # rolled back here. 0029 is special: it owns triggers on tables that 0025
+    # recreates, so it is lifted and re-applied around the cycle to leave the
+    # database exactly in the manifest state this fixture inherited.
+    entries=[entry for entry in manifest if entry["version"] <= "0026"][22:]
+    counters=next(entry for entry in manifest if entry["version"]=="0029")
     removed=[]
+    counters_lifted=False
     try:
         if request.param==22:
+            db.execute((root/counters["down"]).read_text(encoding="utf-8"))
+            counters_lifted=True
             for entry in reversed(entries):
                 db.execute((root/entry["down"]).read_text(encoding="utf-8"))
                 removed.append(entry)
@@ -100,6 +110,8 @@ def capture_schema(db,request):
             entry=removed[-1]
             db.execute((root/entry["up"]).read_text(encoding="utf-8"))
             removed.pop()
+        if counters_lifted:
+            db.execute((root/counters["up"]).read_text(encoding="utf-8"))
 
 
 def test_real_canonical_census_and_proposal_remain_unapproved(db,tmp_path,migrated_postgres,capture_schema):

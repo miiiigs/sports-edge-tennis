@@ -538,12 +538,11 @@ def test_private_settlement_review_pending_and_equivalent_control(db):
 
 @pytest.mark.parametrize("conflict_first", [True, False])
 def test_private_settlement_cycle_journals_dispute_and_retries(db,migrated_postgres,monkeypatch,conflict_first):
-    from pathlib import Path
     from sports_edge_tennis.live.production_batch import _settlement_cycle
     from sports_edge_tennis.settlement.private_review import load_settlement_review,summarize_settlement_review
 
-    ddl=Path(__file__).resolve().parents[1]/"ops/validation/proposals/private_settlement_dispute_events.sql"
-    db.execute(ddl.read_text(encoding="utf-8"))
+    # The dispute ledger is created by migration 0028; the private proposal is
+    # retained as historical documentation only.
     try:
         original_fetchval=_fetchval
         ids=[]
@@ -576,4 +575,5 @@ def test_private_settlement_cycle_journals_dispute_and_retries(db,migrated_postg
         with pytest.raises(psycopg.Error,match="append-only"):
             db.execute("DELETE FROM private_settlement_dispute_events")
     finally:
-        db.execute("DROP TABLE private_settlement_dispute_events")
+        # TRUNCATE is used because the table is append-only by design.
+        db.execute("TRUNCATE TABLE private_settlement_dispute_events")

@@ -203,6 +203,57 @@ def test_generation_revision_downgrade_and_reapply(db):
     ).fetchone()[0] == 21
 
 
+def test_generation_trigger_needs_no_counter_privilege_for_writers(db, postgres_dsn):
+    """Least privilege: an ingestion login writes its relation without holding
+    UPDATE on the counter table, and cannot tamper with counters itself."""
+    import psycopg.conninfo
+
+    role = "rc_generation_writer"
+    with psycopg.connect(postgres_dsn, autocommit=True) as admin:
+        admin.execute(f"DROP ROLE IF EXISTS {role}")
+        admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'synthetic-role-password'")
+        admin.execute(f"GRANT USAGE ON SCHEMA public TO {role}")
+        admin.execute(f"GRANT INSERT ON ingest_runs TO {role}")
+        admin.execute(
+            f"GRANT USAGE, SELECT ON SEQUENCE ingest_runs_ingest_run_id_seq TO {role}"
+        )
+    role_dsn = psycopg.conninfo.make_conninfo(
+        postgres_dsn, user=role, password="synthetic-role-password"
+    )
+    before = db.execute(
+        "SELECT revision FROM input_generation_revisions WHERE relation_name = 'ingest_runs'"
+    ).fetchone()[0]
+    try:
+        with psycopg.connect(role_dsn) as writer:
+            writer.execute(
+                """
+                INSERT INTO ingest_runs (source_system, source_dataset, started_at, status)
+                VALUES ('LEAST_PRIVILEGE', 'synthetic', now(), 'RUNNING')
+                """
+            )
+            writer.commit()
+        after = db.execute(
+            "SELECT revision FROM input_generation_revisions "
+            "WHERE relation_name = 'ingest_runs'"
+        ).fetchone()[0]
+        assert after == before + 1
+
+        with psycopg.connect(role_dsn) as writer:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                writer.execute(
+                    "UPDATE input_generation_revisions SET revision = 0"
+                )
+    finally:
+        with psycopg.connect(postgres_dsn, autocommit=True) as admin:
+            admin.execute(f"REVOKE ALL ON ingest_runs FROM {role}")
+            admin.execute(
+                f"REVOKE ALL ON SEQUENCE ingest_runs_ingest_run_id_seq FROM {role}"
+            )
+            admin.execute(f"REVOKE ALL ON SCHEMA public FROM {role}")
+            admin.execute(f"DROP OWNED BY {role}")
+            admin.execute(f"DROP ROLE IF EXISTS {role}")
+
+
 def test_private_evidence_migrations_apply_on_a_populated_database(db):
     """Forward migration must not disturb pre-existing historical rows."""
     from tests.abstention_helpers import insert_match, insert_player

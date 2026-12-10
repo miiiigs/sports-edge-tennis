@@ -1,3 +1,7 @@
+-- SUPERSEDED: promoted to db/migrations/0027_private_agent2_input_evidence.up.sql.
+-- Retained as the original private proposal for audit. Do not apply this file
+-- to a migrated database; the manifest is the canonical source.
+--
 -- Isolated acceptance only. Extends the evidence architecture without changing
 -- the first-issued forward_originals contract or the production manifest.
 -- Review roles, retention, backup and schema migration before activation.

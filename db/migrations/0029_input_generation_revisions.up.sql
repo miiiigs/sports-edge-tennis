@@ -81,9 +81,15 @@ INSERT INTO input_generation_revisions (relation_name) VALUES
 CREATE OR REPLACE FUNCTION bump_input_generation_revision()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
 AS $$
 BEGIN
-    UPDATE input_generation_revisions
+    -- SECURITY DEFINER keeps least privilege intact: an ingestion login may
+    -- write the guarded relation without holding UPDATE on the counter table,
+    -- and cannot bump or reset counters on its own. The search path is pinned
+    -- and the target relation is schema-qualified.
+    UPDATE public.input_generation_revisions
        SET revision = revision + 1,
            updated_at = clock_timestamp()
      WHERE relation_name = TG_TABLE_NAME;
@@ -97,6 +103,9 @@ BEGIN
     RETURN NULL;
 END;
 $$;
+
+-- The function owner must be the migration role that owns the counter table.
+REVOKE ALL ON FUNCTION bump_input_generation_revision() FROM PUBLIC;
 
 -- Statement-level: a bulk load of ten thousand statistics rows costs one bump,
 -- not ten thousand. TRUNCATE has no row form, so statement level is required
