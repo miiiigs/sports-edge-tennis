@@ -196,6 +196,13 @@ def _fill_edition_surface(
     ).fetchone()
     if updated is None:
         return False
+    # Surface recovery changes both agents' history context. The caller
+    # owns the update transaction; invalidate within it, not after commit.
+    if conn.execute("SELECT to_regclass('public.live_model_state_checkpoints')").fetchone()[0]:
+        conn.execute(
+            "DELETE FROM public.live_model_state_checkpoints WHERE checkpoint_key IN (%s, %s)",
+            ("AGENT_2_HIERARCHICAL_MARKOV", "AGENT_3_INTRANSITIVITY"),
+        )
     notes = (
         f"competition_id={edition.competition_id} season_year={edition.season_year} "
         f"raw_surface={raw_surface} canonical_surface={canonical_surface} "
