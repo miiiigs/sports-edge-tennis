@@ -1052,3 +1052,97 @@ def test_optional_a3_success_reuses_exact_request_and_preserves_persisted_output
     assert len(heartbeat) == 1
     assert heartbeat[0]["captured"] == 1 and heartbeat[0]["failed"] == 0
     assert heartbeat[0]["observer_elapsed_ns"] > 0
+
+
+@pytest.mark.parametrize("delta", [1, -6, 0])
+def test_brian_dec10_one_point_saved_and_cold_decision(db, migrated_postgres, delta):
+    """WorkerRace seed from Brian's Dec10 pack, without its lab patches."""
+    from datetime import timedelta
+    from tests import test_agent2_history as h
+    from sports_edge_tennis.runner import full_slate as fs, inputs
+    from sports_edge_tennis.runner.live_model_cache import ensure_live_model_checkpoint_table
+
+    ensure_live_model_checkpoint_table(db)
+    db.execute("DELETE FROM live_model_state_checkpoints")
+    _seed_configs(db)
+    t = _insert_bo5_australian_open_target(db)
+    p, q = db.execute(
+        "SELECT player_1_id, player_2_id FROM match_versions WHERE match_version_id=%s",
+        (t["match_version_id"],),
+    ).fetchone()
+    common = dict(tour_scope="ATP_MAIN", competition_tier="GRAND_SLAM", surface="HARD")
+    history_ids = []
+    for j in range(5):
+        when = datetime(2026,1,16+j,12,tzinfo=timezone.utc)
+        k, _ = h._insert_match_shell(
+            db, tournament_name="Australian Open", season_year=2026,
+            start_date="2026-01-10", end_date="2026-01-28", **common,
+        )
+        history_ids.append(k)
+        h._insert_match_version(
+            db, match_id=k, player_1_id=p, player_2_id=q,
+            round_code="R32", best_of_sets=5, qualifying_flag=False,
+            match_status="SCHEDULED", match_start_at=when-timedelta(hours=3),
+            as_of=when-timedelta(days=1), source_observed_at=when-timedelta(days=1), **common,
+        )
+        h._insert_result(db, match_id=k, outcome_status="COMPLETED",
+                         winner_side=1 if j%3 else 2, source_observed_at=when, as_of=when)
+        for i, player in enumerate((p,q)):
+            wins=(37,36)
+            h._insert_stat(db,match_id=k,player_id=player,source_record_id=f"{k}-{player}",
+                           source_observed_at=when,as_of=when,service_points_played=60,
+                           first_serve_points_won=wins[i]-10,second_serve_points_won=10,
+                           return_points_won=60-wins[1-i],source_system="API_TENNIS")
+
+    def observe(conn, cutoff):
+        o=fs.run_full_slate(conn,_request(conn,match_ids=[t["match_id"]],as_of=cutoff))
+        assert o.runner_status == "COMPLETED"
+        a=conn.execute(
+            "SELECT agent_code,selection_side,win_probability FROM predictions "
+            "WHERE prediction_run_id=%s ORDER BY agent_code",(o.prediction_run_id,),
+        ).fetchall()
+        m=conn.execute(
+            "SELECT manager_status,selected_side,reason_code,consensus_probability "
+            "FROM manager_consensus_results WHERE prediction_run_id=%s",(o.prediction_run_id,),
+        ).fetchall()
+        assert len(a)==3 and len(m)==1
+        return o.prediction_run_id, (a,m)
+
+    before_cutoff=datetime(2026,11,20,9,tzinfo=timezone.utc)
+    later=datetime(2026,11,20,10,tzinfo=timezone.utc)
+    old_run, original=observe(db,before_cutoff)
+    baseline=inputs.build_agent2_history_snapshot(db,before_cutoff)
+    # Hand-computed support, independent of cached/cold equivalence.
+    assert len(history_ids)==len(set(history_ids))==5
+    for player, serve, ret in ((p,185,120),(q,180,115)):
+        state=baseline.players[player]
+        assert state.prior_usable_matches==5
+        assert state.overall_serve_points_played==state.overall_return_points_played==300
+        assert state.overall_serve_points_won==serve and state.overall_return_points_won==ret
+
+    if delta:
+        # Match the supplied WorkerRace backfill clock; do not delete the cache.
+        stamp=datetime(2026,11,19,12,tzinfo=timezone.utc)
+        wins=(37+delta,36)
+        for i,player in enumerate((p,q)):
+            h._insert_stat(db,match_id=k,player_id=player,source_record_id=f"correction-{i}",
+                           source_observed_at=stamp,as_of=stamp,service_points_played=60,
+                           first_serve_points_won=wins[i]-10,second_serve_points_won=10,
+                           return_points_won=60-wins[1-i],source_system="API_TENNIS")
+    with psycopg.connect(migrated_postgres,autocommit=True) as reopened:
+        _, saved=observe(reopened,later)
+        state=inputs.build_agent2_history_snapshot(reopened,later)
+    assert state.players[p].overall_serve_points_won==185+delta
+    assert state.players[q].overall_return_points_won==115-delta
+    db.execute("DELETE FROM live_model_state_checkpoints")
+    _, fresh=observe(db,later)
+    assert saved==fresh
+    assert db.execute(
+        "SELECT agent_code,selection_side,win_probability FROM predictions "
+        "WHERE prediction_run_id=%s ORDER BY agent_code",(old_run,),
+    ).fetchall()==original[0]
+    print(f"BRIAN_DEC10_POINT delta={delta} before={original!r} saved={saved!r} fresh={fresh!r}")
+    if delta:
+        assert original[0][1] != fresh[0][1]
+    else:
+        assert original==fresh
