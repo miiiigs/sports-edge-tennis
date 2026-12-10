@@ -1,7 +1,8 @@
 # Integrated release candidate — 2026-12-11
 
-**Status: PREPARED FOR CONTROLLED ACCEPTANCE. Nothing in this document has been
-merged to a protected branch, deployed, migrated on production, or enabled.**
+**Status: ENGINEERING ACCEPTANCE COMPLETE. Nothing in this document has been
+merged to a protected branch, deployed, migrated on production, or enabled.
+Publication is fail-closed and production remains under HALT.**
 
 This is the single deployment candidate that consolidates the December 10
 engineering work. It replaces the practice of validating disconnected branches:
@@ -13,15 +14,16 @@ explicit open item.
 | Item | Value |
 |---|---|
 | Branch | `release/dec11-integrated-candidate` |
-| Tested revision | `6b17b441605da84dbd4f8211be4de96926249993` (tree `5f7cef3a`) |
+| Tested revision | `ea7ea575885733ba801b7e1d2a5902728fd6ecfe` (tree `da255457`) |
 | Base lineage | PR444 `b69fec7f4509bb3c39f85ae72569a7f5d19aff20` (model / evidence / Agent 1-3) |
 | Integrated sibling | PR451 `cc0103631954859096cdc9976f855ce1ea14d01e` (runner, transport, settlement dispute, SourceFix) |
 | Production runner lineage | PR456 `8db9ba90c98c6874db019751af4b91cd813c52b1` (contains deployed runner revision `27905a6`) |
-| Artifact | `sports_edge_tennis-0.1.0-py3-none-any.whl`, 1 336 602 bytes, sha256 `7aa60477…f12e5ef` |
-| Delta over PR444 | 173 commits, 133 files, +27 326 / −2 603 |
+| Artifact | `sports_edge_tennis-0.1.0-py3-none-any.whl`, 1 339 115 bytes, sha256 `e2b7ef8de2f5e5a562936e15ad2aedce455665095b7370274cff899fe9fce9f7` |
+| Delta over PR444 | 174 commits, 141 files, +28 236 / −2 608 |
 | Worktree | `C:\dev\sports-edge-tennis-rc-dec11` (isolated, non-deploying) |
 | Migration head | `0029_input_generation_revisions` |
 | Machine-readable evidence | `docs/operations/evidence/release_candidate_20261211/artifact.json` |
+| Deadline disposition | `docs/operations/DECEMBER_DEADLINE_CLOSURE_20261211.md` |
 
 The commits that add this document and its evidence files contain no code
 change, so the tested revision above is the deployment candidate.
@@ -148,6 +150,13 @@ tables. It refuses to run unless the database name looks disposable and
 | PostgreSQL 16 | `ok=true`, all six checks pass |
 | PostgreSQL 18 | `ok=true`, all six checks pass |
 
+Recovery and application rollback are separate rehearsals and both pass:
+
+| Rehearsal | Evidence | Result |
+|---|---|---|
+| Backup / restore | `recovery-rehearsal-pg18.json` | 56 tables, 58 rows, schema/constraints/triggers/indexes/functions equal, checkpoints equal, HALT continuity, append-only enforcement and role reads verified after restore. |
+| Application rollback | `application-rollback-rehearsal.json` | Previous revision `b69fec7` loaded against a `0029`-migrated database, observed HALT, read canonical columns, imported the dashboard, and left schema and row counts unchanged. No database downgrade. |
+
 ## 7. Health checks and post-deployment acceptance
 
 Read-only, safe to run against production once deployment is authorized:
@@ -158,11 +167,15 @@ python ops/validation/publication_halt_verification.py --dsn "$DATABASE_URL" --j
 ```
 
 `publication_halt_verification.py` exits 0 only when the latest control action is
-`HALT`, exits 1 when publication is enabled, and exits 2 when the control table is
-unreadable. **Publication control defaults to enabled when no control event
-exists**, so a newly created or newly restored database publishes unless an
-operator records an explicit HALT. The gate reports that as
-`control_history_empty=true` and fails.
+`HALT`, exits 1 when it is not, and exits 2 when the control table is unreadable.
+**Publication is fail-closed.** With no control event,
+`load_publication_control_state` returns `enabled=False` and
+`publish_new_bet_decision` raises `PublicationHalted`; a newly created or newly
+restored database cannot publish until an operator records an explicit
+append-only ENABLE. The release gate still requires the latest action to be
+HALT and reports an empty history as `control_history_empty=true`. Isolated
+tests that exercise publication record one explicit ENABLE in their own setup;
+the production default is "blocked without an operator decision".
 
 Post-deployment acceptance (after an authorized deploy):
 
@@ -188,6 +201,10 @@ Application rollback is by revision, not by database downgrade:
    archive step because the `down` scripts refuse to discard collected evidence.
 4. Verify `publication_halt_verification.py` returns 0 after rollback.
 
+The actual application rollback rehearsal proves step 3 on a disposable `0029`
+database: the previous source tree imports, reads and preserves the schema, HALT
+and checkpoint state.
+
 ## 9. Revision log and executed commands
 
 | Step | Command | Result |
@@ -197,35 +214,44 @@ Application rollback is by revision, not by database downgrade:
 | Migrations + guard | `pytest -q tests/test_private_evidence_migrations.py tests/test_reference_generation_revision.py` | 30 passed |
 | Migration acceptance | `migration_acceptance.py` on PG16 and PG18 | `ok=true`, six checks pass on both |
 | Merge PR456 | `git merge --no-ff 8db9ba9` | 5 conflicts resolved to the newer implementation; no code delta |
-| Unit suite at final revision | `python -m pytest -q` | **2583 passed, 1022 skipped, 0 failed** (131 s) |
-| Full suite, disposable PostgreSQL | `TEST_POSTGRES_DSN=... python -m pytest -q` | **3563 passed, 39 skipped, 3 failed** (676 s) — see §10 |
+| Unit suite at final revision | `python -m pytest -q` | **2585 passed, 1024 skipped, 0 failed** (102 s) |
+| Full suite, disposable PostgreSQL | `TEST_POSTGRES_DSN=... python -m pytest -q` | **3570 passed, 39 skipped, 0 failed** (1 660 s, clean serialized rerun at the committed revision). One earlier host-loaded run hit a transient Windows socket `WinError 10053` in `test_forward_original_collector.py`; that module passed in isolation and in the clean rerun. |
 | Integrated scenario matrix | `integrated_acceptance_matrix.py` | **10/10 scenarios, 297 tests, 0 failed** |
-| Wheel + package data | `pip wheel . --no-deps` | 1 wheel, dashboard assets present |
+| Recovery rehearsal | `ops/security/backup_restore_rehearsal.py --container ...` | **`ok=true`**, PG18, dump sha256 `41be5199…c68414`, restore 2.083 s |
+| Application rollback rehearsal | `application_rollback_rehearsal.py --previous-source ...` | **`ok=true`**, previous source `b69fec7`, schema and row counts unchanged |
+| Wheel + package data | `pip wheel . --no-deps` | 1 339 115 bytes, sha256 `e2b7ef8d…fce9f7`, dashboard assets and new module present |
 
-## 10. Known limitation: shared-database test isolation
+## 10. Closed limitation: shared-database test isolation
 
-The full PostgreSQL suite reports three failures that are order-dependent rather
-than revision defects:
+The three previously reported order-dependent PostgreSQL failures are resolved
+at the harness and assertion level:
 
-| Failing module | Behaviour |
-|---|---|
-| `test_production_batch_staging_postgres.py` | Passes alone and in a five-module group; fails after the whole shared database has been exercised. |
-| `test_runner_release_preflight.py::test_reference_preflight_detects_missing_policy_without_seeding` | The market policy table is append-only by design, so a row written by another suite cannot be deleted to re-establish the test's precondition. |
-| `test_integrated_real_writer_routes.py[schedule_revision]` | Intermittent; passes in the focused group. |
+| Previously failing module | Root cause | Fix |
+|---|---|---|
+| `test_production_batch_staging_postgres.py` | Another suite rebuilt the public schema, removing the derived checkpoint table. | The reset re-provisions the committed checkpoint DDL directly, without routing through the runner helper that one test monkeypatches. |
+| `test_runner_release_preflight.py::test_reference_preflight_detects_missing_policy_without_seeding` | A non-canonical `v2` policy row written by a performance suite survived truncation. | `market_policy_versions` is now included in the harness TRUNCATE reset; row-level append-only DELETE protection is untouched. |
+| `test_integrated_real_writer_routes.py[schedule_revision]` | Default `CURRENT_TIMESTAMP` came from the container clock and could sit microseconds behind the Python observation clock. | The append-only historical version pins `ingested_at` to the recorded observation clock. |
 
-Evidence: the four affected modules run together return **34 passed, 0 failed**.
-The root cause is the harness, not the product: ~3 500 tests share one PostgreSQL
-database and reset it by truncation, while several suites deliberately roll
-historical migrations down and back up. Two concrete isolation defects were found
-and fixed during this release (generation triggers stripped by migration
-rollback, and a truncated-then-restored checkpoint table); the remainder needs a
-per-module schema or a serialized database, which is a separate piece of work and
-is not required for the release decision. No product guard was weakened to make
-these pass.
+The full PostgreSQL suite now passes with zero failures. No product guard was
+weakened: the append-only row triggers, the generation guard, the publication
+gate and the migration checks are all unchanged and still covered.
 
-## 11. Not authorized and not performed
+## 11. Independent daily completeness export
 
-* No push to `main` or any protected branch.
+`ops/validation/daily_completeness_export.py` writes a selection-independent
+UTC-day export from stored internal evidence. It never filters on picks,
+Manager consensus or publication, and it never invents an official denominator:
+`official_eligible`, `official_coverage`, independent verification and
+orientation remain `null`, and missing evidence stays missing rather than zero.
+A window export carries a deterministic SHA256 over the full payload. The CLI
+was executed successfully against a disposable PostgreSQL 18 database; the
+result is stored as `daily-completeness-synthetic-pg18.json` and is explicitly
+synthetic. This is internal evidence, not operational acceptance, and it
+requires an authorized read-only DSN to run against production-like data.
+
+## 12. Not authorized and not performed
+
+* No push to `main`, no remote CI submission and no protected-branch action.
 * No production deploy, redeploy or scale change.
 * No production migration, including `0027`–`0029`.
 * No credential rotation, password change, or `tennis_research` grant. The
