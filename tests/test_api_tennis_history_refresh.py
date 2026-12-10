@@ -442,3 +442,72 @@ def test_parse_terminal_result_preserves_awarded_as_defaulted_with_winner():
         parse_terminal_result(
             _fixture(event_status="Awarded", event_winner=None, event_final_result="-")
         )
+
+
+def _brian_refresh(db, fixtures, hour=3):
+    return refresh_history_chunk(
+        db, api_key="unused", start_date=date(2026,8,15),
+        end_date=date(2026,8,15), fetch_window=_fetch_at(_received(hour), fixtures),
+    )
+
+
+def _brian_winners(db):
+    return db.execute("SELECT winner_side FROM match_result_observations ORDER BY as_of").fetchall()
+
+
+def _brian_opposite():
+    return _fixture(event_winner="Second Player",event_final_result="1 - 2")
+
+
+@pytest.mark.parametrize("reverse",[True,False])
+def test_brian_dec10_conflicting_response_does_not_write(db, reverse):
+    rows=[_fixture(),_brian_opposite()]
+    with pytest.raises(ValueError,match="conflicting"):
+        _brian_refresh(db, rows[::-1] if reverse else rows)
+    assert _brian_winners(db)==[]
+
+
+def test_brian_dec10_conflicting_exact_clock_and_older_replay(db):
+    first=_brian_refresh(db,[_fixture()])
+    retry=_brian_refresh(db,[_fixture()])
+    assert (first.results_inserted,retry.results_inserted,retry.results_unchanged)==(1,0,1)
+    with pytest.raises(ValueError,match="conflicting"):
+        _brian_refresh(db,[_brian_opposite()])
+    assert _brian_winners(db)==[(1,)]
+    corrected=_brian_refresh(db,[_brian_opposite()],4)
+    assert corrected.results_inserted==1
+    # The incoming old-clock content agrees with latest but contradicts its
+    # actual historical observation. It must not be called an unchanged retry.
+    with pytest.raises(ValueError,match="conflicting"):
+        _brian_refresh(db,[_brian_opposite()],3)
+    assert _brian_winners(db)==[(1,),(2,)]
+
+
+def test_brian_dec10_result_only_invalidates_both_and_rollback(db, monkeypatch):
+    _brian_refresh(db,[_fixture()])
+    calls=[]
+    monkeypatch.setattr(history_refresh,"_invalidate_model_checkpoint",lambda c,k:calls.append(k))
+    _brian_refresh(db,[_brian_opposite()],4)
+    assert sorted(calls)==["AGENT_2_HIERARCHICAL_MARKOV","AGENT_3_INTRANSITIVITY"]
+    def fail(c,k):
+        raise RuntimeError("synthetic invalidation failure")
+    monkeypatch.setattr(history_refresh,"_invalidate_model_checkpoint",fail)
+    with pytest.raises(RuntimeError,match="synthetic invalidation failure"):
+        _brian_refresh(db,[_fixture()],5)
+    assert _brian_winners(db)==[(1,),(2,)]
+
+
+def test_brian_dec10_no_phantom_insert_count(db,monkeypatch):
+    from sports_edge_tennis.data.repository import HistoricalRepository
+    monkeypatch.setattr(HistoricalRepository,"insert_match_result",lambda self,**kwargs:False)
+    result=_brian_refresh(db,[_fixture()])
+    assert (result.results_inserted,result.results_unchanged)==(0,1)
+    assert _brian_winners(db)==[]
+
+
+def test_brian_dec10_identical_and_incidental_duplicates(db):
+    original=_fixture()
+    for rows in ([original,original.copy()], [original,dict(original,event_test_note="unrelated metadata")]):
+        result=_brian_refresh(db,rows)
+        assert result.results_inserted+result.results_unchanged==1
+    assert _brian_winners(db)==[(1,)]
