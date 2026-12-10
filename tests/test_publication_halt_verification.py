@@ -1,8 +1,9 @@
 """Acceptance for the fail-closed publication HALT gate.
 
-Publication control is enabled when no control event exists, so a new or
-restored database publishes until an operator records a HALT. The gate must
-report that state as a failure rather than as a pass.
+Publication control is fail-closed: with no control event, publication is
+blocked (an explicit operator ENABLE is required to publish). The release gate
+still requires the latest control action to be HALT, so an empty history must be
+reported as a failure rather than as a pass.
 """
 from __future__ import annotations
 
@@ -32,15 +33,16 @@ def _run(dsn: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_empty_control_history_is_reported_as_fail_open(db, postgres_dsn):
+def test_empty_control_history_is_reported_as_fail_closed(db, postgres_dsn):
     state = load_publication_control_state(db)
     assert state.action is None
-    assert state.enabled is True
+    assert state.enabled is False
 
     result = _run(postgres_dsn)
     assert result.returncode == 1
     payload = json.loads(result.stdout)
     assert payload["halted"] is False
+    assert payload["enabled"] is False
     assert payload["control_history_empty"] is True
     assert "record an explicit operator HALT" in result.stderr
 

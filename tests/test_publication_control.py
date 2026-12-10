@@ -12,11 +12,12 @@ from sports_edge_tennis.publication_control import (
 )
 
 
-def test_publication_control_defaults_enabled(db: psycopg.Connection):
+def test_publication_control_defaults_disabled_fail_closed(db: psycopg.Connection):
     state = load_publication_control_state(db)
 
-    assert state.enabled is True
+    assert state.enabled is False
     assert state.action is None
+    assert state.source is None
 
 
 def test_publication_control_halt_then_manual_enable(db: psycopg.Connection):

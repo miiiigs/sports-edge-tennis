@@ -34,6 +34,19 @@ AGENTS = (A1, A2, A3)
 SHARP = SharpReferenceSpec(source_system="SHARP", bookmaker_code="PINNACLE")
 
 
+@pytest.fixture(autouse=True)
+def _publication_enabled_for_isolated_tests(db):
+    """Publication is fail-closed; authorise these isolated market tests."""
+    from sports_edge_tennis.publication_control import enable_publication
+
+    enable_publication(
+        db,
+        actor="test-harness",
+        reason="isolated market acceptance",
+        created_at=datetime(2000, 1, 1, tzinfo=timezone.utc),
+    )
+
+
 def _utc(hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 8, 23, hour, minute, tzinfo=timezone.utc)
 

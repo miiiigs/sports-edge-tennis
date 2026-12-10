@@ -114,6 +114,7 @@ def _reset_db(conn: psycopg.Connection) -> None:
             decisions,
             manager_consensus_results,
             manager_policy_versions,
+            market_policy_versions,
             prediction_feature_snapshots,
             prediction_run_targets,
             predictions,
@@ -149,6 +150,28 @@ def _reset_db(conn: psycopg.Connection) -> None:
         RESTART IDENTITY CASCADE
         """
     )
+    # ``market_policy_versions`` is append-only for row UPDATE/DELETE. TRUNCATE
+    # is the harness reset primitive used for every append-only relation, so the
+    # policy registry is reset the same way. Without this, a non-canonical
+    # policy row written by another suite survives the reset and makes the
+    # reference preflight measure fixture residue instead of its own input.
+    _ensure_runtime_objects(conn)
+
+
+def _ensure_runtime_objects(conn: psycopg.Connection) -> None:
+    """Restore derived runtime objects that are not part of the migration set.
+
+    A few suites deliberately rebuild the public schema to compare snapshots.
+    The live model checkpoint table is created at runtime, so it disappears in
+    those rebuilds. Re-provision it here; the application itself must never
+    create schema objects as a side effect of a read or write.
+    """
+    from sports_edge_tennis.runner import live_model_cache
+
+    # Execute the committed DDL directly. The harness must not route through
+    # the runner helper because some tests monkeypatch that symbol to prove the
+    # runner never provisions schema as a side effect of a read or write.
+    conn.execute(live_model_cache._CHECKPOINT_DDL)
 
 
 @pytest.fixture(autouse=True)

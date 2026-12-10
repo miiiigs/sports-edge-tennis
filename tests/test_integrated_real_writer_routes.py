@@ -30,6 +30,20 @@ from test_api_tennis_oddspapi_pairing import _canonical_match
 from test_dashboard_issued_picks_postgres import _seed_configs,SHARP,A1,A2,A3,_fv
 from test_oddspapi_tennis_provider import _event
 
+
+@pytest.fixture(autouse=True)
+def _publication_enabled_for_isolated_tests(db):
+    """Publication is fail-closed; authorise this isolated end-to-end test."""
+    from sports_edge_tennis.publication_control import enable_publication
+
+    enable_publication(
+        db,
+        actor="test-harness",
+        reason="isolated end-to-end writer acceptance",
+        created_at=datetime(2000, 1, 1, tzinfo=UTC),
+    )
+
+
 def _seed_trace_run(conn, as_of, targets, configs):
     """targets: list of (match_id, a1_side, a1_prob, a2_side, a2_prob); A3 abstains."""
     run_id = _fv(conn, "INSERT INTO prediction_runs (run_status, as_of, started_at, prediction_contract_version) VALUES ('RUNNING',%s,%s,'predictive_agent_result_v1') RETURNING prediction_run_id", (as_of, as_of))
@@ -312,12 +326,17 @@ def test_combined_real_writer_and_customer_routes(db,postgres_dsn,review_tables,
             db.execute("""INSERT INTO match_versions (
                 match_id,player_1_id,player_2_id,match_start_at,tour_scope,
                 competition_tier,surface,round_code,best_of_sets,qualifying_flag,
-                match_status,source_observed_at,as_of)
+                match_status,source_observed_at,as_of,ingested_at)
                 SELECT match_id,player_1_id,player_2_id,%s,tour_scope,
                     competition_tier,surface,round_code,best_of_sets,qualifying_flag,
-                    match_status,%s,%s FROM match_versions WHERE match_id=%s
+                    match_status,%s,%s,%s FROM match_versions WHERE match_id=%s
                 ORDER BY as_of DESC,match_version_id DESC LIMIT 1""",
-                (new_start,observed,observed,mid))
+                # Pin ingested_at to the recorded observation clock. The default
+                # CURRENT_TIMESTAMP is the database server transaction clock and
+                # can sit microseconds behind the Python host clock, which made
+                # this append-only historical version intermittently violate
+                # ``ingested_at >= source_observed_at`` on a shared test machine.
+                (new_start,observed,observed,observed,mid))
         append_schedule(start)
         check_routes(True)
         append_schedule(start+timedelta(minutes=30))

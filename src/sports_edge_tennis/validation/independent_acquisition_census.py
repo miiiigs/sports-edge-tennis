@@ -115,10 +115,13 @@ def summarize(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
     }
 
 
-def census(conn, *, cutoff: datetime, start: datetime, end: datetime) -> dict[str, object]:
+def census(conn, *, cutoff: datetime, start: datetime, end: datetime,
+           require_future: bool = True) -> dict[str, object]:
     if any(x.tzinfo is None or x.utcoffset() is None for x in (cutoff,start,end)):
         raise ValueError("timezone-aware clocks required")
-    if not cutoff <= start < end:
+    if not start < end:
+        raise ValueError("window end must follow window start")
+    if require_future and not cutoff <= start:
         raise ValueError("future window required")
     rows = [
         dict(zip(("match_id", "tour", "scheduled_start_at", *FIELDS), row, strict=True))

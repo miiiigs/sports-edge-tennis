@@ -310,6 +310,16 @@ def test_halt_blocks_publication_and_settlement_is_idempotent(lab):
     match, run, _prediction = _seed_core_prediction(lab.dsns[lab.plan.owner])
     with psycopg.connect(lab.dsns[lab.plan.owner], autocommit=True) as owner:
         policy_id = ensure_market_policy_version_v2(owner).market_policy_version_id
+        # Publication is fail-closed. Record the explicit operator ENABLE that a
+        # real deployment would need before this isolated appraisal can publish.
+        from sports_edge_tennis.publication_control import enable_publication
+
+        enable_publication(
+            owner,
+            actor="release-operator",
+            reason="isolated publication acceptance",
+            created_at=_utc(0),
+        )
     app = psycopg.connect(lab.dsns[lab.plan.app], autocommit=True)
     try:
         app.execute(
@@ -365,9 +375,10 @@ def test_halt_blocks_publication_and_settlement_is_idempotent(lab):
         assert app.execute(
             "SELECT published_at FROM decisions WHERE decision_id = %s", (second,)
         ).fetchone()[0] is None
-        assert app.execute(
+        enable_events = app.execute(
             "SELECT count(*) FROM publication_control_events WHERE action = 'ENABLE'"
-        ).fetchone()[0] == 0
+        ).fetchone()[0]
+        assert enable_events == 1
         report = inspect_runner_schema(app, expected_halt_since=halt_at)
         assert report["halt_window"]["ready"] is True
         assert report["halt_window"]["publications_at_or_after_halt"] == 0

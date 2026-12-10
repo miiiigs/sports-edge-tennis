@@ -1,8 +1,9 @@
 """Fail-closed publication HALT gate for release and post-deploy acceptance.
 
-Publication control defaults to *enabled* when no control event exists, so a
-freshly restored or newly created database publishes unless an operator records
-an explicit HALT. This gate turns that precondition into a machine check.
+Publication control is fail-closed: with no control event, publication is
+blocked because no operator decision exists. The release gate additionally
+requires the latest control action to be an explicit HALT. This script turns
+both conditions into a machine check.
 
 Usage:
 

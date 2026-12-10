@@ -34,6 +34,22 @@ AGENTS = (A1, A2, A3)
 SHARP = SharpReferenceSpec(source_system="SHARP", bookmaker_code="PINNACLE")
 
 
+@pytest.fixture(autouse=True)
+def _publication_enabled_for_isolated_tests(db):
+    """Publication is fail-closed; explicitly authorise these isolated tests.
+
+    The production default is now "no control history -> blocked". These tests
+    exercise price/lineage/publication behaviour, not the enable ceremony, so
+    they record one explicit operator ENABLE before the test body runs.
+    """
+    enable_publication(
+        db,
+        actor="test-harness",
+        reason="isolated publication acceptance",
+        created_at=datetime(2000, 1, 1, tzinfo=timezone.utc),
+    )
+
+
 def _utc(hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 9, 15, hour, minute, tzinfo=timezone.utc)
 

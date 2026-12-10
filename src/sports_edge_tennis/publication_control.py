@@ -31,8 +31,12 @@ def load_publication_control_state(
         """
     ).fetchone()
     if row is None:
+        # Fail closed. A newly created, restored, or truncated control history
+        # has not recorded an operator decision, so publication is not
+        # authorised. Publication requires an explicit append-only ENABLE event
+        # recorded by an operator after review.
         return PublicationControlState(
-            enabled=True,
+            enabled=False,
             action=None,
             source=None,
             reason=None,

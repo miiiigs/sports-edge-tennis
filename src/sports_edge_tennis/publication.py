@@ -84,6 +84,11 @@ def publish_new_bet_decision(
 
     control = load_publication_control_state(conn)
     if not control.enabled:
+        if control.action is None:
+            raise PublicationHalted(
+                "publication halted by control state: control history is empty; "
+                "an explicit operator ENABLE event is required"
+            )
         raise PublicationHalted(
             "publication halted by control state "
             f"source={control.source or 'UNKNOWN'} "

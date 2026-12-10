@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import psycopg
+import pytest
 
 from sports_edge_tennis.agents.contracts import AGENT_PROBABILITY_REPRESENTATIONS
 from sports_edge_tennis.dashboard.picks import MODEL_PICK, VALUE_BET, build_today_picks
@@ -33,6 +34,19 @@ A1 = "AGENT_1_SURFACE_ELO"
 A2 = "AGENT_2_HIERARCHICAL_MARKOV"
 A3 = "AGENT_3_INTRANSITIVITY"
 SHARP = SharpReferenceSpec(source_system="SHARP", bookmaker_code="PINNACLE")
+
+
+@pytest.fixture(autouse=True)
+def _publication_enabled_for_isolated_tests(db):
+    """Publication is fail-closed; authorise these isolated dashboard tests."""
+    from sports_edge_tennis.publication_control import enable_publication
+
+    enable_publication(
+        db,
+        actor="test-harness",
+        reason="isolated dashboard acceptance",
+        created_at=datetime(2000, 1, 1, tzinfo=UTC),
+    )
 
 
 def _fv(conn, sql, params=()):
