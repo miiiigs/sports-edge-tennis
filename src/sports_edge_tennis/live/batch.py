@@ -1113,9 +1113,10 @@ def _run_batch(
                                     fallback_stats=fallback_stats,
                                 )
                                 totals["offered_requests"] += odds_requests
-                                if fallback_stats.get("batch_404") or fallback_stats.get(
-                                    "fallback_requests"
-                                ):
+                                if any(fallback_stats.get(key) for key in (
+                                    "batch_404", "batch_single_404", "batch_no_rows",
+                                    "fallback_requests", "fallback_no_rows",
+                                )):
                                     _log(
                                         "ODDSPAPI_FALLBACK "
                                         + " ".join(

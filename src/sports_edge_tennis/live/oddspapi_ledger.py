@@ -16,6 +16,8 @@ contents.
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from psycopg.pq import TransactionStatus
+
 LEDGER_LOCK_KEY = "oddspapi_request_ledger_v1"
 LEDGER_TABLE = "oddspapi_request_ledger"
 
@@ -60,15 +62,12 @@ def would_exceed_monthly(*, used: int, config: OddspapiLedgerConfig) -> bool:
 
 
 def month_to_date_count(conn, *, month: str) -> int:
-    # OddsPapi bills every request it receives, including diagnostic probes. A
-    # DIAGNOSTIC row is skipped only while it is still RESERVED with no recorded
-    # provider outcome (synthetic ledger tests); once it records SUCCESS/FAILURE
-    # it was a real provider attempt and draws from the allowance.
+    # A RESERVED attempt may have been dispatched before a lost acknowledgement.
+    # Until reconciled it consumes capacity, regardless of classification.
     row = conn.execute(
         f"""
         SELECT count(*) FROM {LEDGER_TABLE}
         WHERE billing_month = %s
-          AND (classification <> 'DIAGNOSTIC' OR attempt_status <> 'RESERVED')
         """,
         (month,),
     ).fetchone()
@@ -98,7 +97,13 @@ def reserve_attempt(
     if retry_sequence < 0:
         raise ValueError("retry_sequence must be >= 0")
     month = billing_month(now)
+    # A nested savepoint does not durably reserve capacity before transport.
+    if not conn.autocommit or conn.info.transaction_status != TransactionStatus.IDLE:
+        raise OddspapiBudgetExceeded("reservation requires an idle autocommit connection")
     with conn.transaction():
+        # The count runs as a new statement after acquiring the lock. A
+        # repeatable-read waiter could otherwise reuse a pre-lock snapshot.
+        conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (LEDGER_LOCK_KEY,))
         used = month_to_date_count(conn, month=month)
         if would_exceed_monthly(used=used, config=config):

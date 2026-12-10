@@ -420,3 +420,40 @@ def test_independent_fixture_discovery_does_not_filter_unpriced_matches(monkeypa
     assert "bookmakers" not in seen
     assert seen["sportId"] == 12
     assert seen["statusId"] == 0
+
+
+def test_single_tournament_404_is_distinct_from_success_without_rows(monkeypatch):
+    fake, calls = _fallback_fake({
+        ("1", "pinnacle+30"): (404, {"error": {"message": "not found"}}),
+        ("2", "pinnacle+30"): (200, []),
+    })
+    monkeypatch.setattr(oddspapi.requests, "get", fake)
+    monkeypatch.setattr(oddspapi.time, "sleep", lambda *_: None)
+    stats = {}
+    _recv, rows, used = oddspapi.fetch_oddspapi_tennis_odds_for_books(
+        "k", tournament_ids=(1, 2), bookmakers=("pinnacle+30",),
+        chunk_size=1, fallback_budget=1, fallback_stats=stats,
+    )
+    assert rows == [] and used == len(calls) == 2
+    assert stats["batch_single_404"] == 1
+    assert stats["batch_no_rows"] == 1
+    assert stats["batch_404"] == stats["fallback_requests"] == 0
+
+
+def test_successful_empty_fallback_is_not_a_recovered_board(monkeypatch):
+    fake, calls = _fallback_fake({
+        ("1,2", "pinnacle+30"): (404, {"error": {"message": "not found"}}),
+        ("1", "pinnacle+30"): (200, []),
+    })
+    monkeypatch.setattr(oddspapi.requests, "get", fake)
+    monkeypatch.setattr(oddspapi.time, "sleep", lambda *_: None)
+    stats = {}
+    _recv, rows, used = oddspapi.fetch_oddspapi_tennis_odds_for_books(
+        "k", tournament_ids=(1, 2), bookmakers=("pinnacle+30",),
+        fallback_budget=1, fallback_stats=stats,
+    )
+    assert rows == [] and used == len(calls) == 2
+    assert stats["batch_404"] == stats["fallback_requests"] == 1
+    assert stats["fallback_ok"] == stats["fallback_no_rows"] == 1
+    assert stats["fallback_budget_exhausted"] == 1
+    assert stats["batch_single_404"] == stats["batch_no_rows"] == 0

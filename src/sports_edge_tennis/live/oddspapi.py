@@ -51,6 +51,8 @@ def fetch_oddspapi_tennis_fixtures(
     base_url: str = ODDSPAPI_BASE_URL,
     clock: callable | None = None,
     ledger: Any | None = None,
+    strict_fixture_rows: bool = False,
+    response_observer: callable | None = None,
 ) -> tuple[datetime, list[dict[str, Any]]]:
     if from_at.tzinfo is None or to_at.tzinfo is None:
         raise ValueError("OddsPapi fixture window must be timezone-aware")
@@ -75,6 +77,11 @@ def fetch_oddspapi_tennis_fixtures(
     if require_odds:
         params["hasOdds"] = "true"
         params["bookmakers"] = ",".join(_clean_bookmakers(bookmakers))
+    response_clock = None
+    def observe(status):
+        nonlocal response_clock
+        response_clock = clock()
+        response_observer(status, response_clock)
     payload = _get_json(
         f"{base_url.rstrip('/')}/fixtures",
         params=params,
@@ -82,9 +89,10 @@ def fetch_oddspapi_tennis_fixtures(
         label="oddspapi fixtures",
         ledger=ledger,
         max_attempts=max_attempts,
+        **({"on_response": observe} if response_observer is not None else {}),
     )
-    received_at = clock()
-    rows = _fixture_list(payload)
+    received_at = response_clock if response_observer is not None else clock()
+    rows = _fixture_list(payload, strict=strict_fixture_rows)
     return received_at, rows
 
 
@@ -98,6 +106,8 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
     base_url: str = ODDSPAPI_BASE_URL,
     clock: callable | None = None,
     ledger: Any | None = None,
+    strict_fixture_rows: bool = False,
+    response_observer: callable | None = None,
 ) -> tuple[datetime, list[dict[str, Any]]]:
     ids = tuple(dict.fromkeys(int(value) for value in tournament_ids))
     if not ids:
@@ -122,6 +132,11 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
         "verbosity": 3,
         "oddsFormat": "decimal",
     }
+    response_clock = None
+    def observe(status):
+        nonlocal response_clock
+        response_clock = clock()
+        response_observer(status, response_clock)
     payload = _get_json(
         f"{base_url.rstrip('/')}/odds-by-tournaments",
         params=params,
@@ -131,16 +146,20 @@ def fetch_oddspapi_tennis_odds_by_tournaments(
         bookmaker=book,
         chunk_size=len(ids),
         max_attempts=max_attempts,
+        **({"on_response": observe} if response_observer is not None else {}),
     )
-    received_at = clock()
-    return received_at, _fixture_list(payload)
+    received_at = response_clock if response_observer is not None else clock()
+    return received_at, _fixture_list(payload, strict=strict_fixture_rows)
 
 
 _FALLBACK_STAT_KEYS = (
     "batch_requests",
     "batch_404",
+    "batch_single_404",
+    "batch_no_rows",
     "fallback_requests",
     "fallback_ok",
+    "fallback_no_rows",
     "fallback_404",
     "fallback_budget_exhausted",
 )
@@ -210,6 +229,8 @@ def fetch_oddspapi_tennis_odds_for_books(
                 )
                 requests_used += 1
                 stats["batch_requests"] += 1
+                if not chunk_rows:
+                    stats["batch_no_rows"] += 1
                 rows.extend(chunk_rows)
                 continue
             except TransportError as exc:
@@ -218,7 +239,9 @@ def fetch_oddspapi_tennis_odds_for_books(
                 if exc.kind != "HTTP_404":
                     raise
                 if len(chunk) <= 1:
-                    # A single stale id is unavailable, not fatal.
+                    # A single ID can return 404 without a fallback. Do not
+                    # conflate that with a successful response containing no rows.
+                    stats["batch_single_404"] += 1
                     continue
                 stats["batch_404"] += 1
 
@@ -241,6 +264,8 @@ def fetch_oddspapi_tennis_odds_for_books(
                         ledger=ledger,
                     )
                     stats["fallback_ok"] += 1
+                    if not chunk_rows:
+                        stats["fallback_no_rows"] += 1
                     rows.extend(chunk_rows)
                 except TransportError as inner:
                     if inner.kind == "HTTP_404":
@@ -461,6 +486,32 @@ def _restricted_access_category(response: requests.Response) -> str:
 
 
 
+def _quota_429_category(response: requests.Response) -> str:
+    """Use only the documented code; unknown 429s are not assumed retryable."""
+    try:
+        payload = response.json()
+    except (AttributeError, ValueError, TypeError):
+        return "UNKNOWN_429"
+    if not isinstance(payload, Mapping):
+        return "UNKNOWN_429"
+    if payload.get("code") == "REQUEST_LIMIT_EXCEEDED":
+        return "REQUEST_LIMIT_EXCEEDED"
+    error = payload.get("error")
+    if isinstance(error, Mapping) and error.get("code") == "REQUEST_LIMIT_EXCEEDED":
+        return "REQUEST_LIMIT_EXCEEDED"
+    # Preserve the existing observed short-cooldown envelope, but do not
+    # infer retryability from arbitrary 429s or an unrecognized body.
+    if payload.get("code") == "RATE_LIMIT_EXCEEDED":
+        return "TEMPORARY_RATE_LIMIT"
+    if isinstance(error, Mapping):
+        details = error.get("details")
+        if isinstance(details, str):
+            import re
+            if re.fullmatch(r"Please wait [0-9]+(?:\.[0-9]+)? seconds? before making another request", details.strip()):
+                return "TEMPORARY_RATE_LIMIT"
+    return "UNKNOWN_429"
+
+
 def _get_json(
     url: str,
     *,
@@ -471,6 +522,7 @@ def _get_json(
     bookmaker: str | None = None,
     chunk_size: int | None = None,
     max_attempts: int = 3,
+    on_response: callable | None = None,
 ) -> Any:
     if type(max_attempts) is not int or not 1 <= max_attempts <= 3:
         raise ValueError("max_attempts must be between 1 and 3")
@@ -493,6 +545,8 @@ def _get_json(
             if ledger_id is not None:
                 ledger.record(ledger_id, success=False, error_kind="NETWORK", retry_sequence=attempt - 1)
             raise TransportError("NETWORK", f"{label} request failed") from exc
+        if on_response is not None:
+            on_response(response.status_code)
         if response.status_code == 200:
             if ledger_id is not None:
                 ledger.record(ledger_id, success=True, http_status=200, retry_sequence=attempt - 1)
@@ -500,8 +554,9 @@ def _get_json(
                 return response.json()
             except ValueError as exc:
                 raise TransportError("PARSE", f"{label} response was not valid JSON") from exc
+        quota_category = _quota_429_category(response) if response.status_code == 429 else None
         if attempt < max_attempts and (
-            response.status_code == 429 or 500 <= response.status_code < 600
+            quota_category == "TEMPORARY_RATE_LIMIT" or 500 <= response.status_code < 600
         ):
             # OddsPapi enforces a short per-endpoint cooldown; honour it rather
             # than failing the batch, but stay bounded. Each retry is a billable
@@ -527,20 +582,25 @@ def _get_json(
         raise TransportError(
             f"HTTP_{response.status_code}",
             f"{label} returned a non-200 response",
-            category=_restricted_access_category(response) if response.status_code == 403 else None,
+            category=_restricted_access_category(response) if response.status_code == 403 else quota_category,
         )
     raise TransportError("HTTP_RETRY_EXHAUSTED", f"{label} retries exhausted")
 
 
-def _fixture_list(payload: Any) -> list[dict[str, Any]]:
+def _fixture_list(payload: Any, *, strict: bool = False) -> list[dict[str, Any]]:
+    def rows(values):
+        if strict and any(not isinstance(row, Mapping) or row.get("fixtureId") in (None, "")
+                          for row in values):
+            raise TransportError("PARSE", "oddspapi malformed fixture row")
+        return [dict(row) for row in values if isinstance(row, Mapping)]
     if isinstance(payload, list):
-        return [dict(row) for row in payload if isinstance(row, Mapping)]
+        return rows(payload)
     if isinstance(payload, Mapping):
         if payload.get("fixtureId") is not None:
-            return [dict(payload)]
+            return rows([payload])
         fixtures = payload.get("fixtures")
         if isinstance(fixtures, list):
-            return [dict(row) for row in fixtures if isinstance(row, Mapping)]
+            return rows(fixtures)
     raise TransportError("PARSE", "oddspapi response did not contain fixture rows")
 
 

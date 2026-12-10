@@ -45,7 +45,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 import psycopg
 
-DELAY_DECOMPOSITION_VERSION = "ACQUISITION_DELAY_DECOMPOSITION_V1"
+DELAY_DECOMPOSITION_VERSION = "ACQUISITION_DELAY_DECOMPOSITION_V2"
 MISSING = "NOT_STORED"
 
 STAGE_FIELDS = (
@@ -113,6 +113,9 @@ def decompose(clocks: FixtureAcquisitionClocks) -> dict[str, Any]:
     """
     issue = clocks.original_ai_issued_at
     discovery = clocks.first_bookmaker_fixture_discovered_at
+    invalid_discovery = discovery is not None and (not isinstance(discovery, datetime) or discovery.utcoffset() is None)
+    if invalid_discovery:
+        discovery = None
     batch_start = clocks.first_price_batch_started_at
     observed = clocks.first_individual_price_observed_at
     received = clocks.first_price_received_at
@@ -126,14 +129,24 @@ def decompose(clocks: FixtureAcquisitionClocks) -> dict[str, Any]:
 
     batch_wait = _non_negative(_seconds(issue, batch_start))
     discovery_after_price = (
-        discovery is not None and observed is not None and _utc(discovery) > _utc(observed)
+        None if discovery is None or observed is None else _utc(discovery) > _utc(observed)
     )
-    if batch_start is not None and discovery is not None and not discovery_after_price:
+    if invalid_discovery:
+        discovery_clock_status = "INVALID"
+    elif discovery is None or observed is None:
+        discovery_clock_status = "UNKNOWN"
+    elif discovery_after_price:
+        discovery_clock_status = "LATER_THAN_PRICE"
+    elif batch_start is None or _utc(batch_start) > _utc(observed):
+        discovery_clock_status = "BATCH_PROXY_UNKNOWN_OR_LATE"
+    else:
+        discovery_clock_status = "EARLIER_OR_EQUAL_TO_PRICE"
+    if discovery_clock_status == "EARLIER_OR_EQUAL_TO_PRICE":
         identity_wait = _non_negative(_seconds(batch_start, discovery))
         provider_start = max(_utc(batch_start), _utc(discovery))
     else:
-        identity_wait = 0.0 if batch_start is not None else None
-        provider_start = _utc(batch_start) if batch_start is not None else None
+        identity_wait = None
+        provider_start = None
     provider_wait = (
         None if provider_start is None or observed is None
         else _non_negative(_seconds(provider_start, observed))
@@ -146,9 +159,9 @@ def decompose(clocks: FixtureAcquisitionClocks) -> dict[str, Any]:
         "post_identity_provider_wait_seconds": provider_wait,
         "persistence_wait_seconds": persistence_wait,
     }
-    if issue_to_persisted is not None and issue_to_persisted > 0:
-        known = sum(value for value in components.values() if value is not None)
-        residual = max(0.0, issue_to_persisted - known)
+    complete_components = all(value is not None for value in components.values())
+    if issue_to_persisted is not None and issue_to_persisted > 0 and complete_components:
+        residual = max(0.0, issue_to_persisted - sum(components.values()))
     else:
         residual = None
 
@@ -168,6 +181,9 @@ def decompose(clocks: FixtureAcquisitionClocks) -> dict[str, Any]:
         **components,
         "residual_wait_seconds": residual,
         "bookmaker_discovery_after_price": discovery_after_price,
+        "bookmaker_discovery_clock_status": discovery_clock_status,
+        "component_attribution_complete": complete_components,
+        "batch_start_is_http_dispatch_proof": False,
         "issue_before_price": (
             None if issue_to_price is None else issue_to_price >= 0
         ),
@@ -186,6 +202,7 @@ def decompose(clocks: FixtureAcquisitionClocks) -> dict[str, Any]:
         ),
         "unavailable_clocks": [
             field for field in STAGE_FIELDS if getattr(clocks, field) is None
+            or (field=="first_bookmaker_fixture_discovered_at" and invalid_discovery)
         ],
     }
 
@@ -222,8 +239,11 @@ def _distribution(values: Iterable[float | None]) -> dict[str, Any]:
 def summarize_decomposition(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Summarize measured stage delays across fixtures."""
     positive = [row for row in rows if (row.get("issue_to_first_price_seconds") or 0) > 0]
+    complete = [row for row in positive if row.get("component_attribution_complete") and row.get("residual_wait_seconds") is not None]
     return {
         "version": DELAY_DECOMPOSITION_VERSION,
+        "positive_lag_complete_component_count":len(complete),
+        "positive_lag_unknown_component_count":len(positive)-len(complete),
         "fixtures": len(rows),
         "fixtures_with_positive_issue_to_price": len(positive),
         "fixtures_with_price_before_issue": sum(
@@ -269,11 +289,11 @@ def summarize_decomposition(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
             1 for row in rows
             if "actual_competitive_start_at" in row.get("unavailable_clocks", [])
         ),
-        "stage_component_medians_share_of_positive_lag": _component_shares(positive),
+        "stage_component_medians_share_of_positive_lag": _component_shares(complete),
         "cause_attribution_note": (
-            "Components are measured, non-negative stage waits. They can overlap "
-            "when identity discovery happens inside the same run as the price. "
-            "Residual is the unexplained remainder, not a provider excuse."
+            "Component shares use only positive-lag rows with all component clocks. "
+            "Missing or late discovery leaves identity and post-identity waits unknown. "
+            "Cache and batch clocks are proxies, not HTTP dispatch evidence."
         ),
     }
 

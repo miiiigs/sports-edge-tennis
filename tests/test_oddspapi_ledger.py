@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
+
+from psycopg.pq import TransactionStatus
 
 import pytest
 
@@ -28,6 +31,8 @@ class _Result:
 
 class _LedgerConn:
     def __init__(self, existing: int = 0):
+        self.autocommit = True
+        self.info = SimpleNamespace(transaction_status=TransactionStatus.IDLE)
         self.statements: list[tuple[str, tuple]] = []
         self.existing = existing
         self.inserts = 0
@@ -81,6 +86,7 @@ def test_reserve_attempt_records_provider_call() -> None:
     assert conn.inserts == 1
     joined = " ".join(sql for sql, _ in conn.statements).lower()
     assert "pg_advisory_xact_lock" in joined
+    assert joined.index("set transaction isolation level read committed") < joined.index("pg_advisory_xact_lock") < joined.index("select count(*)")
     assert "insert into oddspapi_request_ledger" in joined
 
 

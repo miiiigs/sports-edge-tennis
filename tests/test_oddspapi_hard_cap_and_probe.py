@@ -79,7 +79,7 @@ def test_retries_draw_from_the_cap_before_any_socket_opens(db: psycopg.Connectio
     """Three 429s with a cap of 2: only two HTTP attempts and two ledger rows."""
     sent: list[str] = []
     monkeypatch.setattr(
-        oddspapi.requests, "get", lambda url, **kw: sent.append(url) or _Response(429)
+        oddspapi.requests, "get", lambda url, **kw: sent.append(url) or _Response(429, {"error": {"details": "Please wait 0.5 seconds before making another request"}})
     )
     monkeypatch.setattr(oddspapi.time, "sleep", lambda seconds: None)
     cap = OddspapiAttemptCap(2)
@@ -436,7 +436,7 @@ def test_local_probe_wrapper_refuses_an_explicit_dsn():
 
 
 def test_answered_diagnostic_attempts_draw_from_the_monthly_allowance(db: psycopg.Connection):
-    """A probe request OddsPapi answered is billed; an unsent synthetic reservation is not."""
+    """Every unresolved physical-attempt reservation consumes shared capacity."""
     from sports_edge_tennis.live.oddspapi_ledger import (
         month_to_date_count,
         record_outcome,
@@ -461,12 +461,55 @@ def test_answered_diagnostic_attempts_draw_from_the_monthly_allowance(db: psycop
 
     record_outcome(db, ledger_id=_reserve("DIAGNOSTIC"), success=True, http_status=200)
     record_outcome(db, ledger_id=_reserve("DIAGNOSTIC"), success=False, http_status=429)
-    _reserve("DIAGNOSTIC")  # synthetic: never sent, no outcome
-    assert month_to_date_count(db, month=month) == 2
-
-    _reserve("PRODUCTION")  # reserved before the socket opens: always counted
+    _reserve("DIAGNOSTIC")  # outcome unknown; capacity stays reserved
     assert month_to_date_count(db, month=month) == 3
     with pytest.raises(OddspapiBudgetExceeded):
         _reserve("PRODUCTION")
 
     db.execute("DELETE FROM oddspapi_request_ledger WHERE billing_month = %s", (month,))
+
+
+def test_brian_last_shared_slot_two_workers(db, migrated_postgres):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from sports_edge_tennis.live.oddspapi_ledger import month_to_date_count, reserve_attempt
+
+    now = datetime(2091,4,15,12,tzinfo=UTC)
+    month = "2091-04"
+    config = OddspapiLedgerConfig(monthly_limit=1,reserve=0)
+    barrier = Barrier(2,timeout=10)
+    db.execute("DELETE FROM oddspapi_request_ledger WHERE billing_month=%s",(month,))
+
+    def worker(kind):
+        with psycopg.connect(migrated_postgres,autocommit=True) as conn:
+            # Even a connection with a stricter default must count from a fresh
+            # snapshot after locking. No real transport is exercised.
+            conn.execute("SET default_transaction_isolation='repeatable read'")
+            barrier.wait()
+            try:
+                reserve_attempt(conn,config=config,endpoint="odds-by-tournaments",
+                    request_purpose="DIAGNOSTIC" if kind=="DIAGNOSTIC" else "QUALIFICATION",
+                    classification=kind,now=now,correlation_id=_cid())
+                return "RESERVED"
+            except OddspapiBudgetExceeded:
+                return "BLOCKED"
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            result=list(pool.map(worker,["PRODUCTION","DIAGNOSTIC"]))
+        assert sorted(result)==["BLOCKED","RESERVED"]
+        assert month_to_date_count(db,month=month)==1
+    finally:
+        db.execute("DELETE FROM oddspapi_request_ledger WHERE billing_month=%s",(month,))
+
+
+def test_brian_nested_reservation_rejected_before_dispatch(db):
+    from sports_edge_tennis.live.oddspapi_ledger import month_to_date_count, reserve_attempt
+    now=datetime(2091,5,15,12,tzinfo=UTC)
+    db.execute("DELETE FROM oddspapi_request_ledger WHERE billing_month='2091-05'")
+    with db.transaction():
+        with pytest.raises(OddspapiBudgetExceeded,match="idle autocommit"):
+            reserve_attempt(db,config=OddspapiLedgerConfig(monthly_limit=1,reserve=0),
+                endpoint="odds-by-tournaments",request_purpose="QUALIFICATION",
+                classification="PRODUCTION",now=now,correlation_id=_cid())
+    assert month_to_date_count(db,month="2091-05")==0
