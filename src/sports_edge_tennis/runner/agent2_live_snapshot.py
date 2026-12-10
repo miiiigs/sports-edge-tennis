@@ -8,6 +8,7 @@ from sports_edge_tennis.data.agent2_history import (
     _MutableSurfaceAccumulator,
     apply_historical_match_in_place,
     snapshot_history_state,
+    utc_history_instant,
 )
 
 
@@ -18,6 +19,7 @@ def advance_agent2_history_snapshot(
     cutoff,
 ) -> Agent2HistorySnapshot:
     """Apply only newly visible Agent 2 history to a persisted aggregate snapshot."""
+    cutoff = utc_history_instant(cutoff)
     players: dict[int, _MutablePlayerAccumulator] = {}
     for player_id, player in snapshot.players.items():
         mutable = _MutablePlayerAccumulator(
@@ -55,14 +57,14 @@ def advance_agent2_history_snapshot(
     for observation in sorted(
         observations,
         key=lambda item: (
-            item.result_as_of,
-            item.result_source_observed_at,
+            utc_history_instant(item.result_as_of),
+            utc_history_instant(item.result_source_observed_at),
             item.match_id,
             item.player_1_id,
             item.player_2_id,
         ),
     ):
-        if observation.result_source_observed_at >= cutoff or observation.result_as_of >= cutoff:
+        if observation.visibility_cohort >= cutoff:
             continue
         apply_historical_match_in_place(players, population, observation)
 
