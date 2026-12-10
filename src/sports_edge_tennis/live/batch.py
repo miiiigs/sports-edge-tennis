@@ -807,7 +807,13 @@ def _run_batch(
                     )
                     continue
 
-                totals["slates"] += 1
+                incomplete_empty = result.status == "LIVE_MVP_INCOMPLETE_EMPTY_SLATE"
+                if incomplete_empty:
+                    totals["failed_slates"] += 1
+                else:
+                    totals["slates"] += 1
+                if result.status == "LIVE_MVP_PARTIAL_FIXTURE_INGEST":
+                    totals["partial_fixture_slates"] = totals.get("partial_fixture_slates", 0) + 1
                 totals["fixtures"] += result.fixture_count
                 totals["targets"] += result.target_count
                 totals["consensus"] += result.manager_consensus_count
