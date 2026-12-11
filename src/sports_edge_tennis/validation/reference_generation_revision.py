@@ -58,6 +58,9 @@ STATE_QUERY = (
     "SELECT relation_name, revision FROM input_generation_revisions "
     "ORDER BY relation_name"
 )
+LOCK_FUNCTION_QUERY = (
+    "SELECT relation_name, revision FROM lock_input_generation_revisions()"
+)
 
 
 @dataclass(frozen=True)
@@ -77,17 +80,19 @@ def _check_idle(conn: psycopg.Connection) -> None:
 
 
 def _read_revisions(conn: psycopg.Connection, *, lock: bool) -> tuple[tuple[str, int], ...]:
-    statement = STATE_QUERY
-    if lock:
-        # Deterministic order keeps concurrent guarded writers from deadlocking
-        # against each other. SHARE (not KEY SHARE) is required: the trigger
-        # updates a non-key column.
-        statement += " FOR SHARE"
+    # Locking through a SECURITY DEFINER function keeps the runtime role at
+    # SELECT-only on the counter table. PostgreSQL would otherwise require
+    # UPDATE privilege for SELECT ... FOR SHARE.
+    statement = LOCK_FUNCTION_QUERY if lock else STATE_QUERY
     try:
         rows = conn.execute(statement).fetchall()
     except psycopg.errors.UndefinedTable as exc:
         raise InputGenerationChanged(
             "input_generation_revisions is missing; apply migration 0029"
+        ) from exc
+    except psycopg.errors.UndefinedFunction as exc:
+        raise InputGenerationChanged(
+            "lock_input_generation_revisions is missing; apply migration 0029"
         ) from exc
     revisions = tuple((str(name), int(value)) for name, value in rows)
     registered = {name for name, _ in revisions}
@@ -98,7 +103,47 @@ def _read_revisions(conn: psycopg.Connection, *, lock: bool) -> tuple[tuple[str,
             f"missing={sorted(expected - registered)} "
             f"unexpected={sorted(registered - expected)}"
         )
+    _assert_triggers_enabled(conn)
     return revisions
+
+
+def _assert_triggers_enabled(conn: psycopg.Connection) -> None:
+    """Fail closed if a registered relation lost its statement trigger.
+
+    A disabled or removed trigger would silently stop bumping the counter, so a
+    stale token could pass a guarded write. The check is one bounded catalog
+    query over the 21 registered relations.
+    """
+    rows = conn.execute(
+        """
+        SELECT c.relname, t.tgname, t.tgenabled, p.proname
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        LEFT JOIN pg_trigger t
+          ON t.tgrelid=c.oid
+         AND t.tgname='trg_' || c.relname || '_input_generation'
+         AND NOT t.tgisinternal
+        LEFT JOIN pg_proc p ON p.oid=t.tgfoid
+        WHERE n.nspname='public' AND c.relname = ANY(%s)
+        ORDER BY c.relname
+        """,
+        (list(REFERENCE_RELATIONS),),
+    ).fetchall()
+    missing = [name for name, trigger, _, _ in rows if trigger is None]
+    disabled = [
+        name for name, _, enabled, _ in rows
+        if enabled == "D"
+    ]
+    wrong_function = [
+        name for name, trigger, _, function in rows
+        if trigger is not None and function != "bump_input_generation_revision"
+    ]
+    if missing or disabled or wrong_function:
+        raise InputGenerationChanged(
+            "input generation triggers are not active "
+            f"missing={sorted(missing)} disabled={sorted(disabled)} "
+            f"wrong_function={sorted(wrong_function)}"
+        )
 
 
 def _digest(revisions: tuple[tuple[str, int], ...]) -> str:

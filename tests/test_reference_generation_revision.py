@@ -351,3 +351,65 @@ def test_idempotent_rewrite_within_the_same_generation_is_detected(db):
         (player_id,),
     )
     _assert_both_reject(db, tokens)
+
+
+def test_restricted_select_only_role_uses_definer_lock(db):
+    """The real runtime role shape can lock counters without UPDATE privilege."""
+    from uuid import uuid4
+    from psycopg import sql
+
+    name = sql.Identifier("revision_reader_" + uuid4().hex)
+    db.execute(sql.SQL(
+        "CREATE ROLE {} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE"
+    ).format(name))
+    try:
+        db.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(name))
+        db.execute(sql.SQL(
+            "GRANT SELECT ON public.input_generation_revisions TO {}"
+        ).format(name))
+        db.execute(sql.SQL(
+            "GRANT EXECUTE ON FUNCTION public.lock_input_generation_revisions() TO {}"
+        ).format(name))
+        db.execute(sql.SQL("SET ROLE {}").format(name))
+        try:
+            assert db.execute(
+                "SELECT has_table_privilege(current_user, "
+                "'input_generation_revisions', 'UPDATE')"
+            ).fetchone()[0] is False
+            token = revision.capture_reference_generation(db, recovery_epoch=EPOCH)
+            with revision.guarded_reference_write(db, token, recovery_epoch=EPOCH):
+                pass
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                db.execute(
+                    "UPDATE input_generation_revisions SET revision=revision+1 "
+                    "WHERE relation_name='players'"
+                )
+        finally:
+            db.execute("RESET ROLE")
+    finally:
+        db.execute(sql.SQL("DROP OWNED BY {}").format(name))
+        db.execute(sql.SQL("DROP ROLE {}").format(name))
+
+
+def test_disabled_generation_trigger_fails_closed(db):
+    db.execute("ALTER TABLE players DISABLE TRIGGER trg_players_input_generation")
+    try:
+        with pytest.raises(revision.InputGenerationChanged, match="triggers are not active"):
+            revision.capture_reference_generation(db, recovery_epoch=EPOCH)
+    finally:
+        db.execute("ALTER TABLE players ENABLE TRIGGER trg_players_input_generation")
+    revision.capture_reference_generation(db, recovery_epoch=EPOCH)
+
+
+def test_missing_generation_trigger_fails_closed(db):
+    db.execute("DROP TRIGGER trg_players_input_generation ON players")
+    try:
+        with pytest.raises(revision.InputGenerationChanged, match="triggers are not active"):
+            revision.capture_reference_generation(db, recovery_epoch=EPOCH)
+    finally:
+        db.execute(
+            "CREATE TRIGGER trg_players_input_generation "
+            "AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON players "
+            "FOR EACH STATEMENT EXECUTE FUNCTION bump_input_generation_revision()"
+        )
+    revision.capture_reference_generation(db, recovery_epoch=EPOCH)

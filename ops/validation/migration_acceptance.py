@@ -173,6 +173,16 @@ def main() -> int:
                 "SELECT count(*) FROM input_generation_revisions"
             ).fetchone()[0]
             == 21,
+            "generation_lock_function": conn.execute(
+                "SELECT prosecdef FROM pg_proc WHERE oid="
+                "'public.lock_input_generation_revisions()'::regprocedure"
+            ).fetchone()[0]
+            is True,
+            "generation_triggers": conn.execute(
+                "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal "
+                "AND tgname LIKE 'trg_%_input_generation' AND tgenabled <> 'D'"
+            ).fetchone()[0]
+            == 21,
             "agent2_evidence_present": "private_agent2_input_evidence"
             in _tables(conn),
             "settlement_dispute_present": "private_settlement_dispute_events"

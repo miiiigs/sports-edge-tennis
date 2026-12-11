@@ -3739,6 +3739,25 @@ $$;
 -- The function owner must be the migration role that owns the counter table.
 REVOKE ALL ON FUNCTION bump_input_generation_revision() FROM PUBLIC;
 
+-- Least-privilege locking read. The runtime role has SELECT only on the
+-- counter table and cannot take a row-level UPDATE lock directly. PostgreSQL
+-- requires UPDATE privilege for SELECT ... FOR SHARE, so this SECURITY DEFINER
+-- function performs the deterministic locking read as the owner and returns
+-- only names and counters. The caller's transaction still owns the locks.
+CREATE OR REPLACE FUNCTION lock_input_generation_revisions()
+RETURNS TABLE(relation_name TEXT, revision BIGINT)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT r.relation_name, r.revision
+    FROM public.input_generation_revisions AS r
+    ORDER BY r.relation_name
+    FOR SHARE;
+$$;
+
+REVOKE ALL ON FUNCTION lock_input_generation_revisions() FROM PUBLIC;
+
 -- Statement-level: a bulk load of ten thousand statistics rows costs one bump,
 -- not ten thousand. TRUNCATE has no row form, so statement level is required
 -- for complete coverage anyway.

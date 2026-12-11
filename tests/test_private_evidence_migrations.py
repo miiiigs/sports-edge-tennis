@@ -156,6 +156,11 @@ def test_generation_revision_counters_cover_every_input_relation(db):
     assert registered == set(REFERENCE_RELATIONS)
     for relation in REFERENCE_RELATIONS:
         assert f"trg_{relation}_input_generation" in _triggers(db, relation)
+    definer = db.execute(
+        "SELECT prosecdef FROM pg_proc WHERE oid="
+        "'public.lock_input_generation_revisions()'::regprocedure"
+    ).fetchone()[0]
+    assert definer is True
 
 
 def test_generation_revision_reacts_to_insert_update_delete_and_truncate(db):

@@ -558,6 +558,31 @@ def main(argv: list[str] | None = None) -> int:
             "SELECT has_table_privilege(current_user, "
             "'input_generation_revisions', 'UPDATE')"
         ).fetchone()[0]
+        app_lock_execute = conn.execute(
+            "SELECT has_function_privilege(current_user, "
+            "'public.lock_input_generation_revisions()', 'EXECUTE')"
+        ).fetchone()[0]
+        from sports_edge_tennis.validation.reference_generation_revision import (
+            capture_reference_generation,
+            guarded_reference_write,
+        )
+
+        restricted_token = capture_reference_generation(
+            conn, recovery_epoch="rollback-rehearsal-epoch"
+        )
+        with guarded_reference_write(
+            conn, restricted_token, recovery_epoch="rollback-rehearsal-epoch"
+        ):
+            pass
+        restricted_guard_executes = True
+        try:
+            conn.execute(
+                "UPDATE input_generation_revisions SET revision = revision + 1 "
+                "WHERE relation_name = 'players'"
+            )
+            restricted_counter_mutation_denied = False
+        except psycopg.errors.InsufficientPrivilege:
+            restricted_counter_mutation_denied = True
     with psycopg.connect(research_dsn, autocommit=True) as conn:
         research_rows = conn.execute("SELECT count(*) FROM predictions").fetchone()[0]
         research_evidence_select = conn.execute(
@@ -598,6 +623,9 @@ def main(argv: list[str] | None = None) -> int:
         "app_select_restored": app_can_select and app_cannot_ddl,
         "private_evidence_runtime_insert": bool(app_evidence_insert and app_dispute_insert),
         "generation_counter_runtime_select_only": bool(app_counter_select and not app_counter_update),
+        "generation_lock_function_executable": bool(app_lock_execute),
+        "restricted_generation_guard_executes": bool(restricted_guard_executes),
+        "restricted_counter_mutation_denied": bool(restricted_counter_mutation_denied),
         "private_evidence_research_select_only": bool(
             research_evidence_select and not research_evidence_insert
         ),

@@ -1063,6 +1063,10 @@ def test_private_evidence_and_generation_control_permissions(lab):
         assert app.execute(
             "SELECT has_table_privilege(current_user, 'input_generation_revisions', 'SELECT')"
         ).fetchone()[0] is True
+        assert app.execute(
+            "SELECT has_function_privilege(current_user, "
+            "'public.lock_input_generation_revisions()', 'EXECUTE')"
+        ).fetchone()[0] is True
         for verb in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
             assert app.execute(
                 "SELECT has_table_privilege(current_user, "

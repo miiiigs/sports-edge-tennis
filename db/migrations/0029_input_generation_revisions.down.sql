@@ -22,6 +22,7 @@ END;
 $$;
 
 DROP FUNCTION bump_input_generation_revision();
+DROP FUNCTION lock_input_generation_revisions();
 DROP TABLE input_generation_revisions;
 
 COMMIT;

@@ -68,6 +68,12 @@ SIGNATURES = [
     ("0022_defaulted_outcome", "enum_label", "result_status:DEFAULTED"),
     ("0023_prediction_feature_snapshots", "table", "prediction_feature_snapshots"),
     ("0024_oddspapi_identity_history", "table", "oddspapi_event_identity_history"),
+    ("0025_identity_provenance_v2", "table", "identity_resolution_provenance"),
+    ("0026_forward_evidence_outbox", "table", "forward_originals"),
+    ("0027_private_agent2_input_evidence", "table", "private_agent2_input_evidence"),
+    ("0028_private_settlement_dispute_events", "table",
+     "private_settlement_dispute_events"),
+    ("0029_input_generation_revisions", "table", "input_generation_revisions"),
 ]
 
 

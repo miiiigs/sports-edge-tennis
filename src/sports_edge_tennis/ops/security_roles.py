@@ -50,6 +50,7 @@ APP_INSERT_TABLES = frozenset(
         "decisions",
         "identity_resolution_candidates",
         "identity_resolution_events",
+        "identity_resolution_provenance",
         "ingest_runs",
         "live_model_state_checkpoints",
         "history_refresh_checkpoints",
@@ -149,6 +150,7 @@ OPTIONAL_LATER_TABLES = frozenset(
         "oddspapi_event_identity_history",
         "private_agent2_input_evidence",
         "private_settlement_dispute_events",
+        "identity_resolution_provenance",
     }
 )
 
@@ -197,6 +199,7 @@ RESEARCH_TABLES = frozenset(
         "odds_snapshots",
         "player_source_ids",
         "players",
+        "identity_resolution_provenance",
         "prediction_feature_snapshots",
         "prediction_run_targets",
         "prediction_runs",

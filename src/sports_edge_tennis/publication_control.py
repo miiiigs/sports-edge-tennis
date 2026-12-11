@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -7,6 +8,24 @@ import psycopg
 
 
 HALT_SOURCES = frozenset({"OPERATOR", "CLV_STOP", "DRAWDOWN_STOP", "SYSTEM"})
+
+
+def publication_recovery_epoch_from_env() -> datetime | None:
+    """Return the operator-supplied restore boundary, fail closed if malformed."""
+    raw = (os.environ.get("TENNIS_PUBLICATION_RECOVERY_EPOCH") or "").strip()
+    if not raw:
+        return None
+    try:
+        value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(
+            "TENNIS_PUBLICATION_RECOVERY_EPOCH must be an ISO-8601 timestamp"
+        ) from exc
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(
+            "TENNIS_PUBLICATION_RECOVERY_EPOCH must include an explicit timezone"
+        )
+    return value.astimezone(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -31,6 +50,8 @@ def load_publication_control_state(
     state that no longer exists, so publication stays blocked until an operator
     records a new decision after recovery.
     """
+    if recovery_epoch is None:
+        recovery_epoch = publication_recovery_epoch_from_env()
     if recovery_epoch is not None:
         if recovery_epoch.tzinfo is None or recovery_epoch.utcoffset() is None:
             raise ValueError("publication recovery epoch must be timezone-aware")

@@ -141,3 +141,22 @@ def test_restricted_runtime_can_halt_but_cannot_enable_or_impersonate_operator(d
                                (action, source))
         assert db.execute("SELECT count(*) FROM public.publication_control_events WHERE action='ENABLE'").fetchone()[0] == 0
         assert not load_publication_control_state(db).enabled
+
+
+def test_environment_recovery_epoch_applies_to_every_reader(db, monkeypatch):
+    enable_publication(
+        db,
+        actor="release-operator",
+        reason="pre-restore authorization",
+        created_at=datetime(2026, 9, 18, 16, 0, tzinfo=UTC),
+    )
+    monkeypatch.setenv("TENNIS_PUBLICATION_RECOVERY_EPOCH", "2026-09-18T17:00:00Z")
+    state = load_publication_control_state(db)
+    assert state.action == "ENABLE"
+    assert state.enabled is False
+
+
+def test_malformed_environment_recovery_epoch_fails_closed(db, monkeypatch):
+    monkeypatch.setenv("TENNIS_PUBLICATION_RECOVERY_EPOCH", "not-a-time")
+    with pytest.raises(ValueError, match="ISO-8601"):
+        load_publication_control_state(db)
