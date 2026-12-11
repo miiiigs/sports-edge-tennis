@@ -1,0 +1,134 @@
+{
+  "version": "ODDSPAPI_LOG_ATTEMPT_RECEIPTS_V1",
+  "deployment_id": "52d599d4-5e56-4cc3-9b77-dbb00fa697b0",
+  "deployed_sha": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+  "window_start_utc": "2026-12-11T13:00:00Z",
+  "window_end_utc": "2026-12-11T13:09:00Z",
+  "scope": "third existing natural production slot; request-level logs only",
+  "events": [
+    {
+      "at": "2026-12-11T13:07:08.857319+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi fixtures",
+      "ledger_id": 3270,
+      "request_purpose": "DISCOVERY",
+      "retry_sequence": 0,
+      "scope": {
+        "from": "2026-12-11T00:00:00Z",
+        "sportId": 12,
+        "statusId": 0,
+        "to": "2026-12-14T00:00:00Z"
+      },
+      "stage": "REQUEST_START"
+    },
+    {
+      "at": "2026-12-11T13:07:09.056186+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi fixtures",
+      "http_status": 200,
+      "ledger_id": 3270,
+      "request_purpose": "DISCOVERY",
+      "retry_sequence": 0,
+      "stage": "HTTP_RECEIPT"
+    },
+    {
+      "at": "2026-12-11T13:07:09.066630+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi fixtures",
+      "ledger_id": 3270,
+      "request_purpose": "DISCOVERY",
+      "retry_sequence": 0,
+      "row_count": 219,
+      "stage": "PARSE_ACCEPTED"
+    },
+    {
+      "at": "2026-12-11T13:07:09.510905+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi tournament odds",
+      "ledger_id": 3271,
+      "request_purpose": "QUALIFICATION",
+      "retry_sequence": 0,
+      "scope": {
+        "bookmaker": "pinnacle+30",
+        "tournamentIds": "52830"
+      },
+      "stage": "REQUEST_START"
+    },
+    {
+      "at": "2026-12-11T13:07:09.771711+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi tournament odds",
+      "http_status": 200,
+      "ledger_id": 3271,
+      "request_purpose": "QUALIFICATION",
+      "retry_sequence": 0,
+      "stage": "HTTP_RECEIPT"
+    },
+    {
+      "at": "2026-12-11T13:07:09.774979+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi tournament odds",
+      "ledger_id": 3271,
+      "request_purpose": "QUALIFICATION",
+      "retry_sequence": 0,
+      "row_count": 2,
+      "stage": "PARSE_ACCEPTED"
+    },
+    {
+      "at": "2026-12-11T13:07:10.782655+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi tournament odds",
+      "ledger_id": 3272,
+      "request_purpose": "QUALIFICATION",
+      "retry_sequence": 0,
+      "scope": {
+        "bookmaker": "1xbet",
+        "tournamentIds": "52830"
+      },
+      "stage": "REQUEST_START"
+    },
+    {
+      "at": "2026-12-11T13:07:10.855955+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi tournament odds",
+      "http_status": 404,
+      "ledger_id": 3272,
+      "request_purpose": "QUALIFICATION",
+      "retry_sequence": 0,
+      "stage": "HTTP_RECEIPT"
+    },
+    {
+      "at": "2026-12-11T13:07:11.866288+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi tournament odds",
+      "ledger_id": 3273,
+      "request_purpose": "QUALIFICATION",
+      "retry_sequence": 0,
+      "scope": {
+        "bookmaker": "bet365",
+        "tournamentIds": "52830"
+      },
+      "stage": "REQUEST_START"
+    },
+    {
+      "at": "2026-12-11T13:07:11.958941+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi tournament odds",
+      "http_status": 200,
+      "ledger_id": 3273,
+      "request_purpose": "QUALIFICATION",
+      "retry_sequence": 0,
+      "stage": "HTTP_RECEIPT"
+    },
+    {
+      "at": "2026-12-11T13:07:11.962287+00:00",
+      "correlation_id": "live:2026-12-11:3359,3360:115441fe14dd43698327001f8f74b59b",
+      "endpoint": "oddspapi tournament odds",
+      "ledger_id": 3273,
+      "request_purpose": "QUALIFICATION",
+      "retry_sequence": 0,
+      "row_count": 2,
+      "stage": "PARSE_ACCEPTED"
+    }
+  ]
+}
