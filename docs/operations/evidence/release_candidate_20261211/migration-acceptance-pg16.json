@@ -1,123 +1,123 @@
 {
   "forward": [
     {
-      "ms": 423.92,
+      "ms": 364.1,
       "version": "0001"
     },
     {
-      "ms": 3.41,
+      "ms": 3.32,
       "version": "0002"
     },
     {
-      "ms": 3.23,
+      "ms": 3.01,
       "version": "0003"
     },
     {
-      "ms": 106.24,
+      "ms": 94.06,
       "version": "0004"
     },
     {
-      "ms": 9.97,
+      "ms": 7.76,
       "version": "0005"
     },
     {
-      "ms": 65.33,
+      "ms": 71.5,
       "version": "0006"
     },
     {
-      "ms": 36.21,
+      "ms": 38.54,
       "version": "0007"
     },
     {
-      "ms": 34.13,
+      "ms": 36.17,
       "version": "0008"
     },
     {
-      "ms": 54.39,
+      "ms": 54.09,
       "version": "0009"
     },
     {
-      "ms": 5.54,
+      "ms": 6.4,
       "version": "0010"
     },
     {
-      "ms": 14.24,
+      "ms": 12.0,
       "version": "0011"
     },
     {
-      "ms": 24.01,
+      "ms": 17.02,
       "version": "0012"
     },
     {
-      "ms": 19.93,
+      "ms": 18.0,
       "version": "0013"
     },
     {
-      "ms": 4.02,
+      "ms": 3.54,
       "version": "0014"
     },
     {
-      "ms": 39.39,
+      "ms": 30.92,
       "version": "0015"
     },
     {
-      "ms": 32.83,
+      "ms": 21.37,
       "version": "0016"
     },
     {
-      "ms": 9.31,
+      "ms": 6.29,
       "version": "0017"
     },
     {
-      "ms": 27.6,
+      "ms": 18.26,
       "version": "0018"
     },
     {
-      "ms": 25.97,
+      "ms": 21.71,
       "version": "0019"
     },
     {
-      "ms": 22.94,
+      "ms": 21.23,
       "version": "0020"
     },
     {
-      "ms": 6.4,
+      "ms": 5.21,
       "version": "0021"
     },
     {
-      "ms": 4.4,
+      "ms": 3.87,
       "version": "0022"
     },
     {
-      "ms": 31.59,
+      "ms": 27.62,
       "version": "0023"
     },
     {
-      "ms": 15.58,
+      "ms": 14.02,
       "version": "0024"
     },
     {
-      "ms": 67.88,
+      "ms": 59.32,
       "version": "0025"
     },
     {
-      "ms": 74.13,
+      "ms": 61.59,
       "version": "0026"
     },
     {
-      "ms": 17.16,
+      "ms": 14.83,
       "version": "0027"
     },
     {
-      "ms": 17.57,
+      "ms": 16.55,
       "version": "0028"
     },
     {
-      "ms": 15.13,
+      "ms": 15.29,
       "version": "0029"
     }
   ],
-  "generated_at": "2026-12-10T16:05:42.707983+00:00",
+  "generated_at": "2026-12-11T00:53:21.482995+00:00",
   "manifest_versions": [
     "0001",
     "0002",
@@ -152,29 +152,29 @@
   "ok": true,
   "reapply": [
     {
-      "ms": 18.49,
+      "ms": 15.57,
       "version": "0027"
     },
     {
-      "ms": 17.45,
+      "ms": 15.56,
       "version": "0028"
     },
     {
-      "ms": 13.47,
+      "ms": 12.56,
       "version": "0029"
     }
   ],
   "rollback": [
     {
-      "ms": 7.61,
+      "ms": 5.95,
       "version": "0029"
     },
     {
-      "ms": 5.72,
+      "ms": 5.22,
       "version": "0028"
     },
     {
-      "ms": 4.79,
+      "ms": 4.93,
       "version": "0027"
     }
   ],
@@ -185,6 +185,8 @@
   "verified": {
     "agent2_evidence_present": true,
     "forward_tables_present": true,
+    "generation_lock_function": true,
+    "generation_triggers": true,
     "history_preserved_after_reapply": true,
     "input_generation_registered": true,
     "rollback_removed_candidates": true,

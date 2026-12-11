@@ -28,13 +28,13 @@
       "command": "TEST_POSTGRES_DSN=... python -m pytest -q",
       "failed": 0,
       "note": "Clean run at the release commit. No failures.",
-      "passed": 3581,
+      "passed": 3586,
       "previous_failures_resolved": [
         "tests/test_production_batch_staging_postgres.py::test_staging_production_batch_failover_then_recovery",
         "tests/test_runner_release_preflight.py::test_reference_preflight_detects_missing_policy_without_seeding",
         "tests/test_integrated_real_writer_routes.py::test_combined_real_writer_and_customer_routes[schedule_revision]"
       ],
-      "seconds": 1043.1,
+      "seconds": 650.4,
       "skipped": 39
     },
     "generation_guard_measurement": {
@@ -48,7 +48,7 @@
     "integrated_scenario_matrix": {
       "command": "TEST_POSTGRES_DSN=... python ops/validation/integrated_acceptance_matrix.py",
       "evidence": "integrated-acceptance.json",
-      "revision": "95b8bb8ddc97ce248275797318db47ab7bef4fb1",
+      "revision": "bc14e92bdec98383e7e4faeb01b35b2778c5045e",
       "scenarios": 10,
       "scenarios_passed": 10,
       "tests_passed": 297
@@ -58,6 +58,19 @@
       "ok": true,
       "postgres16": "migration-acceptance-pg16.json",
       "postgres18": "migration-acceptance-pg18.json"
+    },
+    "production_baseline": {
+      "evidence": "production-schema-ledger.json",
+      "highest_contiguous": "0022_defaulted_outcome",
+      "pending": [
+        "0023",
+        "0024",
+        "0025",
+        "0026",
+        "0027",
+        "0028",
+        "0029"
+      ]
     },
     "publication_gate": {
       "default": "FAIL_CLOSED",
@@ -77,6 +90,15 @@
       "row_total": 58,
       "tables": 56
     },
+    "restricted_generation_guard": {
+      "actual_capture_and_write": true,
+      "counter_update_denied": true,
+      "disabled_trigger_fails_closed": true,
+      "evidence": "recovery-rehearsal-pg18.json",
+      "mechanism": "SECURITY DEFINER lock_input_generation_revisions",
+      "missing_trigger_fails_closed": true,
+      "runtime_role": "tennis_app"
+    },
     "schema_and_permissions_0027_0029": "recovery-rehearsal-pg18.json; security acceptance permission test",
     "unit_suite_no_database": {
       "command": "python -m pytest -q",
@@ -87,14 +109,14 @@
     }
   },
   "artifact": {
-    "bytes": 1340441,
+    "bytes": 1341226,
     "dashboard_package_data_verified": true,
     "dashboard_static_files": 4,
     "dashboard_template_files": 9,
     "kind": "python-wheel",
     "name": "sports_edge_tennis-0.1.0-py3-none-any.whl",
     "new_module_present": "sports_edge_tennis/validation/daily_completeness.py",
-    "sha256": "c704783e3ef4c5ca49df2658d793af93c4a41ac428014a074f1a3d62ebabace1"
+    "sha256": "4c4b20e2c9a3083044923c7ad0f1c1956b09c7495060a1ab4117f3f8afd32fda"
   },
   "authorization": {
     "credentials_rotated": false,
@@ -112,13 +134,13 @@
       "pr456": "8db9ba90c98c6874db019751af4b91cd813c52b1"
     },
     "branch": "release/dec11-integrated-candidate",
-    "commit": "95b8bb8ddc97ce248275797318db47ab7bef4fb1",
-    "commits_over_pr444": 176,
+    "commit": "bc14e92bdec98383e7e4faeb01b35b2778c5045e",
+    "commits_over_pr444": 178,
     "deletions_over_pr444": 2598,
-    "files_changed_over_pr444": 146,
-    "insertions_over_pr444": 29238,
+    "files_changed_over_pr444": 150,
+    "insertions_over_pr444": 29901,
     "migration_head": "0029_input_generation_revisions",
-    "tree": "2e38e5d31ede3c3dd19ca92aa1a83ba60c0a0486"
+    "tree": "84ea71d628d58ce9ec282c8b19a6c82e8410f524"
   },
   "environment": {
     "dependency_freeze": "acceptance-environment-freeze.txt",
@@ -128,5 +150,23 @@
       "18"
     ],
     "python": "3.13.5"
+  },
+  "security": {
+    "classification_by_agent": false,
+    "gitguardian": "FAIL_HISTORICAL_CI_PLACEHOLDERS",
+    "history_rewrite": false,
+    "incidents": [
+      {
+        "commit": "899dd24f396f439e0ec789ad5b3554cc86511b5b",
+        "id": "36533543",
+        "occurrence": "322671415"
+      },
+      {
+        "commit": "e9704ca15d71218f603810d3df3ce7e50a85b40e",
+        "id": "36533543",
+        "occurrence": "322024179"
+      }
+    ],
+    "owner_action_required": true
   }
 }
