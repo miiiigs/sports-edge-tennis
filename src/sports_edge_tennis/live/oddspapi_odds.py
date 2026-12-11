@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Mapping, Sequence
 
@@ -131,17 +131,51 @@ def ingest_oddspapi_tennis_odds(
                 f"unsupported OddsPapi reconciliation status {resolution.status!r}"
             )
 
-        # One raw observation per bookmaker avoids smearing timestamps across
-        # books. This preserves exact staleness and CLV lineage.
+        # Transport-tagged boards retain distinct local receipt clocks.
+        # Untagged single-response/replay callers keep their legacy contract.
+        # Reconciliation still uses the aggregate batch boundary; this is not
+        # proof that identity or storage was available at the earlier receipt.
         for bookmaker in ODDSPAPI_PLAN_BOOKMAKERS:
+            book_received_at = received_at
+            book_payload = payload
+            if "_brazzy365_book_receipts" in payload:
+                clocks = payload["_brazzy365_book_receipts"]
+                books = payload.get("bookmakerOdds")
+                if not isinstance(books, Mapping) or bookmaker not in books:
+                    continue
+                try:
+                    if not isinstance(clocks, Mapping):
+                        raise ValueError("missing receipt mapping")
+                    book_received_at = datetime.fromisoformat(clocks[bookmaker])
+                    if (book_received_at.tzinfo is None or book_received_at.utcoffset() is None
+                            or book_received_at > received_at):
+                        raise ValueError("receipt outside batch boundary")
+                except (KeyError, TypeError, ValueError):
+                    # Preserve negative evidence at the batch boundary, never
+                    # normalize a positive quote with an unproven clock.
+                    book_received_at = received_at
+                    book_payload = {**payload, "bookmakerOdds": {bookmaker: {
+                        "_brazzy365_market_hold": "REQUEST_RECEIPT_UNPROVEN",
+                        "_brazzy365_conflicting_book_payloads": [books[bookmaker]],
+                    }}}
             observation = build_oddspapi_tennis_observation(
-                event_payload=payload,
-                received_at=received_at,
+                event_payload=book_payload,
+                received_at=book_received_at,
                 response_id=f"{response_id}:BOOK:{bookmaker}",
                 allowed_bookmakers=(bookmaker,),
             )
             if not observation.markets:
-                continue
+                # An explicitly returned book can convey negative or unknown
+                # state even without a normalized pair. Never invent a book
+                # observation for an absent/unrequested book.
+                books = observation.payload.get("bookmakerOdds")
+                if not isinstance(books, dict) or bookmaker not in books:
+                    continue
+                book = dict(books[bookmaker])
+                book.setdefault("_brazzy365_market_hold", "INCOMPLETE_OR_UNUSABLE_PAIR")
+                observation = replace(observation, payload={
+                    **observation.payload, "bookmakerOdds": {bookmaker: book},
+                })
             result = ingest_provider_observation(conn, observation)
             normalized_quotes += (
                 result.normalized_inserted + result.normalized_existing

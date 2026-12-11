@@ -26,6 +26,19 @@ SHARP = SharpReferenceSpec(source_system="SHARP", bookmaker_code="PINNACLE")
 CLV_FIXTURE_PROVIDER = "CLV_FIXTURE_PROVIDER"
 
 
+@pytest.fixture(autouse=True)
+def _publication_enabled_for_isolated_tests(db):
+    """Publication is fail-closed; authorise these isolated CLV tests."""
+    from sports_edge_tennis.publication_control import enable_publication
+
+    enable_publication(
+        db,
+        actor="test-harness",
+        reason="isolated CLV acceptance",
+        created_at=datetime(2000, 1, 1, tzinfo=timezone.utc),
+    )
+
+
 def _dt(hour: int, minute: int = 0) -> datetime:
     # Match and quote evidence stays safely in the past. Prospective CLV activation
     # is derived separately from the decision's real database-created timestamp.

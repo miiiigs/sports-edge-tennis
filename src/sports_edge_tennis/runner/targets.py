@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 
 import psycopg
 
 from sports_edge_tennis.data import model_identity
+from sports_edge_tennis.data.identity_provenance import ResolvedIdentity, resolve_with_provenance
 from sports_edge_tennis.data.model_identity_bridge import LIVE_FIXTURE_SOURCE_SYSTEMS
 from sports_edge_tennis.data.normalize import (
     normalize_person_lookup,
@@ -509,3 +511,56 @@ def resolve_targets(
 ) -> list[ResolvedTargetV1]:
     """Resolve every target in request order, preserving caller ordering."""
     return [resolve_target(conn, match_id=match_id, as_of=as_of) for match_id in match_ids]
+
+
+def resolve_target_with_identity_provenance(
+    conn: psycopg.Connection,
+    *,
+    match_id: int,
+    as_of: datetime,
+    target: ResolvedTargetV1 | None = None,
+) -> tuple[ResolvedTargetV1, dict[int, ResolvedIdentity]]:
+    """Resolve a target and freeze the exact identity decisions it used.
+
+    The target resolution itself is unchanged (``resolve_target``). The extra
+    provenance pass records which live player id mapped to which model player id,
+    through which method/evidence, against which reference-state digest. It is only
+    called when runtime provenance is requested or a target uses bridged IDs.
+    """
+    if target is None:
+        target = resolve_target(conn, match_id=match_id, as_of=as_of)
+    if target.match_id != match_id:
+        raise TargetResolutionError("identity provenance target match differs")
+    row = conn.execute(
+        "SELECT player_1_id, player_2_id FROM match_versions WHERE match_version_id = %s",
+        (target.match_version_id,),
+    ).fetchone()
+    if row is None:
+        raise TargetResolutionError(
+            f"match version {target.match_version_id} disappeared during target resolution"
+        )
+    resolved, _reference = resolve_with_provenance(
+        conn,
+        player_ids=(row[0], row[1]),
+        as_of=as_of,
+        reference_policy=model_identity.REFERENCE_POLICY_STRICT,
+    )
+    original = (int(row[0]), int(row[1]))
+    actual = (target.player_1_id, target.player_2_id)
+    mapped = tuple(resolved[pid].resolution.resolved_player_id for pid in original)
+    if mapped != actual:
+        # resolve_target deliberately falls back to the original ordered pair
+        # when independent identity resolutions collapse to one model player.
+        # Persist the actual fallback, not the rejected proposal.
+        if mapped[0] != mapped[1] or actual != original:
+            raise TargetResolutionError("identity provenance differs from resolved target")
+        for pid in original:
+            item = resolved[pid]
+            if item.resolution.resolved_player_id != pid:
+                resolved[pid] = replace(item, resolution=replace(
+                    item.resolution, resolved_player_id=pid,
+                    method=model_identity.METHOD_AMBIGUOUS,
+                    evidence="model_identity_pair_collision_fallback",
+                    matched_alias=None, bridge_event_id=None, visible_from=None,
+                ))
+    return target, resolved

@@ -1,0 +1,47 @@
+{
+  "observed_at_utc": "2026-12-11T00:30:00Z",
+  "method": "read-only Railway SSH tunnel; REPEATABLE READ READ ONLY; no DDL/DML",
+  "database": "railway",
+  "server_version": "18.6 (Debian 18.6-1.pgdg13+2)",
+  "migration_baseline": {
+    "highest_contiguous_version": "0022_defaulted_outcome",
+    "applied_version_count": 22,
+    "pending_versions": [
+      "0023_prediction_feature_snapshots",
+      "0024_oddspapi_identity_history",
+      "0025_identity_provenance_v2",
+      "0026_forward_evidence_outbox",
+      "0027_private_agent2_input_evidence",
+      "0028_private_settlement_dispute_events",
+      "0029_input_generation_revisions"
+    ]
+  },
+  "roles_present": [
+    "tennis_app",
+    "tennis_dashboard",
+    "tennis_owner",
+    "tennis_research"
+  ],
+  "latest_publication_control": {
+    "action": "HALT",
+    "source": "OPERATOR",
+    "created_at": "2026-12-02T12:51:06.838234+00:00",
+    "enable_events_after_halt": 0
+  },
+  "existing_privileges": {
+    "tennis_app": {"decisions_select": true, "publication_control_select": true},
+    "tennis_dashboard": {"decisions_select": true, "publication_control_select": true},
+    "tennis_research": {"decisions_select": true, "publication_control_select": true}
+  },
+  "pending_objects_absent": [
+    "prediction_feature_snapshots",
+    "oddspapi_event_identity_history",
+    "identity_resolution_provenance",
+    "forward_originals",
+    "private_agent2_input_evidence",
+    "private_settlement_dispute_events",
+    "input_generation_revisions"
+  ],
+  "production_data_mutated": false,
+  "credentials_printed": false
+}

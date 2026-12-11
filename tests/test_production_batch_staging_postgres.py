@@ -10,11 +10,14 @@ requires a non-empty historical corpus and OddsPapi mappings.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import psycopg
+import pytest
+from psycopg import sql
 
 from sports_edge_tennis.live import batch, production_batch
 from sports_edge_tennis.live import provider_circuit as pc
@@ -123,8 +126,9 @@ def _setenv(monkeypatch, values):
         monkeypatch.setenv(name, value)
 
 
+@pytest.mark.real_production_lock
 def test_staging_production_batch_failover_then_recovery(
-    migrated_postgres, monkeypatch, capsys
+    migrated_postgres, monkeypatch, capsys, request
 ):
     dsn = migrated_postgres
     scope = f"staging-{uuid.uuid4().hex[:8]}"
@@ -149,9 +153,70 @@ def test_staging_production_batch_failover_then_recovery(
 
     with psycopg.connect(dsn, autocommit=True) as conn:
         _seed(conn)
+        # Explicit isolated setup; production must not bootstrap a missing policy.
+        production_batch._ensure_strict_manager_v2_schema(conn)
+        from sports_edge_tennis.validation.runner_release_preflight import inspect_runner_schema
+        report = inspect_runner_schema(conn)
+        assert report['sentinels_ready'], report
 
+    # Trace every attempted DDL statement through the actual wrapper and
+    # batch connections, including exceptions caught by fail-isolated stages.
+    # The test role cannot CREATE in public; provisioning happened above.
+    original_connect = psycopg.connect
+    role = sql.Identifier(f"runner_review_{uuid.uuid4().hex}")
+    with original_connect(dsn, autocommit=True) as conn:
+        conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(role))
+
+    def cleanup_role():
+        with original_connect(dsn, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP OWNED BY {}").format(role))
+            conn.execute(sql.SQL("DROP ROLE {}").format(role))
+
+    request.addfinalizer(cleanup_role)
+    with original_connect(dsn, autocommit=True) as conn:
+        conn.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
+        conn.execute(sql.SQL(
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}"
+        ).format(role))
+        conn.execute(sql.SQL(
+            "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}"
+        ).format(role))
+
+    ddl_attempts = []
+    statement_count = []
+
+    class TracingCursor(psycopg.Cursor):
+        def execute(self, query, params=None, **kwargs):
+            rendered = query.as_string(self.connection) if isinstance(query, sql.Composable) else query
+            if isinstance(rendered, bytes):
+                rendered = rendered.decode("utf-8")
+            statement_count.append(1)
+            if re.search(r"(?im)^\s*(CREATE|ALTER|DROP|TRUNCATE|GRANT|REVOKE|COMMENT|REINDEX|VACUUM)\b", rendered):
+                ddl_attempts.append(rendered)
+            return super().execute(query, params, **kwargs)
+
+    def restricted_connect(*args, **kwargs):
+        kwargs["cursor_factory"] = TracingCursor
+        conn = original_connect(*args, **kwargs)
+        try:
+            conn.execute(sql.SQL("SET ROLE {}").format(role))
+            assert not conn.execute(
+                "SELECT has_schema_privilege(current_user, 'public', 'CREATE')"
+            ).fetchone()[0]
+        except BaseException:
+            conn.close()
+            raise
+        return conn
+
+    monkeypatch.setattr(psycopg, "connect", restricted_connect)
+    acquire = production_batch.production_lock.acquire_production_batch_lock
+    monkeypatch.setattr(
+        production_batch.production_lock, "acquire_production_batch_lock",
+        lambda *a, **k: acquire(*a, **k, connect=restricted_connect),
+    )
+    health_calls = []
     monkeypatch.setattr(production_batch, "_live_batch_gap_cycle", lambda *a, **k: None)
-    monkeypatch.setattr(production_batch, "_live_operational_health_cycle", lambda *a, **k: None)
+    monkeypatch.setattr(production_batch, "_live_operational_health_cycle", lambda *a, **k: health_calls.append(k))
     monkeypatch.setattr(production_batch, "validation_mode_enabled", lambda: True)
     monkeypatch.setattr(batch, "load_price_scanner_candidate_match_ids", lambda conn, **k: ())
     monkeypatch.setattr(batch, "activation_from_env", lambda: None)
@@ -213,3 +278,32 @@ def test_staging_production_batch_failover_then_recovery(
     assert calls[-1]["fixture_provider_code"] == "SPORTRADAR_V3"
     assert _read_state(dsn, scope) == pc.STATE_CLOSED
     assert "PROVIDER_CIRCUIT state=CLOSED" in out_primary or "state=CLOSED" in out_primary
+
+
+    # --- F: interrupt the live stage; failure health and real lock release
+    # must both happen before a fresh invocation is allowed to run.
+    original_live_main = production_batch.live_batch_main
+
+    def interrupted(*args, summary_sink, **kwargs):
+        summary_sink({"prediction_run_ids": (123,), "failed_slates": 1})
+        raise KeyboardInterrupt("review interruption")
+
+    monkeypatch.setattr(production_batch, "live_batch_main", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        production_batch.main([])
+    out_interrupted = capsys.readouterr().out
+    assert "PRODUCTION_TERMINAL_HEALTH reason=LIVE_BATCH_EXCEPTION exit=2" in out_interrupted
+    assert "PRODUCTION_LOCK_RELEASED" in out_interrupted
+    assert health_calls[-1]["terminal_reason"] == "LIVE_BATCH_EXCEPTION"
+    assert health_calls[-1]["live_status"] == 2
+    assert health_calls[-1]["prediction_run_ids"] == (123,)
+    assert health_calls[-1]["failed_slates"] == 1
+
+    monkeypatch.setattr(production_batch, "live_batch_main", original_live_main)
+    assert production_batch.main([]) == 0
+    out_restart = capsys.readouterr().out
+    assert "PRODUCTION_LOCK_ACQUIRED" in out_restart
+    assert "PRODUCTION_BATCH_SKIPPED" not in out_restart
+    assert health_calls[-1]["terminal_reason"] == "VALIDATION_ONLY"
+    assert statement_count
+    assert not ddl_attempts, ddl_attempts

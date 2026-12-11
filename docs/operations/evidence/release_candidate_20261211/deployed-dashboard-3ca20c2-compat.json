@@ -1,0 +1,34 @@
+{
+  "checks": {
+    "dashboard_imported": true,
+    "evidence_tables_present": true,
+    "halt_observed": true,
+    "previous_package_loaded": true,
+    "previous_process_succeeded": true,
+    "previous_read_paths_ok": true,
+    "row_counts_unchanged": true,
+    "schema_unchanged": true
+  },
+  "database": "tennis_rollback_probe",
+  "migration_head": "0029",
+  "note": "Additive evidence tables are ignored by the previous revision; the database is not downgraded.",
+  "ok": true,
+  "previous_control": {
+    "action": "HALT",
+    "created_at": "2026-12-02T12:51:06.838234+00:00",
+    "enabled": false,
+    "source": "SYSTEM"
+  },
+  "previous_counts": {
+    "decisions": 0,
+    "live_model_state_checkpoints": 0,
+    "match_versions": 0,
+    "matches": 0,
+    "players": 0,
+    "predictions": 0
+  },
+  "previous_package": "C:\\dev\\rc-dec11-deployed-dashboard\\src\\sports_edge_tennis\\__init__.py",
+  "previous_source": "C:\\dev\\rc-dec11-deployed-dashboard\\src",
+  "production_data_used": false,
+  "stderr": ""
+}

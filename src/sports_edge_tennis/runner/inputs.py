@@ -23,6 +23,7 @@ from sports_edge_tennis.data.agent2_history import (
     build_history_snapshot as build_agent2_snapshot,
     load_agent2_history,
     resolve_scoring_rule,
+    utc_history_instant,
 )
 from sports_edge_tennis.data.agent3_history import load_agent3_history
 from sports_edge_tennis.runner.agent2_live_snapshot import advance_agent2_history_snapshot
@@ -34,6 +35,7 @@ from sports_edge_tennis.runner.contracts import ResolvedTargetV1
 from sports_edge_tennis.runner.live_model_cache import (
     AGENT2_CACHE_KEY,
     AGENT3_CACHE_KEY,
+    capture_history_visibility,
     checkpoint_requires_rebuild,
     decode_agent2_snapshot,
     decode_agent3_snapshot,
@@ -62,6 +64,8 @@ def _has_visible_result_delta(
     Checking that condition first lets an empty hour avoid expensive history joins
     while preserving the exact loader/advance path whenever any row could qualify.
     """
+    previous_cutoff = utc_history_instant(previous_cutoff)
+    cutoff = utc_history_instant(cutoff)
     if previous_cutoff >= cutoff:
         return False
     row = conn.execute(
@@ -125,6 +129,12 @@ def _agent2_full_snapshot(conn: psycopg.Connection, cutoff: datetime):
 
 
 def build_agent2_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
+    cutoff = utc_history_instant(cutoff)
+    # Capture before any history query or cache validation. A concurrent
+    # commit after this boundary cannot be silently certified at save time.
+    visibility_counts = capture_history_visibility(
+        conn, cutoff=cutoff, include_match_stats=True,
+    )
     checkpoint = load_checkpoint(
         conn,
         checkpoint_key=AGENT2_CACHE_KEY,
@@ -133,7 +143,7 @@ def build_agent2_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
     )
     snapshot = None
     observation_count = 0
-    if checkpoint is not None and checkpoint.checkpoint_cutoff < cutoff:
+    if checkpoint is not None and utc_history_instant(checkpoint.checkpoint_cutoff) < cutoff:
         rebuild_reason = checkpoint_requires_rebuild(
             conn,
             checkpoint=checkpoint,
@@ -149,7 +159,7 @@ def build_agent2_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
                     previous_cutoff=checkpoint.checkpoint_cutoff,
                     cutoff=cutoff,
                 ):
-                    delta_start = (checkpoint.checkpoint_cutoff - timedelta(days=1)).date()
+                    delta_start = (utc_history_instant(checkpoint.checkpoint_cutoff) - timedelta(days=1)).date()
                     observations = load_agent2_history(
                         conn,
                         cutoff=cutoff,
@@ -158,7 +168,7 @@ def build_agent2_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
                     delta = [
                         item
                         for item in observations
-                        if item.visibility_cohort >= checkpoint.checkpoint_cutoff
+                        if utc_history_instant(item.visibility_cohort) >= utc_history_instant(checkpoint.checkpoint_cutoff)
                     ]
                     delta_source = "QUERY"
                 else:
@@ -203,6 +213,7 @@ def build_agent2_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
         checkpoint_cutoff=cutoff,
         observation_count=observation_count,
         payload=encode_agent2_snapshot(snapshot),
+        visibility_counts=visibility_counts,
     )
     return snapshot
 
@@ -243,6 +254,7 @@ def _agent3_bootstrap_snapshot(conn: psycopg.Connection, cutoff: datetime):
     # match can depend on at most another 1,460 days of prior history, so a bounded
     # two-lookback bootstrap is mathematically sufficient and avoids replaying the
     # full historical warehouse.
+    cutoff = utc_history_instant(cutoff)
     bootstrap_days = (AGENT3_DEFAULT_CONFIG.lookback_days * 2) + 2
     bootstrap_start = (cutoff - timedelta(days=bootstrap_days)).date()
     load_started = perf_counter()
@@ -264,6 +276,12 @@ def _agent3_bootstrap_snapshot(conn: psycopg.Connection, cutoff: datetime):
 
 
 def build_agent3_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
+    cutoff = utc_history_instant(cutoff)
+    # Capture before any history query or cache validation. A concurrent
+    # commit after this boundary cannot be silently certified at save time.
+    visibility_counts = capture_history_visibility(
+        conn, cutoff=cutoff, include_match_stats=False,
+    )
     checkpoint = load_checkpoint(
         conn,
         checkpoint_key=AGENT3_CACHE_KEY,
@@ -272,7 +290,7 @@ def build_agent3_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
     )
     snapshot = None
     observation_count = 0
-    if checkpoint is not None and checkpoint.checkpoint_cutoff < cutoff:
+    if checkpoint is not None and utc_history_instant(checkpoint.checkpoint_cutoff) < cutoff:
         rebuild_reason = checkpoint_requires_rebuild(
             conn,
             checkpoint=checkpoint,
@@ -288,7 +306,7 @@ def build_agent3_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
                     previous_cutoff=checkpoint.checkpoint_cutoff,
                     cutoff=cutoff,
                 ):
-                    delta_start = (checkpoint.checkpoint_cutoff - timedelta(days=1)).date()
+                    delta_start = (utc_history_instant(checkpoint.checkpoint_cutoff) - timedelta(days=1)).date()
                     observations = load_agent3_history(
                         conn,
                         cutoff=cutoff,
@@ -297,7 +315,7 @@ def build_agent3_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
                     delta = [
                         item
                         for item in observations
-                        if item.visibility_cohort >= checkpoint.checkpoint_cutoff
+                        if utc_history_instant(item.visibility_cohort) >= utc_history_instant(checkpoint.checkpoint_cutoff)
                     ]
                     delta_source = "QUERY"
                 else:
@@ -347,6 +365,7 @@ def build_agent3_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
         checkpoint_cutoff=cutoff,
         observation_count=observation_count,
         payload=encode_agent3_snapshot(snapshot),
+        visibility_counts=visibility_counts,
     )
     return snapshot
 

@@ -5,7 +5,7 @@ Only persisted ``BET`` decisions are financially settled. ``NO_BET`` and
 
 Tennis retirement and walkover handling varies by bookmaker. V1 therefore uses a
 conservative provider-neutral rule: only a normally ``COMPLETED`` match settles
-WON/LOST; ``RETIRED`` and ``WALKOVER`` are VOID; ``CANCELLED`` is CANCELLED.
+WON/LOST; ``RETIRED``, ``WALKOVER`` and ``DEFAULTED`` are VOID; ``CANCELLED`` is CANCELLED.
 This avoids inventing bookmaker-specific grading rules we do not possess.
 
 ``decision_settlements`` is append-only, so this service inserts only final rows.
@@ -27,7 +27,7 @@ from typing import Literal
 
 import psycopg
 
-SETTLEMENT_POLICY_VERSION = "tennis_match_winner_settlement_v1"
+SETTLEMENT_POLICY_VERSION = "tennis_match_winner_settlement_v2"
 SettlementStatus = Literal["WON", "LOST", "VOID", "CANCELLED"]
 
 
@@ -78,7 +78,7 @@ def classify_match_winner_settlement(
         if winner_side not in (1, 2):
             raise ValueError("COMPLETED result must carry winner_side 1 or 2")
         return "WON" if winner_side == selection_side else "LOST"
-    if outcome_status in {"RETIRED", "WALKOVER"}:
+    if outcome_status in {"RETIRED", "WALKOVER", "DEFAULTED"}:
         return "VOID"
     if outcome_status == "CANCELLED":
         return "CANCELLED"
@@ -91,7 +91,7 @@ def _latest_result_truth(conn: psycopg.Connection, *, match_id: int) -> _ResultT
         SELECT match_result_observation_id, outcome_status::text, winner_side
         FROM match_result_observations
         WHERE match_id = %s
-          AND outcome_status IN ('COMPLETED', 'RETIRED', 'WALKOVER', 'CANCELLED')
+          AND outcome_status IN ('COMPLETED', 'RETIRED', 'WALKOVER', 'DEFAULTED', 'CANCELLED')
         ORDER BY as_of DESC, source_observed_at DESC, match_result_observation_id DESC
         LIMIT 1
         """,
@@ -110,7 +110,7 @@ def _settlement_notes(result: _ResultTruth, status: SettlementStatus) -> str:
     rule = {
         "WON": "completed_selected_side_won",
         "LOST": "completed_selected_side_lost",
-        "VOID": "retired_or_walkover_provider_neutral_void",
+        "VOID": "retired_walkover_or_default_provider_neutral_void",
         "CANCELLED": "match_cancelled",
     }[status]
     return (
@@ -232,6 +232,8 @@ def settle_type_a_match_winner_decisions(
     lost = 0
     void = 0
     cancelled = 0
+    conflicts = 0
+    conflict_samples: list[str] = []
 
     for row in rows:
         decision_id = int(row[0])
@@ -247,57 +249,66 @@ def settle_type_a_match_winner_decisions(
             winner_side=result.winner_side,
             selection_side=selection_side,
         )
-        existing_state = _reconcile_existing(
-            conn,
-            decision_id=decision_id,
-            match_id=match_id,
-            result=result,
-            expected_status=status,
-        )
-        if existing_state == "EXISTING":
-            existing += 1
-        elif existing_state == "RECONCILED":
-            reconciled += 1
-        else:
-            created = conn.execute(
-                """
-                INSERT INTO decision_settlements (
-                    decision_id,
-                    match_result_observation_id,
-                    settlement_status,
-                    settled_at,
-                    settlement_notes
-                )
-                VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (decision_id) DO NOTHING
-                RETURNING decision_id
-                """,
-                (
-                    decision_id,
-                    result.observation_id,
-                    status,
-                    settled_at,
-                    _settlement_notes(result, status),
-                ),
-            ).fetchone()
-            if created is None:
-                # A concurrent settlement worker won the insert race. Reconcile
-                # its immutable truth rather than treating that as a failure.
-                concurrent_state = _reconcile_existing(
-                    conn,
-                    decision_id=decision_id,
-                    match_id=match_id,
-                    result=result,
-                    expected_status=status,
-                )
-                if concurrent_state == "RECONCILED":
-                    reconciled += 1
-                elif concurrent_state == "EXISTING":
-                    existing += 1
-                else:
-                    raise AssertionError("settlement conflict row disappeared after ON CONFLICT")
+        try:
+            existing_state = _reconcile_existing(
+                conn,
+                decision_id=decision_id,
+                match_id=match_id,
+                result=result,
+                expected_status=status,
+            )
+            if existing_state == "EXISTING":
+                existing += 1
+            elif existing_state == "RECONCILED":
+                reconciled += 1
             else:
-                inserted += 1
+                created = conn.execute(
+                    """
+                    INSERT INTO decision_settlements (
+                        decision_id,
+                        match_result_observation_id,
+                        settlement_status,
+                        settled_at,
+                        settlement_notes
+                    )
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (decision_id) DO NOTHING
+                    RETURNING decision_id
+                    """,
+                    (
+                        decision_id,
+                        result.observation_id,
+                        status,
+                        settled_at,
+                        _settlement_notes(result, status),
+                    ),
+                ).fetchone()
+                if created is None:
+                    # A concurrent settlement worker won the insert race. Reconcile
+                    # its immutable truth rather than treating that as a failure.
+                    concurrent_state = _reconcile_existing(
+                        conn,
+                        decision_id=decision_id,
+                        match_id=match_id,
+                        result=result,
+                        expected_status=status,
+                    )
+                    if concurrent_state == "RECONCILED":
+                        reconciled += 1
+                    elif concurrent_state == "EXISTING":
+                        existing += 1
+                    else:
+                        raise AssertionError("settlement conflict row disappeared after ON CONFLICT")
+                else:
+                    inserted += 1
+
+        except SettlementEvidenceConflict as exc:
+            # The production caller is autocommit. Preserve its alarm but
+            # allow unrelated immutable settlements to finish first.
+            conflicts += 1
+            if len(conflict_samples) < 5:
+                conflict_samples.append(str(exc))
+            continue
 
         if status == "WON":
             won += 1
@@ -307,6 +318,15 @@ def settle_type_a_match_winner_decisions(
             void += 1
         elif status == "CANCELLED":
             cancelled += 1
+
+    if conflicts:
+        # No forced commit: a caller-owned transaction retains its own
+        # rollback semantics. Only evidence conflicts are isolated.
+        raise SettlementEvidenceConflict(
+            f"conflicts={conflicts} inserted_unrelated={inserted} "
+            f"existing_unrelated={existing} reconciled_unrelated={reconciled}; "
+            + "; ".join(conflict_samples)
+        )
 
     return SettlementOutcome(
         eligible_decisions=len(rows),

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from psycopg import sql
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -51,12 +52,59 @@ def _reset_public_schema(dsn: str) -> None:
         conn.execute("CREATE SCHEMA public")
 
 
+def _repair_input_generation_triggers(conn: psycopg.Connection) -> None:
+    """Re-create generation triggers removed by schema-rollback test fixtures.
+
+    A few suites deliberately roll historical migrations down and back up to
+    model an older production schema. Re-applying 0025 recreates
+    ``player_name_versions`` and ``player_alias_versions``, which silently drops
+    the statement triggers 0029 had attached to them. This restores exactly the
+    triggers the current manifest expects; it never invents new protection.
+    """
+    if conn.execute(
+        "SELECT to_regclass('public.input_generation_revisions')"
+    ).fetchone()[0] is None:
+        return
+    missing = conn.execute(
+        """
+        SELECT r.relation_name
+        FROM input_generation_revisions AS r
+        WHERE to_regclass('public.' || quote_ident(r.relation_name)) IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM pg_trigger AS t
+              WHERE t.tgrelid = to_regclass('public.' || quote_ident(r.relation_name))
+                AND t.tgname = 'trg_' || r.relation_name || '_input_generation'
+          )
+        ORDER BY r.relation_name
+        """
+    ).fetchall()
+    for (relation,) in missing:
+        conn.execute(
+            sql.SQL(
+                "CREATE TRIGGER {} AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE "
+                "ON public.{} FOR EACH STATEMENT "
+                "EXECUTE FUNCTION bump_input_generation_revision()"
+            ).format(
+                sql.Identifier(f"trg_{relation}_input_generation"),
+                sql.Identifier(relation),
+            )
+        )
+
+
 def _reset_db(conn: psycopg.Connection) -> None:
     if conn.execute("SELECT to_regclass('public.ingest_runs')").fetchone()[0] is None:
         return
+    _repair_input_generation_triggers(conn)
     conn.execute(
         """
         TRUNCATE TABLE
+            private_agent2_input_evidence,
+            private_settlement_dispute_events,
+            forward_settlement_events,
+            forward_fixture_expectations,
+            forward_delivery_events,
+            forward_originals,
+            forward_experiment_freezes,
             model_identity_bridge_events,
             publication_control_events,
             data_health_checks,
@@ -66,6 +114,8 @@ def _reset_db(conn: psycopg.Connection) -> None:
             decisions,
             manager_consensus_results,
             manager_policy_versions,
+            market_policy_versions,
+            prediction_feature_snapshots,
             prediction_run_targets,
             predictions,
             decision_policy_versions,
@@ -75,6 +125,8 @@ def _reset_db(conn: psycopg.Connection) -> None:
             odds_snapshots,
             raw_odds_observations,
             provider_bookmaker_mappings,
+            oddspapi_event_identity_history,
+            oddspapi_request_ledger,
             match_stat_observations,
             match_result_observations,
             match_version_sources,
@@ -88,6 +140,9 @@ def _reset_db(conn: psycopg.Connection) -> None:
             tournaments,
             identity_resolution_candidates,
             identity_resolution_events,
+            identity_resolution_provenance,
+            player_alias_versions,
+            player_name_versions,
             player_aliases,
             player_source_ids,
             players,
@@ -95,6 +150,28 @@ def _reset_db(conn: psycopg.Connection) -> None:
         RESTART IDENTITY CASCADE
         """
     )
+    # ``market_policy_versions`` is append-only for row UPDATE/DELETE. TRUNCATE
+    # is the harness reset primitive used for every append-only relation, so the
+    # policy registry is reset the same way. Without this, a non-canonical
+    # policy row written by another suite survives the reset and makes the
+    # reference preflight measure fixture residue instead of its own input.
+    _ensure_runtime_objects(conn)
+
+
+def _ensure_runtime_objects(conn: psycopg.Connection) -> None:
+    """Restore derived runtime objects that are not part of the migration set.
+
+    A few suites deliberately rebuild the public schema to compare snapshots.
+    The live model checkpoint table is created at runtime, so it disappears in
+    those rebuilds. Re-provision it here; the application itself must never
+    create schema objects as a side effect of a read or write.
+    """
+    from sports_edge_tennis.runner import live_model_cache
+
+    # Execute the committed DDL directly. The harness must not route through
+    # the runner helper because some tests monkeypatch that symbol to prove the
+    # runner never provisions schema as a side effect of a read or write.
+    conn.execute(live_model_cache._CHECKPOINT_DDL)
 
 
 @pytest.fixture(autouse=True)
@@ -133,6 +210,12 @@ def migrated_postgres(postgres_dsn: str) -> str:
     _reset_public_schema(postgres_dsn)
     _run_manifest_migrations(postgres_dsn, "up")
     try:
+        # Provision the derived cache explicitly in disposable test databases.
+        # The runtime must not create schema objects as a side effect of reads/writes.
+        from sports_edge_tennis.runner.live_model_cache import ensure_live_model_checkpoint_table
+
+        with psycopg.connect(postgres_dsn, autocommit=True) as conn:
+            ensure_live_model_checkpoint_table(conn)
         yield postgres_dsn
     finally:
         with psycopg.connect(postgres_dsn, autocommit=True) as conn:

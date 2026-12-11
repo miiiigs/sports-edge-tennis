@@ -294,7 +294,7 @@ def test_settlement_waits_for_result_then_is_idempotent(db):
     ).fetchone()
     assert int(persisted[0]) == result_id
     assert persisted[1] == "WON"
-    assert "tennis_match_winner_settlement_v1" in persisted[2]
+    assert "tennis_match_winner_settlement_v2" in persisted[2]
 
     second = settle_type_a_match_winner_decisions(db, settled_at=_dt(15))
     assert second.inserted == 0
@@ -432,3 +432,148 @@ def test_equivalent_void_result_does_not_abort(db):
     assert reconciled.reconciled == 1
     assert reconciled.void == 1
     assert _persisted_settlement(db, decision_id)[1] == "VOID"
+
+def test_defaulted_match_is_provider_neutral_void_not_win_or_loss():
+    assert classify_match_winner_settlement(
+        outcome_status="DEFAULTED", winner_side=1, selection_side=1
+    ) == "VOID"
+    assert classify_match_winner_settlement(
+        outcome_status="DEFAULTED", winner_side=1, selection_side=2
+    ) == "VOID"
+
+
+@pytest.mark.parametrize("conflict_first", [True, False])
+def test_brian_dec10_settlement_conflict_isolates_unrelated_decision(
+    db, migrated_postgres, monkeypatch, conflict_first, capsys,
+):
+    """Brian Settlement/test_cycle.py port: actual caller, both orders, two retries."""
+    from sports_edge_tennis.live.production_batch import _settlement_cycle
+
+    original_fetchval = _fetchval
+    ids = []
+
+    def seed_fetchval(conn, sql, params=()):
+        if "INSERT INTO agent_config_versions" in sql:
+            params = (params[0], params[1] + "-" + str(len(ids)))
+        return original_fetchval(conn, sql, params)
+
+    monkeypatch.setitem(globals(), "_fetchval", seed_fetchval)
+    for _ in range(2):
+        match = _seed_match(db)
+        ids.append((match, _seed_bet(db, match_id=match)))
+    (match, decision), (other, unrelated) = ids[::1 if conflict_first else -1]
+
+    def fact(mid, side, hour):
+        return _seed_result(db, match_id=mid, outcome_status="COMPLETED",
+                            winner_side=side, observed_at=_dt(hour))
+
+    def grade(did):
+        return db.execute(
+            "SELECT match_result_observation_id, settlement_status::text "
+            "FROM decision_settlements WHERE decision_id = %s", (did,),
+        ).fetchone()
+
+    old = fact(match, 1, 14)
+    assert _settlement_cycle(migrated_postgres, settled_at=_dt(14,1))
+    assert grade(decision) == (old, "WON")
+    corrected = fact(match, 2, 15)
+    fresh = fact(other, 1, 15)
+    assert corrected != old
+    for hour in (15,16,17):
+        assert not _settlement_cycle(migrated_postgres, settled_at=_dt(hour,1))
+        assert grade(decision) == (old, "WON")
+        assert grade(unrelated) == (fresh, "WON")
+        assert _fetchval(db, "SELECT count(*) FROM decision_settlements") == 2
+    assert capsys.readouterr().out.count("SETTLEMENT_CONFLICT") == 3
+
+
+def test_private_settlement_review_retains_conflict_after_matching_replay(db):
+    from sports_edge_tennis.settlement.private_review import (
+        load_settlement_review, summarize_settlement_review,
+    )
+
+    match_id = _seed_match(db)
+    decision = _seed_bet(db, match_id=match_id)
+    first = _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                         winner_side=1, observed_at=_dt(14))
+    settle_type_a_match_winner_decisions(db, settled_at=_dt(14,1))
+    baseline = load_settlement_review(db)
+    assert baseline[0].decision_id == decision
+    assert summarize_settlement_review(baseline)["consistent_won"] == 1
+    conflict = _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                            winner_side=2, observed_at=_dt(15))
+    later = _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                         winner_side=1, observed_at=_dt(16))
+    assert later != conflict
+    reviewed = load_settlement_review(db)
+    assert reviewed[0].original_result_id == first
+    assert reviewed[0].stored_status == "WON"
+    assert reviewed[0].conflicting_result_ids == (conflict,)
+    assert reviewed[0].review_status == "DISPUTED"
+    counts = summarize_settlement_review(reviewed)
+    assert counts["issued"] == counts["disputed"] == 1
+    assert counts["consistent_won"] == counts["consistent_lost"] == 0
+    assert load_settlement_review(db) == reviewed
+
+
+def test_private_settlement_review_pending_and_equivalent_control(db):
+    from sports_edge_tennis.settlement.private_review import (
+        load_settlement_review, summarize_settlement_review,
+    )
+
+    match_id = _seed_match(db)
+    _seed_bet(db, match_id=match_id)
+    assert summarize_settlement_review(load_settlement_review(db))["pending"] == 1
+    _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                 winner_side=1, observed_at=_dt(14))
+    settle_type_a_match_winner_decisions(db, settled_at=_dt(14,1))
+    _seed_result(db, match_id=match_id, outcome_status="COMPLETED",
+                 winner_side=1, observed_at=_dt(15))
+    rows = load_settlement_review(db)
+    assert rows[0].conflicting_result_ids == ()
+    assert summarize_settlement_review(rows)["consistent_won"] == 1
+    with pytest.raises(ValueError, match="duplicate"):
+        summarize_settlement_review(rows + rows)
+
+
+@pytest.mark.parametrize("conflict_first", [True, False])
+def test_private_settlement_cycle_journals_dispute_and_retries(db,migrated_postgres,monkeypatch,conflict_first):
+    from sports_edge_tennis.live.production_batch import _settlement_cycle
+    from sports_edge_tennis.settlement.private_review import load_settlement_review,summarize_settlement_review
+
+    # The dispute ledger is created by migration 0028; the private proposal is
+    # retained as historical documentation only.
+    try:
+        original_fetchval=_fetchval
+        ids=[]
+        def seed_fetchval(conn,sql,params=()):
+            if "INSERT INTO agent_config_versions" in sql:
+                params=(params[0],params[1]+"-"+str(len(ids)))
+            return original_fetchval(conn,sql,params)
+        monkeypatch.setitem(globals(),"_fetchval",seed_fetchval)
+        for _ in range(2):
+            match=_seed_match(db)
+            ids.append((match,_seed_bet(db,match_id=match)))
+        (match,decision),(other,unrelated)=ids[::1 if conflict_first else -1]
+        def fact(mid,side,hour):
+            return _seed_result(db,match_id=mid,outcome_status="COMPLETED",winner_side=side,observed_at=_dt(hour))
+        def cycle(hour):
+            return _settlement_cycle(migrated_postgres,settled_at=_dt(hour,1),private_dispute_journal=True)
+        old=fact(match,1,14)
+        assert cycle(14)
+        corrected=fact(match,2,15)
+        fresh=fact(other,1,15)
+        assert not cycle(15)
+        # Later matching outcome must not clear the persisted hold.
+        fact(match,1,16)
+        for hour in (16,17):
+            assert not cycle(hour)
+            assert db.execute("SELECT decision_id,original_result_id,conflicting_result_id,stored_status FROM private_settlement_dispute_events").fetchall()==[(decision,old,corrected,"WON")]
+            assert db.execute("SELECT decision_id,match_result_observation_id,settlement_status::text FROM decision_settlements ORDER BY decision_id").fetchall()==sorted([(decision,old,"WON"),(unrelated,fresh,"WON")])
+            counts=summarize_settlement_review(load_settlement_review(db))
+            assert counts["issued"]==2 and counts["disputed"]==1 and counts["consistent_won"]==1
+        with pytest.raises(psycopg.Error,match="append-only"):
+            db.execute("DELETE FROM private_settlement_dispute_events")
+    finally:
+        # TRUNCATE is used because the table is append-only by design.
+        db.execute("TRUNCATE TABLE private_settlement_dispute_events")

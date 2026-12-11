@@ -79,6 +79,30 @@ def test_parse_terminal_result_maps_completed_retired_and_cancelled():
     assert cancelled.winner_side is None
 
 
+def test_parse_terminal_result_allows_winnerless_walkover_only():
+    result = parse_terminal_result(
+        _fixture(event_status="Walkover", event_winner=None, event_final_result="-")
+    )
+    assert result is not None
+    assert result.outcome_status == "WALKOVER"
+    assert result.winner_side is None
+    assert result.retired_side is None
+
+    for event_status in ("Finished", "Retired"):
+        with pytest.raises(HistoryRefreshError, match="missing_terminal_winner"):
+            parse_terminal_result(_fixture(event_status=event_status, event_winner=""))
+
+
+def test_two_word_api_tennis_walk_over_is_terminal_and_void_eligible():
+    for status in ("Walkover", "Walk Over", "walk over"):
+        row = parse_terminal_result(
+            _fixture(event_status=status, event_winner="Second Player")
+        )
+        assert row is not None
+        assert row.outcome_status == "WALKOVER"
+        assert row.winner_side == 2
+
+
 def test_parse_terminal_result_fails_closed_without_terminal_winner():
     with pytest.raises(HistoryRefreshError, match="missing_terminal_winner"):
         parse_terminal_result(_fixture(event_winner=""))
@@ -210,20 +234,37 @@ def _seed_historical_identity(db: psycopg.Connection, name: str) -> int:
         "INSERT INTO players (canonical_name, status) VALUES ('Historical Opponent', 'ACTIVE') RETURNING player_id"
     ).fetchone()[0]
     db.execute(
-        "INSERT INTO player_source_ids (player_id, source_system, source_player_id) VALUES (%s, 'SACKMANN', 'hist-player')",
-        (player_id,),
+        """
+        INSERT INTO player_source_ids
+            (player_id, source_system, source_player_id, created_at)
+        VALUES (%s, 'SACKMANN', 'hist-player', %s)
+        """,
+        (player_id, visible_at),
     )
     db.execute(
-        "INSERT INTO player_source_ids (player_id, source_system, source_player_id) VALUES (%s, 'SACKMANN', 'hist-opponent')",
-        (opponent_id,),
+        """
+        INSERT INTO player_source_ids
+            (player_id, source_system, source_player_id, created_at)
+        VALUES (%s, 'SACKMANN', 'hist-opponent', %s)
+        """,
+        (opponent_id, visible_at),
     )
     db.execute(
         """
         INSERT INTO player_aliases (
-            player_id, source_system, alias, normalized_alias, first_observed_at, last_observed_at
-        ) VALUES (%s, 'TENNIS_DATA', %s, %s, %s, %s)
+            player_id, source_system, alias, normalized_alias,
+            first_observed_at, last_observed_at, created_at, updated_at
+        ) VALUES (%s, 'TENNIS_DATA', %s, %s, %s, %s, %s, %s)
         """,
-        (player_id, name, normalize_person_lookup(name), visible_at, visible_at),
+        (
+            player_id,
+            name,
+            normalize_person_lookup(name),
+            visible_at,
+            visible_at,
+            visible_at,
+            visible_at,
+        ),
     )
     tournament_id = db.execute(
         """
@@ -387,3 +428,86 @@ def test_history_fetch_provider_failure_only_logs_safe_category(monkeypatch):
     assert exc_info.value.kind == "PROVIDER_ERROR"
     assert "diagnostic=ACCOUNT_OR_PLAN" in str(exc_info.value)
     assert "KEY_SECRET_99" not in str(exc_info.value)
+
+def test_parse_terminal_result_preserves_awarded_as_defaulted_with_winner():
+    result = parse_terminal_result(
+        _fixture(event_status="Awarded", event_winner="First Player", event_final_result="-")
+    )
+    assert result is not None
+    assert result.outcome_status == "DEFAULTED"
+    assert result.winner_side == 1
+    assert result.retired_side is None
+
+    with pytest.raises(HistoryRefreshError, match="missing_terminal_winner"):
+        parse_terminal_result(
+            _fixture(event_status="Awarded", event_winner=None, event_final_result="-")
+        )
+
+
+def _brian_refresh(db, fixtures, hour=3):
+    return refresh_history_chunk(
+        db, api_key="unused", start_date=date(2026,8,15),
+        end_date=date(2026,8,15), fetch_window=_fetch_at(_received(hour), fixtures),
+    )
+
+
+def _brian_winners(db):
+    return db.execute("SELECT winner_side FROM match_result_observations ORDER BY as_of").fetchall()
+
+
+def _brian_opposite():
+    return _fixture(event_winner="Second Player",event_final_result="1 - 2")
+
+
+@pytest.mark.parametrize("reverse",[True,False])
+def test_brian_dec10_conflicting_response_does_not_write(db, reverse):
+    rows=[_fixture(),_brian_opposite()]
+    with pytest.raises(ValueError,match="conflicting"):
+        _brian_refresh(db, rows[::-1] if reverse else rows)
+    assert _brian_winners(db)==[]
+
+
+def test_brian_dec10_conflicting_exact_clock_and_older_replay(db):
+    first=_brian_refresh(db,[_fixture()])
+    retry=_brian_refresh(db,[_fixture()])
+    assert (first.results_inserted,retry.results_inserted,retry.results_unchanged)==(1,0,1)
+    with pytest.raises(ValueError,match="conflicting"):
+        _brian_refresh(db,[_brian_opposite()])
+    assert _brian_winners(db)==[(1,)]
+    corrected=_brian_refresh(db,[_brian_opposite()],4)
+    assert corrected.results_inserted==1
+    # The incoming old-clock content agrees with latest but contradicts its
+    # actual historical observation. It must not be called an unchanged retry.
+    with pytest.raises(ValueError,match="conflicting"):
+        _brian_refresh(db,[_brian_opposite()],3)
+    assert _brian_winners(db)==[(1,),(2,)]
+
+
+def test_brian_dec10_result_only_invalidates_both_and_rollback(db, monkeypatch):
+    _brian_refresh(db,[_fixture()])
+    calls=[]
+    monkeypatch.setattr(history_refresh,"_invalidate_model_checkpoint",lambda c,k:calls.append(k))
+    _brian_refresh(db,[_brian_opposite()],4)
+    assert sorted(calls)==["AGENT_2_HIERARCHICAL_MARKOV","AGENT_3_INTRANSITIVITY"]
+    def fail(c,k):
+        raise RuntimeError("synthetic invalidation failure")
+    monkeypatch.setattr(history_refresh,"_invalidate_model_checkpoint",fail)
+    with pytest.raises(RuntimeError,match="synthetic invalidation failure"):
+        _brian_refresh(db,[_fixture()],5)
+    assert _brian_winners(db)==[(1,),(2,)]
+
+
+def test_brian_dec10_no_phantom_insert_count(db,monkeypatch):
+    from sports_edge_tennis.data.repository import HistoricalRepository
+    monkeypatch.setattr(HistoricalRepository,"insert_match_result",lambda self,**kwargs:False)
+    result=_brian_refresh(db,[_fixture()])
+    assert (result.results_inserted,result.results_unchanged)==(0,1)
+    assert _brian_winners(db)==[]
+
+
+def test_brian_dec10_identical_and_incidental_duplicates(db):
+    original=_fixture()
+    for rows in ([original,original.copy()], [original,dict(original,event_test_note="unrelated metadata")]):
+        result=_brian_refresh(db,rows)
+        assert result.results_inserted+result.results_unchanged==1
+    assert _brian_winners(db)==[(1,)]

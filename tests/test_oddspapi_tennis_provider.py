@@ -207,3 +207,40 @@ def test_extract_match_winner_prices_requires_complete_open_market() -> None:
         )
         is None
     )
+
+
+def test_reordered_outcome_keys_preserve_actual_participant_prices():
+    event = _event()
+    market = event["bookmakerOdds"]["pinnacle+30"]["markets"]["121"]
+    market["outcomes"] = dict(reversed(list(market["outcomes"].items())))
+    assert extract_oddspapi_match_winner_prices(event, bookmaker="pinnacle+30") == (
+        Decimal("1.8"), Decimal("2.1"))
+    obs = build_oddspapi_tennis_observation(
+        event_payload=event, received_at=datetime(2026,9,21,12,1,tzinfo=UTC),
+        response_id="reordered", allowed_bookmakers=("pinnacle+30",))
+    assert [(s.provider_player_id, s.decimal_price) for s in obs.markets[0].selections] == [
+        ("101", Decimal("1.8")), ("202", Decimal("2.1"))]
+
+
+def test_changed_outcomes_never_normalize_as_tennis_winner():
+    event = _event()
+    outcomes = event["bookmakerOdds"]["pinnacle+30"]["markets"]["121"]["outcomes"]
+    outcomes["999"] = outcomes.pop("122")
+    assert extract_oddspapi_match_winner_prices(event, bookmaker="pinnacle+30") is None
+    obs = build_oddspapi_tennis_observation(
+        event_payload=event, received_at=datetime(2026,9,21,12,1,tzinfo=UTC),
+        response_id="changed-outcomes", allowed_bookmakers=("pinnacle+30",))
+    assert not obs.markets
+
+
+def test_inactive_bookmaker_cannot_emit_open_market_or_direct_price():
+    event = _event()
+    event["bookmakerOdds"]["pinnacle+30"]["bookmakerIsActive"] = False
+    observation = build_oddspapi_tennis_observation(
+        event_payload=event, received_at=datetime(2026,9,21,12,1,tzinfo=UTC),
+        response_id="inactive-book", allowed_bookmakers=("pinnacle+30",))
+    assert len(observation.markets)==1
+    assert observation.markets[0].market_status=="SUSPENDED"
+    assert observation.payload["bookmakerOdds"]["pinnacle+30"]["bookmakerIsActive"] is False
+    assert extract_oddspapi_match_winner_prices(event,bookmaker="pinnacle+30") is None
+    assert extract_oddspapi_match_winner_prices(event,bookmaker="bet365") is not None

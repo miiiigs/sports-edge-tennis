@@ -17,6 +17,22 @@ import requests
 API_TENNIS_BASE_URL = "https://api.api-tennis.com/tennis/"
 PINNAPI_BASE_URL = "https://pinnapi.com"
 
+# API-Tennis documents Europe/Berlin as the default response timezone. The
+# scheduled-fixture parser stores naive event_date/event_time as UTC, so every
+# request that feeds it must explicitly ask for UTC. A non-UTC request would
+# silently shift kickoff times by one or two hours (and differently across DST).
+API_TENNIS_REQUEST_TIMEZONE = "UTC"
+
+
+def _require_utc_request_timezone(value: str) -> str:
+    normalized = str(value).strip()
+    if normalized.upper() != API_TENNIS_REQUEST_TIMEZONE:
+        raise ValueError(
+            "API-Tennis fixture/draw requests must use UTC because the parser "
+            "stores event_date/event_time as UTC"
+        )
+    return API_TENNIS_REQUEST_TIMEZONE
+
 DEFAULT_TIMEOUT = 10.0
 
 
@@ -91,6 +107,45 @@ def api_tennis_result_shape(result: Any) -> str:
     return "OTHER"
 
 
+def _api_tennis_failure_shape(payload: Any) -> str:
+    """Fixed diagnostic vocabulary only; no arbitrary values or provider text."""
+    envelope = api_tennis_result_shape(payload)
+    if not isinstance(payload, dict):
+        return f"envelope={envelope} success=NOT_APPLICABLE result=NOT_APPLICABLE"
+    if "success" not in payload:
+        success = "MISSING"
+    else:
+        value = payload["success"]
+        if type(value) is bool:
+            success = "BOOLEAN_TRUE" if value else "BOOLEAN_FALSE"
+        elif type(value) is int and value in (0, 1):
+            success = f"INTEGER_{value}"
+        elif type(value) is str and value in ("0", "1"):
+            success = "STRING_ZERO" if value == "0" else "STRING_ONE"
+        else:
+            success = api_tennis_result_shape(value)
+    result = api_tennis_result_shape(payload.get("result"))
+    return f"envelope={envelope} success={success} result={result}"
+
+
+def _fixture_result_diagnostics(payload: Any) -> str:
+    """Describe envelope shape only, without logging fixture content or secrets."""
+    if not isinstance(payload, dict):
+        return "result_key=NOT_APPLICABLE result_type=NOT_APPLICABLE result_length=NA object_items=NA invalid_items=NA"
+    if "result" not in payload:
+        return "result_key=MISSING result_type=NOT_APPLICABLE result_length=NA object_items=NA invalid_items=NA"
+    result = payload["result"]
+    shape = api_tennis_result_shape(result)
+    if not isinstance(result, list):
+        return f"result_key=PRESENT result_type={shape} result_length=NA object_items=NA invalid_items=NA"
+    objects = sum(isinstance(item, dict) for item in result)
+    # Object count is structural only; downstream validates required fields.
+    return (
+        f"result_key=PRESENT result_type=LIST result_length={len(result)} "
+        f"object_items={objects} invalid_items={len(result) - objects}"
+    )
+
+
 def fetch_api_tennis_fixtures(
     api_key: str,
     slate_date: date,
@@ -98,44 +153,62 @@ def fetch_api_tennis_fixtures(
     timeout: float = DEFAULT_TIMEOUT,
     base_url: str = API_TENNIS_BASE_URL,
     clock: callable | None = None,
+    source_timezone: str = API_TENNIS_REQUEST_TIMEZONE,
 ) -> tuple[datetime, list[dict[str, Any]]]:
     clock = clock or _utc_now
     date_str = slate_date.isoformat()
+    scope = f"method=get_fixtures date_start={date_str} date_stop={date_str} timezone=UTC"
     params = {
         "method": "get_fixtures",
         "APIkey": api_key,
         "date_start": date_str,
         "date_stop": date_str,
-        "timezone": "UTC",
+        "timezone": _require_utc_request_timezone(source_timezone),
     }
     try:
         resp = requests.get(base_url, params=params, timeout=timeout)
     except requests.exceptions.Timeout as exc:
-        raise TransportError("TIMEOUT", "api-tennis request timed out") from exc
+        raise TransportError("TIMEOUT", f"api-tennis request timed out {scope}") from exc
     except requests.exceptions.RequestException as exc:
-        raise TransportError("NETWORK", "api-tennis request failed") from exc
+        raise TransportError("NETWORK", f"api-tennis request failed {scope}") from exc
 
     received_at = clock()
     if resp.status_code != 200:
-        raise TransportError(f"HTTP_{resp.status_code}", "api-tennis non-200 response")
+        raise TransportError(f"HTTP_{resp.status_code}", f"api-tennis non-200 response {scope} http_status={resp.status_code}")
 
     try:
         data = resp.json()
     except ValueError as exc:
-        raise TransportError("PARSE", "api-tennis response was not valid JSON") from exc
+        raise TransportError("PARSE", f"api-tennis response was not valid JSON {scope} http_status=200") from exc
 
     if not isinstance(data, dict) or data.get("success") != 1:
-        raise TransportError("PROVIDER_ERROR", f"api-tennis provider reported failure diagnostic={api_tennis_failure_category(data)}")
+        raise TransportError(
+            "PROVIDER_ERROR",
+            f"api-tennis provider reported failure diagnostic={api_tennis_failure_category(data)} "
+            f"{_api_tennis_failure_shape(data)} {scope} http_status=200 "
+            f"{_fixture_result_diagnostics(data)}",
+        )
 
     result = data.get("result")
+    diagnostic = _fixture_result_diagnostics(data)
     if not isinstance(result, list):
         raise TransportError(
             "PARSE",
             "api-tennis response missing result list "
             f"shape={api_tennis_result_shape(result)} "
-            f"diagnostic={api_tennis_failure_category(data)}",
+            f"diagnostic={api_tennis_failure_category(data)} "
+            f"{scope} http_status=200 {diagnostic}",
+        )
+    # The downstream fixture parser assumes each member is a mapping.
+    # Never silently drop malformed members or present a malformed slate
+    # as a successful empty/partial response.
+    if any(not isinstance(item, dict) for item in result):
+        raise TransportError(
+            "PARSE",
+            f"api-tennis malformed fixture list {scope} http_status=200 {diagnostic}",
         )
 
+    print(f"API_TENNIS_FIXTURE_ENVELOPE {scope} http_status=200 {diagnostic}", flush=True)
     return received_at, result
 
 
@@ -147,6 +220,7 @@ def fetch_api_tennis_draw(
     timeout: float = DEFAULT_TIMEOUT,
     base_url: str = API_TENNIS_BASE_URL,
     clock: callable | None = None,
+    source_timezone: str = API_TENNIS_REQUEST_TIMEZONE,
 ) -> tuple[datetime, dict[str, Any]]:
     """Fetch one tournament draw for authoritative tournament surface metadata."""
     clock = clock or _utc_now
@@ -156,6 +230,7 @@ def fetch_api_tennis_draw(
         "tournament_key": str(tournament_key),
         "tournament_season": str(tournament_season),
         "include_qualification": "1",
+        "timezone": _require_utc_request_timezone(source_timezone),
     }
     try:
         resp = requests.get(base_url, params=params, timeout=timeout)

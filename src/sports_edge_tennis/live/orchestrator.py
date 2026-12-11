@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -67,8 +68,10 @@ from sports_edge_tennis.runner.contracts import (
     AgentConfigRefV1,
     FullSlateRunOutcomeV1,
     FullSlateRunRequestV1,
+    RunnerRequestError,
 )
 from sports_edge_tennis.runner.full_slate import run_full_slate
+from sports_edge_tennis.validation.fixture_lifecycle import select_prematch_targets
 
 
 class LiveMvpError(RuntimeError):
@@ -105,6 +108,12 @@ class LivePilotSportradarFailed(LiveMvpError):
 
 class LivePilotPinnapiFailed(LiveMvpError):
     result_code = "LIVE_PILOT_PINNAPI_FAILED"
+
+
+class LivePilotPredictionRunFailed(LiveMvpError):
+    """The full-slate runner returned a failed/unfinished run, not a publishable slate."""
+
+    result_code = "LIVE_PILOT_PREDICTION_RUN_FAILED"
 
 
 # Injectable step signatures.
@@ -253,6 +262,59 @@ def _parse_board(
     )
 
 
+def _reference_activation(conn: psycopg.Connection) -> tuple[str, str | None, str | None]:
+    """Resolve the opt-in reference-generation and evidence-retention controls.
+
+    The production default remains the existing content guard with no recovery
+    epoch, so a deployment that has not applied ``0027``-``0029`` is unchanged.
+    Activation is explicit and fail-closed:
+
+    * ``TENNIS_REFERENCE_GUARD=revision`` requires a non-empty
+      ``TENNIS_REFERENCE_RECOVERY_EPOCH`` and migration ``0029``;
+    * ``TENNIS_AGENT2_EVIDENCE_CAPTURE=1`` requires the same epoch, a full
+      40-character ``TENNIS_AGENT2_EVIDENCE_REVISION`` and migration ``0027``;
+    * a partial configuration is rejected rather than silently downgraded.
+    """
+    guard = (os.environ.get("TENNIS_REFERENCE_GUARD") or "content").strip().lower()
+    if guard not in ("content", "revision"):
+        raise RunnerRequestError("TENNIS_REFERENCE_GUARD must be 'content' or 'revision'")
+    epoch = (os.environ.get("TENNIS_REFERENCE_RECOVERY_EPOCH") or "").strip() or None
+    capture = (os.environ.get("TENNIS_AGENT2_EVIDENCE_CAPTURE") or "0").strip() == "1"
+    revision = (os.environ.get("TENNIS_AGENT2_EVIDENCE_REVISION") or "").strip() or None
+
+    if guard == "revision" and epoch is None:
+        raise RunnerRequestError(
+            "TENNIS_REFERENCE_GUARD=revision requires TENNIS_REFERENCE_RECOVERY_EPOCH"
+        )
+    if guard == "revision":
+        if conn.execute("SELECT to_regclass('public.input_generation_revisions')").fetchone()[0] is None:
+            raise RunnerRequestError(
+                "TENNIS_REFERENCE_GUARD=revision requires migration 0029"
+            )
+    if capture:
+        if epoch is None:
+            raise RunnerRequestError(
+                "TENNIS_AGENT2_EVIDENCE_CAPTURE=1 requires TENNIS_REFERENCE_RECOVERY_EPOCH"
+            )
+        if revision is None or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
+            raise RunnerRequestError(
+                "TENNIS_AGENT2_EVIDENCE_CAPTURE=1 requires a full 40-character "
+                "TENNIS_AGENT2_EVIDENCE_REVISION"
+            )
+        if conn.execute(
+            "SELECT to_regclass('public.private_agent2_input_evidence')"
+        ).fetchone()[0] is None:
+            raise RunnerRequestError(
+                "TENNIS_AGENT2_EVIDENCE_CAPTURE=1 requires migration 0027"
+            )
+    elif revision is not None:
+        raise RunnerRequestError(
+            "TENNIS_AGENT2_EVIDENCE_REVISION is set but "
+            "TENNIS_AGENT2_EVIDENCE_CAPTURE is not 1"
+        )
+    return guard, epoch, revision if capture else None
+
+
 def _run_slate(
     conn: psycopg.Connection,
     match_ids: tuple[int, ...],
@@ -273,7 +335,14 @@ def _run_slate(
         ),
         manager_policy_version_id=policy.manager_policy_version_id,
     )
-    return run_full_slate(conn, request)
+    guard, epoch, evidence_revision = _reference_activation(conn)
+    return run_full_slate(
+        conn,
+        request,
+        reference_recovery_epoch=epoch,
+        agent2_evidence_revision=evidence_revision,
+        reference_guard=guard,
+    )
 
 
 def _load_consensus(conn: psycopg.Connection, prediction_run_id: int) -> list[int]:
@@ -410,6 +479,7 @@ def run_live_mvp(
     artifacts_dir: Path = Path("artifacts/live_mvp"),
     fixture_provider_code: str = "API_TENNIS",
     provider_lineage: str | None = None,
+    preissue_collect: Callable[[psycopg.Connection, tuple[int, ...], datetime], None] | None = None,
 ) -> LiveMvpResult:
     preflight(conn)
 
@@ -430,14 +500,65 @@ def run_live_mvp(
     ingest_outcome = ingest_fixtures(conn, fixtures, fixtures_received_at)
     fixture_reconciliation = fixture_reconciliation_summary(ingest_outcome)
 
-    target_matches = [m for m in ingest_outcome.matches if m.match_status == "SCHEDULED"]
-    target_match_ids = tuple(m.match_id for m in target_matches)
+    # Explicit opt-in boundary, not an activation flag. The caller must bind
+    # an authorized, bounded collector under the existing production lock.
+    # The collector is independent of model output and Manager consensus.
+    # It must recheck official main-draw scope, prior issues and durable
+    # identity evidence. A failure must not be reported as acquisition success.
+    preissue_note = None
+    if preissue_collect is not None:
+        collection_cutoff = clock()
+        collection_ids, _ = select_prematch_targets(
+            ingest_outcome.matches, as_of=collection_cutoff
+        )
+        if collection_ids:
+            try:
+                preissue_collect(conn, tuple(collection_ids), collection_cutoff)
+                preissue_note = "PREISSUE_CALLBACK_RETURNED_NOT_QUALIFICATION_PROOF"
+            except Exception:
+                # Do not leak provider exception bodies or mark odds qualified.
+                # Preserve the existing forecasting policy.
+                preissue_note = "PREISSUE_CALLBACK_FAILED"
+        else:
+            preissue_note = "PREISSUE_NO_TARGETABLE_FIXTURES"
+        print(preissue_note, flush=True)
 
+    # Take a NEW forecast cutoff after collection and re-evaluate deadlines.
     prediction_as_of = clock()
+    eligible_target_ids, excluded_targets = select_prematch_targets(
+        ingest_outcome.matches, as_of=prediction_as_of
+    )
+    target_match_ids = tuple(eligible_target_ids)
+    eligible_target_id_set = set(target_match_ids)
+    target_matches = [
+        match
+        for match in ingest_outcome.matches
+        if match.match_id in eligible_target_id_set
+    ]
+    for exclusion in excluded_targets:
+        # A retrospective backfill must never become a new pre-match target.
+        # Log every exclusion so silence cannot be mistaken for full coverage.
+        print(
+            "LIVE_TARGET_EXCLUDED "
+            f"match_id={exclusion['match_id']} reason={exclusion['reason']} "
+            f"cutoff={prediction_as_of.isoformat()}",
+            flush=True,
+        )
 
     # 2. run the frozen full-slate runner + Manager.
     if target_match_ids:
         outcome = run_slate(conn, target_match_ids, prediction_as_of)
+        # The runner returns an outcome (including a run ID) even when an agent
+        # or Manager failed. Only a completed outcome is safe to send to
+        # consensus, odds qualification, or the downstream Market evaluator.
+        # Do not turn a failed prediction into a healthy zero-consensus slate.
+        if outcome.runner_status != "COMPLETED":
+            raise LivePilotPredictionRunFailed(
+                f"prediction_run_id={outcome.prediction_run_id} "
+                f"runner_status={outcome.runner_status} "
+                f"failure_stage={outcome.failure_stage or '-'} "
+                f"failure_reason={outcome.failure_reason or '-'}"
+            )
         prediction_run_id = outcome.prediction_run_id
     else:
         outcome = None
@@ -451,6 +572,8 @@ def run_live_mvp(
     pinnapi_requests = 0
     sharp_by_match: dict[int, dict[str, Any]] = {}
     notes: list[str] = [provider_lineage] if provider_lineage else []
+    if preissue_note is not None:
+        notes.append(preissue_note)
 
     if consensus_match_ids:
         if pinnapi_key is None:
@@ -530,6 +653,15 @@ def run_live_mvp(
     summary_path = write_summary(summary, artifacts_dir=artifacts_dir, run_id=run_id)
 
     status = _final_status(target_match_ids, consensus_match_ids)
+    # A rejected eligible or unresolved fixture is not proof of an empty slate.
+    # Scope exclusions alone are expected; all other rejections retain an
+    # incomplete-coverage status. Never guess the provider's numeric state.
+    expected_exclusions = fixture_reconciliation["fixture_rejection_reasons"].get("out_of_scope_event_type", 0)
+    unresolved_rejections = fixture_reconciliation["fixture_rows_rejected"] - expected_exclusions
+    if unresolved_rejections:
+        status = ("LIVE_MVP_PARTIAL_FIXTURE_INGEST" if target_match_ids
+                  else "LIVE_MVP_INCOMPLETE_EMPTY_SLATE")
+        notes.append(f"unresolved_fixture_rejections={unresolved_rejections}")
     return LiveMvpResult(
         status=status,
         run_id=run_id,

@@ -1,0 +1,209 @@
+{
+  "classification": "DEVELOPMENT_REUSED_EXPORT_AUDIT_NOT_PROSPECTIVE",
+  "anchor": "659820240c7f70152cb1eb51698976f49190162f",
+  "source_blobs": [
+    "59b7be92c47b68f58b783254d46480cd4518a428",
+    "be49678f5a4701673892b2f9175688944589d3bb",
+    "785f5ef3a869737e6cfff9cce37a405a570411a1",
+    "967fbc26579d8a33b351bb397ca40de063418217"
+  ],
+  "slot_census": {
+    "slots": 7552,
+    "unique_live_player_ids": 1160,
+    "unique_resolved_model_ids": 859,
+    "status": {
+      "RESOLVED": 6558,
+      "NO_CANDIDATE": 768,
+      "AMBIGUOUS": 226
+    },
+    "players_with_multiple_statuses": 0,
+    "players_with_multiple_resolved_model_ids": 0,
+    "model_ids_receiving_multiple_live_ids": 4,
+    "unique_live_players_with_any_unresolved_slot": 297
+  },
+  "settled_history_effect": {
+    "ALL": {
+      "fixtures": 3223,
+      "probability_changed": 3150,
+      "side_changed": 547,
+      "original_wins": 2023,
+      "corrected_wins": 2116,
+      "slots": 6446,
+      "zero_to_positive": 0,
+      "history_count_increased": 5438,
+      "history_count_decreased": 0,
+      "history_count_unchanged": 1008,
+      "original_zero": 119,
+      "corrected_zero": 119,
+      "rating_changed": 6111,
+      "changed_opponent_effective_rating": 6111,
+      "top800": {
+        "original_wins": 596,
+        "corrected_wins": 655,
+        "overlap": 509
+      }
+    },
+    "ATP_MAIN": {
+      "fixtures": 577,
+      "probability_changed": 575,
+      "side_changed": 81,
+      "original_wins": 390,
+      "corrected_wins": 403,
+      "slots": 1154,
+      "zero_to_positive": 0,
+      "history_count_increased": 1060,
+      "history_count_decreased": 0,
+      "history_count_unchanged": 94,
+      "original_zero": 9,
+      "corrected_zero": 9,
+      "rating_changed": 1136,
+      "changed_opponent_effective_rating": 1136
+    },
+    "CHALLENGER": {
+      "fixtures": 2646,
+      "probability_changed": 2575,
+      "side_changed": 466,
+      "original_wins": 1633,
+      "corrected_wins": 1713,
+      "slots": 5292,
+      "zero_to_positive": 0,
+      "history_count_increased": 4378,
+      "history_count_decreased": 0,
+      "history_count_unchanged": 914,
+      "original_zero": 110,
+      "corrected_zero": 110,
+      "rating_changed": 4975,
+      "changed_opponent_effective_rating": 4975,
+      "top800": {
+        "original_wins": 581,
+        "corrected_wins": 635,
+        "overlap": 512
+      }
+    },
+    "STRICT_SCHEDULED": {
+      "fixtures": 3202,
+      "probability_changed": 3130,
+      "side_changed": 545,
+      "original_wins": 2009,
+      "corrected_wins": 2102,
+      "slots": 6404,
+      "zero_to_positive": 0,
+      "history_count_increased": 5405,
+      "history_count_decreased": 0,
+      "history_count_unchanged": 999,
+      "original_zero": 118,
+      "corrected_zero": 118,
+      "rating_changed": 6073,
+      "changed_opponent_effective_rating": 6073,
+      "top800": {
+        "original_wins": 595,
+        "corrected_wins": 654,
+        "overlap": 507
+      }
+    },
+    "STRICT_SCHEDULED_AND_CREATED": {
+      "fixtures": 3140,
+      "probability_changed": 3080,
+      "side_changed": 529,
+      "original_wins": 1969,
+      "corrected_wins": 2068,
+      "slots": 6280,
+      "zero_to_positive": 0,
+      "history_count_increased": 5319,
+      "history_count_decreased": 0,
+      "history_count_unchanged": 961,
+      "original_zero": 114,
+      "corrected_zero": 114,
+      "rating_changed": 5977,
+      "changed_opponent_effective_rating": 5977,
+      "top800": {
+        "original_wins": 597,
+        "corrected_wins": 649,
+        "overlap": 514
+      }
+    }
+  },
+  "agent2_paired_cohorts": {
+    "WELL_SUPPORTED_BOTH": {
+      "n": 82,
+      "both_correct": 39,
+      "a1_only_correct": 9,
+      "a2_only_correct": 15,
+      "both_wrong": 19,
+      "winner_agreement": 0.7073170731707317,
+      "double_fault": 0.23170731707317074,
+      "correctness_phi": 0.3857772841660389,
+      "a1_brier": 0.243999038631695,
+      "a2_brier": 0.23412136132749994,
+      "p": 0.30745625495910645,
+      "eligibility": "Both players have at least 10 prior matches and 500 serve and return points."
+    },
+    "MINIMUM_SUPPORTED": {
+      "n": 257,
+      "both_correct": 111,
+      "a1_only_correct": 40,
+      "a2_only_correct": 43,
+      "both_wrong": 63,
+      "winner_agreement": 0.6770428015564203,
+      "double_fault": 0.245136186770428,
+      "correctness_phi": 0.33093095476026585,
+      "a1_brier": 0.23449474923431915,
+      "a2_brier": 0.23611286268092227,
+      "p": 0.8264047244491933,
+      "eligibility": "Both players clear the production Agent 2 minimum history gate."
+    },
+    "SUBSTANTIAL_DISAGREEMENT": {
+      "n": 253,
+      "both_correct": 101,
+      "a1_only_correct": 57,
+      "a2_only_correct": 52,
+      "both_wrong": 43,
+      "winner_agreement": 0.5691699604743083,
+      "double_fault": 0.16996047430830039,
+      "correctness_phi": 0.09099723675912016,
+      "a1_brier": 0.22018216539177088,
+      "a2_brier": 0.23590293360071538,
+      "p": 0.701811182064683,
+      "eligibility": "Agent 1 and Agent 2 differ by at least 0.10 on participant-1 probability."
+    },
+    "WELL_SUPPORTED_AND_DISAGREEMENT": {
+      "n": 35,
+      "both_correct": 12,
+      "a1_only_correct": 5,
+      "a2_only_correct": 12,
+      "both_wrong": 6,
+      "winner_agreement": 0.5142857142857142,
+      "double_fault": 0.17142857142857143,
+      "correctness_phi": 0.04222003309207491,
+      "a1_brier": 0.25562835333397144,
+      "a2_brier": 0.23212895137551434,
+      "p": 0.143463134765625,
+      "eligibility": "Well-supported history and at least 0.10 Agent 1/Agent 2 disagreement."
+    }
+  },
+  "threshold_search": {
+    "observed_candidate_grid": {
+      "corrected": {
+        "0.40": 0.683286,
+        "0.45": 0.66806,
+        "0.50": 0.648708
+      },
+      "original": {
+        "0.40": 0.711931,
+        "0.45": 0.692979,
+        "0.50": 0.670463
+      }
+    },
+    "minimum_documented_thresholds": 6,
+    "complete_search_history_verified": false
+  },
+  "limitations": [
+    "Target slot census is not the entire historical player population; repeated slots are not distinct players.",
+    "History counts/rating changes compare replay variants, not causal isolation of identity versus other corrections.",
+    "The earlier strict versus permissive mapping audit on 3778 targets found zero changed target resolutions; it did not perform full four-arm re-evaluation of source row visibility, mapping activation, runtime and settlement on the same population.",
+    "Scheduled-start and creation-time filters are not sufficient proof of strict PIT reconstruction.",
+    "Agent2 cohorts were defined before measured comparison according to the existing report, but reused development records; no independent pre-registration established.",
+    "No new data, commercial fitting, or independent receipt."
+  ],
+  "can_promote": false
+}
