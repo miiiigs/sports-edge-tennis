@@ -16,7 +16,11 @@ it is distinct from *identity* completeness in the OddsPapi/player-source sense.
 
 Lineage: a snapshot is bound to the immutable prediction row, its run, match,
 match version with the same player orientation, and the agent configuration
-version that produced it. The database enforces all four bindings.
+version that produced it. The database enforces all four bindings. When model
+identities differ from fixture identities, the matrix writer stores the original
+ordered fixture IDs here and the exact model-ID mapping in immutable
+identity_resolution_provenance in the same transaction. Numeric features remain
+in the original prediction request's side order.
 """
 from __future__ import annotations
 

@@ -1146,3 +1146,45 @@ def test_brian_dec10_one_point_saved_and_cold_decision(db, migrated_postgres, de
         assert original[0][1] != fresh[0][1]
     else:
         assert original==fresh
+
+
+@pytest.mark.parametrize("bridged_slots", [(0,), (1,), (0, 1)])
+def test_bridged_fixture_snapshot_preserves_original_and_model_orientation(db, bridged_slots):
+    from sports_edge_tennis.data.identity_runtime import load_identity_resolutions
+    from sports_edge_tennis.runner.targets import resolve_target
+    from sports_edge_tennis.runner.inputs import build_agent1_request, load_agent1_history_observations
+    from sports_edge_tennis.agents.agent1_surface_elo import replay_history, resolved_player_states
+    from tests.test_model_identity_bulk_resolver import _seed_bridge, _seed_candidate, _source
+
+    _seed_configs(db)
+    target = _insert_scheduled_target(db, ingested_at=_utc(8))
+    original = (target["player_1_id"], target["player_2_id"])
+    model = list(original)
+    for slot in bridged_slots:
+        _source(db, player_id=original[slot], system="API_TENNIS",
+                source_id=f"cutover-live-{slot}", created_at=_utc(5))
+        model[slot] = _seed_candidate(db, name=f"Historical {slot}",
+            alias=f"Historical {slot}", observed_at=_utc(6))
+        _seed_bridge(db, live_player_id=original[slot], historical_player_id=model[slot],
+                     activated_at=_utc(7))
+    request = _request(db, match_ids=[target["match_id"]])
+    resolved = resolve_target(db, match_id=target["match_id"], as_of=request.as_of)
+    assert (resolved.player_1_id, resolved.player_2_id) == tuple(model)
+    replay = replay_history(load_agent1_history_observations(db, request.as_of),
+                            request.as_of, A1_CONFIG)
+    states = resolved_player_states(build_agent1_request(resolved, request.as_of), replay, A1_CONFIG)
+    outcome = run_full_slate(db, request)
+    assert outcome.runner_status == "COMPLETED", outcome.failure_reason
+    assert outcome.prediction_result_count == 3
+    assert outcome.manager_result_count == 1
+    snapshot = db.execute(
+        "SELECT player_1_id, player_2_id, player_1_overall_match_count, "
+        "player_2_overall_match_count FROM prediction_feature_snapshots "
+        "WHERE prediction_run_id=%s", (outcome.prediction_run_id,),
+    ).fetchone()
+    assert snapshot == (*original, states[0].overall_match_count, states[1].overall_match_count)
+    records = load_identity_resolutions(db, prediction_run_id=outcome.prediction_run_id)
+    assert len(records) == 2
+    assert all(record.verified for record in records)
+    assert {r.observation.original_player_id: r.observation.model_player_id for r in records} == dict(zip(original, model))
+    assert all(r.observation.match_version_id == target["match_version_id"] for r in records)

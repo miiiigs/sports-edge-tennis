@@ -317,15 +317,26 @@ def _preflight(
 
     targets = resolve_targets(conn, match_ids=request.match_ids, as_of=request.as_of)
     identity_provenance: dict[int, tuple[ResolvedTargetV1, dict]] = {}
-    if request.persist_identity_resolutions:
-        identity_provenance = {}
-        targets = []
-        for match_id in request.match_ids:
-            target, resolved = resolve_target_with_identity_provenance(
-                conn, match_id=match_id, as_of=request.as_of
-            )
-            targets.append(target)
-            identity_provenance[match_id] = (target, resolved)
+    # Snapshots use the original fixture orientation while forecasts use model
+    # identities. A bridged target therefore always needs exact runtime mapping
+    # evidence, even when capture of unbridged identities is not requested.
+    if targets:
+        orientation_rows = conn.execute(
+            "SELECT match_version_id, match_id, player_1_id, player_2_id "
+            "FROM match_versions WHERE match_version_id = ANY(%s)",
+            ([target.match_version_id for target in targets],),
+        ).fetchall()
+        orientations = {int(row[0]): tuple(map(int, row[1:])) for row in orientation_rows}
+        for target in targets:
+            original = orientations.get(target.match_version_id)
+            if original is None or original[0] != target.match_id:
+                raise RunnerRequestError("target fixture orientation is missing or mismatched")
+            bridged = original[1:] != (target.player_1_id, target.player_2_id)
+            if request.persist_identity_resolutions or bridged:
+                _, resolved = resolve_target_with_identity_provenance(
+                    conn, match_id=target.match_id, as_of=request.as_of, target=target,
+                )
+                identity_provenance[target.match_id] = (target, resolved)
 
     configs: dict[str, ResolvedAgentConfigV1] = {}
     for ref in request.agent_config_refs:
