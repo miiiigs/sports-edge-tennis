@@ -54,7 +54,7 @@ from sports_edge_tennis.validation.a3_soft_common_opponent_ess_shadow import (
     _soft_variant,
 )
 
-VERSION = "A3_PROFILE_HISTORICAL_EXECUTION_20261125_V1"
+VERSION = "A3_PROFILE_HISTORICAL_EXECUTION_20261125_V2"
 PREMATCH_MINUTES = 30
 PROFILE_ORDER = tuple(PROFILES)
 
@@ -270,6 +270,23 @@ def _day_block_bootstrap(
         "p025": values[int(0.025 * (len(values) - 1))],
         "p975": values[int(0.975 * (len(values) - 1))],
     }
+
+
+def _blend_eligible_rows(rows: list[dict]) -> list[dict]:
+    """Match the profile's prediction eligibility, not diagnostic availability.
+
+    WEAK_SHRUNK_SIGNAL abstentions retain an exploratory p1, but cannot count
+    as an A3 contribution. Main-draw comparison uses only actual experimental
+    predictions and the identical A1/A2 intersection.
+    """
+    return [
+        r for r in rows
+        if r["qualifying"] is False
+        and r["status"] == "EXPERIMENTAL_PREDICTION"
+        and r["a1_p"] is not None
+        and r["a2_p"] is not None
+        and r["p1"] is not None
+    ]
 
 
 def execute(
@@ -538,13 +555,21 @@ def execute(
         weights. A3 contributes one third of the arithmetic mean. This is a
         comparison, not a new Agent 3 architecture.
         """
-        main_draw = [
-            r for r in rows
-            if not r["qualifying"]
-            and r["a1_p"] is not None
-            and r["a2_p"] is not None
+        main_draw = _blend_eligible_rows(rows)
+        predicted_main_draw = sum(
+            1 for r in rows
+            if r["qualifying"] is False
+            and r["status"] == "EXPERIMENTAL_PREDICTION"
             and r["p1"] is not None
-        ]
+        )
+        if len(main_draw) > predicted_main_draw:
+            raise ValueError("paired cohort exceeds A3 predicted main-draw targets")
+        membership = sorted((int(r["match_id"]), int(r["run_id"])) for r in main_draw)
+        if len({mid for mid, _ in membership}) != len(membership):
+            raise ValueError("duplicate fixture in paired first-issue cohort")
+        membership_sha256 = hashlib.sha256(
+            json.dumps(membership, separators=(",", ":")).encode()
+        ).hexdigest()
         a12 = [((r["a1_p"] + r["a2_p"]) / 2.0, r["y"]) for r in main_draw]
         a123 = [((r["a1_p"] + r["a2_p"] + r["p1"]) / 3.0, r["y"]) for r in main_draw]
         baseline = _metrics(a12)
@@ -582,7 +607,10 @@ def execute(
                     "p975": round(deltas[int(0.975 * (len(deltas) - 1))], 8),
                 }
         return {
-            "scope": "MAIN_DRAW_EQUAL_WEIGHT_INTERSECTION",
+            "scope": "MAIN_DRAW_EQUAL_WEIGHT_PREDICTED_INTERSECTION",
+            "profile": "original_edge_threshold_diagnostic",
+            "a3_predicted_main_draw_targets": predicted_main_draw,
+            "paired_membership_sha256": membership_sha256,
             "main_draw_settled_targets": sum(
                 1 for r in rows if not r["qualifying"]
             ),

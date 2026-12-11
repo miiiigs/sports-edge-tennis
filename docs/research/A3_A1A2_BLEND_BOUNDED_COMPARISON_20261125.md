@@ -1,5 +1,15 @@
 # Bounded A1/A2 versus A1/A2/A3 main-draw comparison — 25 November 2026
 
+> **2026-12-11 correction / quarantine:** The archived V1 comparison of 361
+> fixtures is not a valid *predicted-only* A3 intersection. Its blend filter
+> accepted numeric `p1` from `WEAK_SHRUNK_SIGNAL` abstentions; the same
+> JSON reports only 187 main-draw experimental predictions. Preserve the
+> original report and JSON unchanged as historical V1 evidence, but do not use
+> the 361-row comparison to claim A3 contribution. V2 filters actual
+> `EXPERIMENTAL_PREDICTION` status, records the paired membership digest,
+> and requires a fresh authorized read-only replay before any corrected
+> empirical result can be reported. No production model change or promotion.
+
 **Branch / PR:** `research/a3-first-issue-live-soft-shadow-20261123` (PR #385)
 **Verified starting head:** `647747f26c5e4e95ddb51815a047e43f0ca9fc9b`
 **Execution mode:** authorised read-only PostgreSQL (`default_transaction_read_only=on`), no provider calls, no writes to production, no new Agent 3 architecture, no deployment.
