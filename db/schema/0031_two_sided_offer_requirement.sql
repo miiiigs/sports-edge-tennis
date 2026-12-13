@@ -759,10 +759,6 @@ CREATE INDEX idx_predictions_match_as_of
 CREATE INDEX idx_decisions_match_as_of
     ON decisions (match_id, as_of DESC);
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -770,20 +766,12 @@ BEGIN;
 ALTER TYPE competition_tier
     ADD VALUE IF NOT EXISTS 'ATP_TOUR' BEFORE 'ATP_500';
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
 
 ALTER TABLE match_versions
     ALTER COLUMN match_start_at DROP NOT NULL;
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -1092,10 +1080,6 @@ AFTER UPDATE OF prediction_status, selection_side, win_probability ON prediction
 DEFERRABLE INITIALLY IMMEDIATE
 FOR EACH ROW
 EXECUTE FUNCTION validate_decision_agent_lineage_integrity();
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -1407,10 +1391,6 @@ CREATE TRIGGER trg_ingest_runs_delete_blocker
 BEFORE DELETE ON ingest_runs
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -1962,10 +1942,6 @@ BEFORE UPDATE OR DELETE ON decision_agents
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -2152,10 +2128,6 @@ CREATE TRIGGER trg_manager_policy_versions_append_only_mutation
 BEFORE UPDATE OR DELETE ON manager_policy_versions
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -2345,10 +2317,6 @@ BEFORE UPDATE OR DELETE ON decision_odds_snapshots
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -2494,10 +2462,6 @@ BEFORE UPDATE OR DELETE ON provider_bookmaker_mappings
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -2547,10 +2511,6 @@ ALTER TABLE decisions
             )
         );
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -2571,10 +2531,6 @@ CREATE TRIGGER trg_a2_history_data_regimes_append_only_mutation
 BEFORE UPDATE OR DELETE ON a2_history_data_regimes
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -2613,10 +2569,6 @@ CREATE TRIGGER trg_publication_control_events_append_only_mutation
 BEFORE UPDATE OR DELETE ON publication_control_events
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -2675,10 +2627,6 @@ BEFORE UPDATE OR DELETE ON model_identity_bridge_events
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -2712,10 +2660,6 @@ VALUES (
     0.500000
 )
 ON CONFLICT (policy_key, policy_version) DO NOTHING;
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -2811,10 +2755,6 @@ BEFORE UPDATE OR DELETE ON cross_provider_match_reconciliations
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -2855,10 +2795,6 @@ ALTER TABLE predictions
 
 CREATE INDEX idx_predictions_agent_status_abstain_reason
     ON predictions (agent_code, prediction_status, abstain_reason_code);
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -2918,10 +2854,6 @@ WHERE (
     WHERE t2.canonical_name = v.canonical_name AND t2.tour_scope = 'ATP_MAIN'
 ) = 1;
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -2973,10 +2905,6 @@ BEFORE UPDATE OR DELETE ON provider_fixture_metadata
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -3026,10 +2954,6 @@ BEFORE UPDATE OR DELETE ON a3_support_diagnostics
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 BEGIN;
@@ -3065,10 +2989,6 @@ ALTER TABLE match_result_observations
         OR (outcome_status = 'CANCELLED' AND winner_side IS NULL)
     );
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 -- Canonicalize in-match default/disqualification separately from retirement/walkover.
@@ -3092,10 +3012,6 @@ ALTER TABLE match_result_observations
             AND winner_side IS NOT NULL
         )
     );
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -3225,10 +3141,6 @@ BEFORE UPDATE OR DELETE ON prediction_feature_snapshots
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 -- Append-only history for OddsPapi event identities.
@@ -3269,10 +3181,6 @@ CREATE TRIGGER trg_oddspapi_identity_history_append_only_mutation
 BEFORE UPDATE OR DELETE ON oddspapi_event_identity_history
 FOR EACH ROW
 EXECUTE FUNCTION raise_append_only_mutation();
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -3554,10 +3462,6 @@ COMMENT ON TABLE identity_resolution_provenance IS
     'Exact per-player runtime identity resolution: original id, model id, method, '
     'evidence, reference digest, observation time and immutable match version id.';
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 -- Opt-in research evidence. No automatic publishing or production activation.
@@ -3634,10 +3538,6 @@ CREATE TABLE forward_fixture_expectations (
 CREATE TRIGGER trg_forward_expectations_append_only BEFORE UPDATE OR DELETE ON forward_fixture_expectations
     FOR EACH ROW EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 -- Immutable Agent 2 request-time input evidence.
@@ -3683,10 +3583,6 @@ CREATE TRIGGER trg_private_agent2_input_evidence_append_only
     BEFORE UPDATE OR DELETE ON private_agent2_input_evidence
     FOR EACH ROW EXECUTE FUNCTION raise_append_only_mutation();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 -- Durable settlement dispute events.
@@ -3731,10 +3627,6 @@ CREATE INDEX ix_private_settlement_dispute_events_conflicting_result
 CREATE TRIGGER trg_private_settlement_dispute_events_append_only
     BEFORE UPDATE OR DELETE ON private_settlement_dispute_events
     FOR EACH ROW EXECUTE FUNCTION raise_append_only_mutation();
-
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
 
@@ -3887,10 +3779,6 @@ BEGIN
 END;
 $$;
 
--- 0031: policy-controlled two-sided offered-offer requirement.
-ALTER TABLE market_policy_versions
-    ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
-
 COMMIT;
 
 -- Owner-managed source-stat authority state (migration 0030).
@@ -4001,7 +3889,17 @@ CREATE TRIGGER trg_source_stat_receipt_history_input_generation
 AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON source_stat_receipt_history
 FOR EACH STATEMENT EXECUTE FUNCTION bump_input_generation_revision();
 
--- 0031: policy-controlled two-sided offered-offer requirement.
+COMMIT;
+
+-- Migration 0031: policy-controlled two-sided offered-offer requirement.
+--
+-- A decision may only be supported by a *complete* observation of the offered
+-- book: both sides, same book, same market, same observation, market open, not
+-- crossed and inside the policy staleness window. The requirement is opt-in per
+-- Market policy version so existing accepted policies keep their exact behaviour
+-- and every decision records which contract it was evaluated under.
+BEGIN;
+
 ALTER TABLE market_policy_versions
     ADD COLUMN odds_two_sided_required BOOLEAN NOT NULL DEFAULT FALSE;
 

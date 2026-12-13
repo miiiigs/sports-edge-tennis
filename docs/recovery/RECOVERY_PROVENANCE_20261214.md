@@ -242,6 +242,19 @@ Residual risk is small and visible:
 
 Nothing required to build, migrate, run or test is missing from the recovery.
 
+Measured references to the omitted paths:
+
+- **32** references under `src/` name `docs/`, `specs/`, `research/`,
+  `artifacts/` or `.github/`. All are docstrings/comments, or *default output*
+  directories (`artifacts/live_mvp`, `artifacts/historical_ingest`) that the
+  process creates rather than reads. The single read artifact,
+  `artifacts/calibration/model_pick_calibration.json`, is present in `ff810f0`.
+- **34** references under `tests/` point at inherited research artifacts
+  (`docs/research/evidence/*`, `research/*`). All resolve, and the tests that pin
+  their digests pass on the recovered tree.
+- No module imports from, or requires at runtime, a path under `specs/`,
+  `.github/` or the root dotfiles.
+
 Also unavailable:
 
 - the populated production database dump

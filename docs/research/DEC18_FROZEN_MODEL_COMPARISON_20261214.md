@@ -67,16 +67,27 @@ A1/A2 orientation on the same fixtures: 371 agree, 155 disagree,
 
 `overall_elo_p1(rating_1, rating_2)` needs the **original** point-in-time overall
 rating for both players. The frozen export carries `runner_id`, `as_of`,
-`locked_at`, votes, stored Manager and grades — no rating values. The helper's own
-contract forbids substituting a later rating:
+`locked_at`, votes, stored Manager and grades — no rating values.
+
+Brian's own Elo research inputs were inspected before drawing that conclusion:
+
+| Input inspected | Content | Ratings? |
+|---|---|---|
+| `model_coverage/source/November_model_receipts.zip` → `baseline/out/november.csv` (1 003 rows) | match, prediction, run, version, tour, round, date, `A1`, `market`, `win1`, correctness and timing flags | **no** — no rating or Elo column |
+| `reference/11_december/Models/elo_shortlist.json` | aggregate comparisons (n = 1 025: overall Elo 63.90% / Brier 0.21887; surface A1 64.10% / Brier 0.21798) | **no** — results only |
+| `reference/11_december/Models/Findings.md` | the 50%-coverage floor comparison: corrected A1 353/476 (74.16%) at floor .648708; corrected overall Elo 362/488 (74.18%) at floor .6569773 | quoted, not recomputable |
+
+So the comparator is genuinely unavailable **for our roster**: the inputs contain
+his aggregates and per-fixture A1/market probabilities, not the original rating
+pair per fixture that the formula needs. Substituting the 2026-11 evidence files
+from `docs/research/evidence/a1_*` would supply a *later* rating and a false
+comparison. The helper's own contract forbids it:
 
 > "A later rating is not made point-in-time by applying the formula here."
 
-So the arm reports `UNVERIFIABLE_MISSING_ORIGINAL_RATINGS` with zero issued. Filling
-it from `docs/research/evidence/a1_*` archives would produce a *different,
-later* rating and a false comparison. This is a genuine input blocker, not a
-software gap: it closes the moment an export carrying the original rating pair per
-fixture is supplied.
+The arm therefore reports `UNVERIFIABLE_MISSING_ORIGINAL_RATINGS` with zero issued.
+Brian's 362/488 figure is recorded as **his** measurement on **his** 1 025-fixture
+November cohort, not as ours.
 
 ## 5. Independent reproduction of the Manager/A3 ablation
 
@@ -114,11 +125,25 @@ The handover's P06 table reports ATP/Challenger issued as **42 / 96** and graded
 
 Eligibility matches the handover exactly (76 / 605) and the totals match exactly
 (138 issued, 126 graded, 81 correct), but the split does not. A 55% issuance rate
-on 76 ATP fixtures would require 42 selections; the frozen record contains 4. The
-most likely explanation is a presentation error in the prior table (a different
-tour attribution or a column shift), because the underlying totals are identical.
-It is recorded here rather than silently reconciled. Nothing in the current code
-depends on the per-tour split.
+on 76 ATP fixtures would require 42 selections; the frozen record contains 4.
+
+Membership was then reconciled independently, using original fixture identities
+rather than tour labels:
+
+- all 138 Manager `CONSENSUS` fixtures were joined to Brian's
+  `baseline/out/november.csv` by **canonical match id** (not by name or date);
+- 128 of 138 join (10 are not in his 1 003-row November capsule);
+- the joined rows agree with the roster's tour on **100%** of matches
+  (125 Challenger, 3 ATP, 0 disagreements);
+- no alternative two-way partition of the 138 reproduces 42/96: not by
+  `policy_version` (all v1), selected side (66/72), Manager reason (all `NONE`),
+  A2 status (all `PREDICTED`), or month (all 2026-11);
+- the closest plausible reading is qualifying/main draw — 43 qualifying vs
+  95 main-including-unjoined — which is consistent with a column-label error in
+  the prior table rather than a membership difference.
+
+Recorded as an unreproducible presentation figure, not reconciled by force.
+Nothing in the current code depends on the per-tour split.
 
 ## 7. What this does and does not establish
 
