@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import psycopg
@@ -110,6 +111,13 @@ def _repair_input_generation_triggers(conn: psycopg.Connection) -> None:
 
 
 def _reset_db(conn: psycopg.Connection) -> None:
+    # A test can leave the connection inside an aborted transaction (for example
+    # by applying a broken schema snapshot). Rolling back here keeps the harness
+    # contract "the next test starts from a clean schema" true, and keeps the
+    # failure attributed to the test that caused it instead of exploding in
+    # teardown and poisoning every later PostgreSQL test.
+    if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+        conn.rollback()
     if conn.execute("SELECT to_regclass('public.ingest_runs')").fetchone()[0] is None:
         return
     _repair_input_generation_triggers(conn)
@@ -263,6 +271,19 @@ def migrated_postgres(postgres_dsn: str) -> str:
 @pytest.fixture()
 def db(migrated_postgres: str) -> psycopg.Connection:
     with psycopg.connect(migrated_postgres, autocommit=True) as conn:
+        if conn.execute("SELECT to_regclass('public.ingest_runs')").fetchone()[0] is None:
+            # A previous test destructively rebuilt the public schema and failed
+            # before restoring it. Rebuild the migrated baseline rather than
+            # letting this test run against an empty database: one broken test
+            # must not decide the outcome of the next hundred. The warning keeps
+            # the contamination visible instead of silently masking it.
+            warnings.warn(
+                "schema was missing at test setup; rebuilt from migrations after a "
+                "destructive test left the shared database unprovisioned",
+                UserWarning, stacklevel=2,
+            )
+            _run_manifest_migrations(migrated_postgres, "up")
+            _ensure_runtime_objects(conn)
         _reset_db(conn)
         yield conn
         _reset_db(conn)

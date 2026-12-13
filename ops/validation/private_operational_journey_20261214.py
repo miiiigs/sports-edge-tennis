@@ -47,7 +47,11 @@ from sports_edge_tennis.odds.offer_lifecycle import (  # noqa: E402
     prepublication_gate,
     select_offer,
 )
-from sports_edge_tennis.publication import PublicationError, publish_new_bet_decision  # noqa: E402
+from sports_edge_tennis.publication import (  # noqa: E402
+    PublicationError,
+    PublicationHalted,
+    publish_new_bet_decision,
+)
 from sports_edge_tennis.runner.contracts import (  # noqa: E402
     AGENT_1,
     AGENT_2,
@@ -434,11 +438,101 @@ def run(dsn: str, *, sink_dir: Path, now: datetime | None = None) -> dict:
                   selected_price="2.00", other_price=None)
         _negative("other_side_suspended", book="PARTIAL_BOOK", selected_side=side,
                   selected_price="2.00", other_price="1.90", other_status="SUSPENDED")
+        # Expiry containment: a complete pair that was fresh at the decision but
+        # aged past the policy lifetime before publication must be refused.
+        expired_observed = observed - timedelta(minutes=TTL_MINUTES + 15)
+        expired_snapshot = _scalar(
+            conn,
+            """INSERT INTO odds_snapshots (match_id, source_system, bookmaker_code,
+                      market_type, selection_type, decimal_price, market_status,
+                      source_snapshot_id, source_observed_at, as_of, ingested_at, odds_origin)
+               VALUES (%s, 'ODDSPAPI', 'EXPIRED_BOOK', 'MATCH_WINNER', %s, 2.00, 'OPEN',
+                       'neg-expired', %s, %s, %s, 'SYNTHETIC')
+               RETURNING odds_snapshot_id""",
+            (match_id, "PLAYER_1" if side == 1 else "PLAYER_2", expired_observed,
+             expired_observed, expired_observed))
+        expired_decision = _scalar(
+            conn,
+            """INSERT INTO decisions (match_id, signal_type, decision_status, reason_code,
+                      market_type, selection_type, selection_side, consensus_probability,
+                      consensus_fair_odds, market_decimal_price, sharp_reference_price,
+                      min_acceptable_odds, price_source_system, price_bookmaker_code,
+                      devig_method, devig_fair_odds, edge_pct, active_agent_count,
+                      abstaining_agent_count, directional_disagreement, model_version,
+                      feature_version, as_of, prediction_locked_at, prediction_run_id,
+                      manager_consensus_result_id, market_policy_version_id,
+                      snapshot_lineage_hash)
+               VALUES (%s, 'TYPE_A_MODEL_EDGE', 'BET', 'NONE', 'MATCH_WINNER', %s, %s, %s,
+                       1.900000, 2.000000, 2.000000, 1.900000, 'ODDSPAPI', 'EXPIRED_BOOK',
+                       'POWER', 1.850000, 0.050000, %s, %s, FALSE, 'JOURNEY_V1',
+                       'JOURNEY_FEATURES_V1', %s, %s, %s, %s, %s, 'neg-expired-lineage')
+               RETURNING decision_id""",
+            (match_id, "PLAYER_1" if side == 1 else "PLAYER_2", side, manager[3],
+             manager[4], manager[5], expired_observed, expired_observed,
+             slate.prediction_run_id, manager[6], market_policy_id))
+        conn.execute(
+            """INSERT INTO decision_odds_snapshots (decision_id, odds_snapshot_id, snapshot_role)
+               VALUES (%s, %s, 'OFFERED_SELECTION')""", (expired_decision, expired_snapshot))
+        for role, ref in zip(("REFERENCE_PLAYER_1", "REFERENCE_PLAYER_2"), reference_ids):
+            conn.execute(
+                """INSERT INTO decision_odds_snapshots (decision_id, odds_snapshot_id, snapshot_role)
+                   VALUES (%s, %s, %s)""", (expired_decision, ref, role))
+        try:
+            publish_new_bet_decision(conn, decision_id=expired_decision,
+                                     published_at=observed)
+            expired_reason = None
+        except PublicationError as exc:
+            expired_reason = str(exc)
+
+        # HALT containment: with HALT recorded, a structurally complete decision
+        # must still be refused at the publication boundary.
+        conn.execute(
+            """INSERT INTO publication_control_events (action, source, actor, reason, created_at)
+               VALUES ('HALT', 'OPERATOR', 'isolated-journey', 'journey halt check', %s)""",
+            (observed + timedelta(minutes=20),))
+        halt_decision = _scalar(
+            conn,
+            """INSERT INTO decisions (match_id, signal_type, decision_status, reason_code,
+                      market_type, selection_type, selection_side, consensus_probability,
+                      consensus_fair_odds, market_decimal_price, sharp_reference_price,
+                      min_acceptable_odds, price_source_system, price_bookmaker_code,
+                      devig_method, devig_fair_odds, edge_pct, active_agent_count,
+                      abstaining_agent_count, directional_disagreement, model_version,
+                      feature_version, as_of, prediction_locked_at, prediction_run_id,
+                      manager_consensus_result_id, market_policy_version_id,
+                      snapshot_lineage_hash)
+               VALUES (%s, 'TYPE_A_MODEL_EDGE', 'BET', 'NONE', 'MATCH_WINNER', %s, %s, %s,
+                       1.900000, 2.050000, 2.000000, 1.900000, 'ODDSPAPI', 'JOURNEY_BOOK',
+                       'POWER', 1.850000, 0.050000, %s, %s, FALSE, 'JOURNEY_V1',
+                       'JOURNEY_FEATURES_V1', %s, %s, %s, %s, %s, 'neg-halt-lineage')
+               RETURNING decision_id""",
+            (match_id, "PLAYER_1" if side == 1 else "PLAYER_2", side, manager[3],
+             manager[4], manager[5], decision_as_of, decision_as_of,
+             slate.prediction_run_id, manager[6], market_policy_id))
+        conn.execute(
+            """INSERT INTO decision_odds_snapshots (decision_id, odds_snapshot_id, snapshot_role)
+               VALUES (%s, %s, 'OFFERED_SELECTION')""", (halt_decision, offered_snapshot))
+        for role, ref in zip(("REFERENCE_PLAYER_1", "REFERENCE_PLAYER_2"), reference_ids):
+            conn.execute(
+                """INSERT INTO decision_odds_snapshots (decision_id, odds_snapshot_id, snapshot_role)
+                   VALUES (%s, %s, %s)""", (halt_decision, ref, role))
+        try:
+            publish_new_bet_decision(conn, decision_id=halt_decision,
+                                     published_at=observed + timedelta(minutes=10))
+            halted = False
+        except PublicationHalted:
+            halted = True
+
         report["publication_containment"] = negatives
+        report["publication_containment"]["expired_offer"] = {
+            "refused": expired_reason is not None, "reason": expired_reason}
+        report["publication_containment"]["halt"] = {"refused": halted}
         assert negatives["one_sided"]["refused"]
         assert "INCOMPLETE_PAIR" in negatives["one_sided"]["reason"]
         assert negatives["other_side_suspended"]["refused"]
         assert "MARKET_SUSPENDED" in negatives["other_side_suspended"]["reason"]
+        assert report["publication_containment"]["expired_offer"]["refused"]
+        assert report["publication_containment"]["halt"]["refused"]
         still_published = _scalar(
             conn, "SELECT count(*) FROM decisions WHERE published_at IS NOT NULL")
         report["publication_containment"]["published_rows_after_negatives"] = still_published
