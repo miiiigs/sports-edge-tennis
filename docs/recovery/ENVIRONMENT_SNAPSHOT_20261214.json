@@ -1,0 +1,149 @@
+{
+ "declared_dependencies": {
+  "dev": [
+   "pytest>=8",
+   "httpx2"
+  ],
+  "requires_python": ">=3.11",
+  "runtime": [
+   "openpyxl>=3.1",
+   "psycopg[binary]>=3.2",
+   "xlrd>=2.0",
+   "fastapi>=0.110",
+   "jinja2>=3.1",
+   "uvicorn>=0.29",
+   "requests>=2.32"
+  ]
+ },
+ "generated_at_utc": "2026-12-13T18:36:46.769072+00:00",
+ "host": {
+  "cpu_count_logical": 12,
+  "disk_c": {
+   "free_gb": 133.2,
+   "total_gb": 510.8,
+   "used_gb": 377.7
+  },
+  "machine": "AMD64",
+  "node": "jonamo",
+  "os": "Windows-11-10.0.26300-SP0",
+  "python_executable": ".\\.venv\\Scripts\\python.exe",
+  "python_implementation": "CPython",
+  "python_version": "3.13.14"
+ },
+ "postgresql": {
+  "databases": [
+   "postgres",
+   "tennis_rehearsal",
+   "tennis_test"
+  ],
+  "server_version": "18.7",
+  "settings": {
+   "data_checksums": {
+    "source": "default",
+    "value": "on"
+   },
+   "default_transaction_isolation": {
+    "source": "default",
+    "value": "read committed"
+   },
+   "fsync": {
+    "source": "configuration file",
+    "value": "off"
+   },
+   "full_page_writes": {
+    "source": "configuration file",
+    "value": "off"
+   },
+   "listen_addresses": {
+    "source": "configuration file",
+    "value": "127.0.0.1"
+   },
+   "max_connections": {
+    "source": "configuration file",
+    "value": "100"
+   },
+   "password_encryption": {
+    "source": "default",
+    "value": "scram-sha-256"
+   },
+   "port": {
+    "source": "command line",
+    "value": "55441"
+   },
+   "server_version": {
+    "source": "default",
+    "value": "18.7"
+   },
+   "shared_buffers": {
+    "source": "configuration file",
+    "value": "65536"
+   },
+   "standard_conforming_strings": {
+    "source": "default",
+    "value": "on"
+   },
+   "synchronous_commit": {
+    "source": "configuration file",
+    "value": "off"
+   },
+   "wal_level": {
+    "source": "default",
+    "value": "replica"
+   }
+  }
+ },
+ "python_dependencies": [
+  "annotated-doc==0.0.7",
+  "annotated-types==0.8.0",
+  "anyio==4.16.0",
+  "certifi==2026.11.20",
+  "charset-normalizer==3.5.3",
+  "click==8.5.1",
+  "colorama==0.4.6",
+  "et_xmlfile==2.0.0",
+  "fastapi==0.168.0",
+  "h11==0.16.0",
+  "httpcore2==2.18.1",
+  "httpx2==2.18.1",
+  "idna==3.22",
+  "iniconfig==2.3.1",
+  "Jinja2==3.1.6",
+  "MarkupSafe==3.0.4",
+  "openpyxl==3.1.5",
+  "opentelemetry-api==1.46.1",
+  "packaging==26.4",
+  "pluggy==1.7.0",
+  "psycopg==3.3.10",
+  "psycopg-binary==3.3.10",
+  "pydantic==2.14.4",
+  "pydantic_core==2.50.5",
+  "Pygments==2.21.0",
+  "pytest==9.2.0",
+  "requests==2.34.2",
+  "-e git+https://github.com/miiiigs/sports-edge-tennis.git@a044ad649534db3c86f42f41daff38b0df2c09b8#egg=sports_edge_tennis",
+  "starlette==1.10.0",
+  "truststore==0.10.5",
+  "typing-inspection==0.4.5",
+  "typing_extensions==4.16.0",
+  "tzdata==2026.6",
+  "urllib3==2.8.0",
+  "uvicorn==0.56.0",
+  "xlrd==2.0.2"
+ ],
+ "repository": {
+  "branch": "recovery/dec14-source-reconstruction",
+  "commit": "a044ad649534db3c86f42f41daff38b0df2c09b8",
+  "core_autocrlf": "false",
+  "dirty": false,
+  "path": "C:\\Work\\sports-edge-tennis",
+  "remote": "https://github.com/miiiigs/sports-edge-tennis.git",
+  "tree": "ef61887294e5aaadfa627aae6e5383da3c755ec5"
+ },
+ "tooling": {
+  "docker": "absent",
+  "git": "git version 2.56.1.windows.1",
+  "node": "v26.13.1",
+  "psql": "absent",
+  "wsl": null
+ }
+}
