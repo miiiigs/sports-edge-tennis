@@ -198,7 +198,13 @@ def test_unchanged_history_keeps_warm_cache_path(db, capsys, agent):
         assert build(db, BEFORE).players
         capsys.readouterr()
         actual = build(db, AFTER)
-        assert "MODEL_CACHE_HIT" in capsys.readouterr().out
+        output = capsys.readouterr().out
+        if agent == 2:
+            # Migration 0030 disables the incremental Agent 2 cache path until a
+            # certified contested-aware checkpoint exists.
+            assert "MODEL_CACHE_BYPASS" in output
+        else:
+            assert "MODEL_CACHE_HIT" in output
         assert encode(actual) == encode(cold(db, AFTER)[0])
 
 
@@ -231,7 +237,11 @@ def test_compatible_fixture_version_committed_after_checkpoint_rebuilds(db, migr
         assert expected.players and encode(previous) != encode(expected)
         capsys.readouterr()
         actual = build(db, AFTER)
-        assert "reason=HISTORY_VISIBILITY_CHANGED" in capsys.readouterr().out
+        output = capsys.readouterr().out
+        if agent == 2:
+            assert "MODEL_CACHE_BYPASS" in output
+        else:
+            assert "reason=HISTORY_VISIBILITY_CHANGED" in output
         assert encode(actual) == encode(expected)
     finally:
         db.execute("DELETE FROM live_model_state_checkpoints")

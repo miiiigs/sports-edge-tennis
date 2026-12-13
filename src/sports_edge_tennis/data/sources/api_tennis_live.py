@@ -3,15 +3,17 @@ from __future__ import annotations
 import json
 import zlib
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Iterable, Mapping
+from zoneinfo import ZoneInfo
 
 import psycopg
 
-from ..cross_provider_reconciliation import CrossProviderIdentityAmbiguous
+from ..cross_provider_reconciliation import MAX_START_DELTA_MINUTES, CrossProviderIdentityAmbiguous
 from ..hashing import source_hash
-from ..normalize import collapse_whitespace
+from ..normalize import collapse_whitespace, matches_set_count, mentions_australian_open
 from ..repository import HistoricalRepository, MatchLocator
+from .api_tennis_round import canonical_tournament_round, explicit_qualifying_round_code
 
 SOURCE_SYSTEM = "API_TENNIS"
 SOURCE_DATASET = "api_tennis_scheduled_fixtures"
@@ -103,6 +105,7 @@ class ApiTennisFixtureRecord:
     source_record_hash: str
     source_version_hash: str
     source_record_locator: str
+    source_row_number: int
     raw_fields: dict[str, Any]
     surface: str | None = None
     round_code: str | None = None
@@ -133,6 +136,103 @@ class ApiTennisIngestOutcome:
     rejected_rows: tuple[dict[str, object], ...] = ()
 
 
+# These top-level presentation annotations are unused by fixture, result,
+# scoring, odds and point ingestion. Unknown fields stay in the comparison.
+_INCIDENTAL_FIXTURE_FIELDS = frozenset({
+    "event_test_note", "event_first_player_logo", "event_second_player_logo",
+    "first_player_logo", "second_player_logo", "tournament_logo",
+})
+
+
+def _fixture_receipt_fingerprint(row: Mapping[str, Any], *, alias: bool = False) -> str:
+    relevant = {
+        key: value for key, value in row.items()
+        if not (key in _INCIDENTAL_FIXTURE_FIELDS and (value is None or isinstance(value, str)))
+        and not (alias and key == "event_key")
+    }
+    return json.dumps(relevant, sort_keys=True, allow_nan=False)
+
+
+def _inconsistent_aliases(conn, records: list[ApiTennisFixtureRecord]) -> set[str]:
+    """Keep conflicting versions for a potential single match out of one receipt.
+
+    Compatible aliases keep their exact source IDs. Two established, different
+    canonical IDs are independent fixtures. A new alias with several plausible
+    canonical IDs needs the same conservative treatment as the reuse resolver.
+    """
+    if len(records) < 2:
+        return set()
+    known = dict(conn.execute(
+        "SELECT source_match_id, match_id FROM match_source_ids "
+        "WHERE source_system = %s AND source_match_id = ANY(%s)",
+        (SOURCE_SYSTEM, [r.source_match_id for r in records]),
+    ).fetchall())
+    by_match: dict[int, list[ApiTennisFixtureRecord]] = {}
+    by_pair: dict[tuple, list[ApiTennisFixtureRecord]] = {}
+    for r in records:
+        if r.source_match_id in known:
+            by_match.setdefault(known[r.source_match_id], []).append(r)
+        key = (r.tournament_source_id, r.season_year, r.tour_scope, r.competition_tier,
+               tuple(sorted((r.first_player_source_id, r.second_player_source_id))))
+        by_pair.setdefault(key, []).append(r)
+    ambiguous: set[str] = set()
+
+    def compare_group(group: list[ApiTennisFixtureRecord]) -> None:
+        if len(group) < 2:
+            return
+        mapped_ids = {known[r.source_match_id] for r in group if r.source_match_id in known}
+        if len(mapped_ids) > 1:
+            ambiguous.update(r.source_match_id for r in group if r.source_match_id not in known)
+            return
+        try:
+            versions = {_fixture_receipt_fingerprint(r.raw_fields, alias=True) for r in group}
+        except (TypeError, ValueError):
+            ambiguous.update(r.source_match_id for r in group)
+            return
+        if len(versions) > 1:
+            ambiguous.update(r.source_match_id for r in group)
+
+    for group in by_match.values():
+        compare_group(group)
+    tolerance = timedelta(minutes=MAX_START_DELTA_MINUTES)
+    for participants in by_pair.values():
+        current: list[ApiTennisFixtureRecord] = []
+        for r in sorted(participants, key=lambda x: x.match_start_at):
+            if current and r.match_start_at - current[-1].match_start_at > tolerance:
+                compare_group(current)
+                current = []
+            current.append(r)
+        compare_group(current)
+    return ambiguous
+
+
+def _conflicting_batch_ids(rows: list[Mapping[str, Any]]) -> set[str]:
+    """Retain uncertainty for one event with differing rows in one receipt.
+
+    Compare JSON after the configured ingestion normalization. No supplier
+    sequence is available to order different rows in the same response.
+    """
+    first_rows: dict[str, Mapping[str, Any]] = {}
+    first_json: dict[str, str] = {}
+    conflicting: set[str] = set()
+    for row in rows:
+        event_id = _safe_str(row.get("event_key"))
+        if event_id is None or event_id in conflicting:
+            continue
+        if event_id not in first_rows:
+            first_rows[event_id] = row
+            continue
+        try:
+            if event_id not in first_json:
+                first_json[event_id] = _fixture_receipt_fingerprint(first_rows[event_id])
+            if _fixture_receipt_fingerprint(row) != first_json[event_id]:
+                conflicting.add(event_id)
+        except (TypeError, ValueError):
+            # Non-JSON duplicates cannot be demonstrated identical.
+            conflicting.add(event_id)
+    return conflicting
+
+
 def parse_api_tennis_fixtures(
     fixtures: Iterable[Mapping[str, Any]],
     *,
@@ -141,9 +241,18 @@ def parse_api_tennis_fixtures(
     records: list[ApiTennisFixtureRecord] = []
     rejected_rows: list[dict[str, object]] = []
     observed_received_at = _aware_utc(received_at, field_name="received_at")
-    for row_number, fixture in enumerate(fixtures, start=1):
+    fixture_rows = list(fixtures)
+    conflicts = _conflicting_batch_ids(fixture_rows)
+    accepted_ids: set[str] = set()
+    for row_number, fixture in enumerate(fixture_rows, start=1):
         try:
-            records.append(_parse_fixture(fixture, row_number=row_number, received_at=observed_received_at))
+            record = _parse_fixture(fixture, row_number=row_number, received_at=observed_received_at)
+            if record.source_match_id in conflicts:
+                raise ApiTennisSourceAError("conflicting_fixture_in_receipt")
+            if record.source_match_id in accepted_ids:
+                raise ApiTennisSourceAError("duplicate_fixture_in_receipt")
+            accepted_ids.add(record.source_match_id)
+            records.append(record)
         except ApiTennisSourceAError as exc:
             rejected = {
                 "row_number": row_number,
@@ -183,6 +292,13 @@ def ingest_api_tennis_source_a_fixtures(
             status=status,
             rejected_rows=tuple(rejected_rows),
         )
+
+    ambiguous = _inconsistent_aliases(conn, records)
+    if ambiguous:
+        rejected_rows.extend({"row_number": r.source_row_number, "event_key": r.source_match_id,
+                              "reason": "conflicting_event_aliases_in_receipt"}
+                             for r in records if r.source_match_id in ambiguous)
+        records = [r for r in records if r.source_match_id not in ambiguous]
 
     ingest_run_id = _start_ingest_run(conn, received_at=_aware_utc(received_at, field_name="received_at"))
     repository = HistoricalRepository(conn, ingest_run_id)
@@ -292,26 +408,38 @@ def _parse_fixture(
     source_observed_at = _source_observed_at(fixture, received_at)
     surface = _surface(_optional_text_any(fixture, ("surface", "event_surface")))
     round_code = _optional_text_any(fixture, ("round", "event_round", "round_code"))
-    normalized_tournament = _normalize_token(tournament_name)
-    if match_start_at.year >= 2028 and "australian open" in normalized_tournament:
+    titles = [
+        _normalize_token(name)
+        for field in ("tournament_name", "event_tournament_name")
+        if (name := _optional_text(fixture, field)) is not None
+    ]
+    # A provider round may itself name the competition. Use that signal only
+    # to detect a conflict; canonical event identity must come from the titles.
+    round_label = _optional_text(fixture, "tournament_round") or ""
+    ao_mentioned = any(mentions_australian_open(name) for name in [*titles, round_label])
+    ao_local_day = match_start_at.astimezone(ZoneInfo("Australia/Melbourne")).date() if ao_mentioned else None
+    if ao_local_day is not None and ao_local_day.year >= 2028:
         # The 2027 rules are edition-specific. A later AO edition needs its own
         # reviewed contract; never fall back to a silent BO3 default.
         raise ApiTennisSourceAError("ao_future_edition_unverified")
-    if match_start_at.year == 2027 and "australian open" in normalized_tournament:
-        canonical_name = _AO_REVIEWED_ALIASES.get(normalized_tournament)
-        if canonical_name is None:
+    if ao_local_day is not None and ao_local_day.year == 2027:
+        named_round_header, separator, _ = round_label.rpartition(" - ")
+        if separator:
+            titles.append(_normalize_token(named_round_header))
+        if any(title not in _AO_REVIEWED_ALIASES for title in titles):
             raise ApiTennisSourceAError("ao_2027_unverified_tournament_alias")
         # A reviewed future-edition contract, not a generic guess from a name
         # or a missing provider field. Unrecognised rounds and contradictions
         # must remain visible as rejected rows, never silently become BO3.
-        tournament_name = canonical_name
+        tournament_name = _AO_CANONICAL_NAME
         if tour_scope != "ATP_MAIN" or competition_tier not in {"ATP_TOUR", "GRAND_SLAM"}:
             raise ApiTennisSourceAError("ao_2027_competition_conflict")
         if surface is None:
             # The AO is a hard-court event in every stored edition. This is a
             # reviewed identity fact, not a guess about an arbitrary surface.
             surface = "HARD"
-        if surface != "HARD":
+        supplied_surfaces = (_optional_text(fixture, key) for key in ("surface", "event_surface"))
+        if any(_surface(value) != "HARD" for value in supplied_surfaces if value is not None):
             raise ApiTennisSourceAError("ao_2027_surface_conflict")
         normalized_round = (round_code or "").strip().upper()
         for field in ("round", "event_round", "round_code"):
@@ -337,11 +465,28 @@ def _parse_fixture(
             supplied_tier = fixture.get(field)
             if supplied_tier not in (None, "") and str(supplied_tier).strip().upper().replace(" ", "_") not in {"ATP_TOUR", "GRAND_SLAM"}:
                 raise ApiTennisSourceAError("ao_2027_competition_conflict")
+        # A provider qualifying-final can be labelled simply Final. Its number
+        # depends on the draw depth. Only compare explicit qualifying stages or
+        # main-draw suffixes on a main draw; preserve the compatibility mapping.
+        provider_round = fixture.get("tournament_round")
+        explicit_stage = explicit_qualifying_round_code(provider_round)
+        if explicit_stage is not None:
+            if not qualifying_flag or (explicit_stage != "QUAL" and explicit_stage != normalized_round):
+                raise ApiTennisSourceAError("ao_2027_round_conflict")
+        elif not qualifying_flag:
+            main_stage = canonical_tournament_round(provider_round)
+            if main_stage is not None and main_stage != normalized_round:
+                raise ApiTennisSourceAError("ao_2027_round_conflict")
         round_code = normalized_round
         for field in ("best_of_sets", "event_best_of_sets"):
             supplied = fixture.get(field)
-            if supplied not in (None, "") and _best_of_sets(supplied) != best_of_sets:
+            if supplied not in (None, "") and not matches_set_count(supplied, best_of_sets):
                 raise ApiTennisSourceAError("ao_2027_match_format_conflict")
+        # Published Melbourne-local windows are provisional. A schedule change
+        # outside them needs a new reviewed edition rule before forecasting.
+        first_day, last_day = (11, 16) if qualifying_flag else (17, 31)
+        if not date(2027, 1, first_day) <= ao_local_day <= date(2027, 1, last_day):
+            raise ApiTennisSourceAError("ao_2027_outside_announced_draw_window")
         competition_tier = "GRAND_SLAM"
     else:
         best_of_sets = _best_of_sets(fixture.get("best_of_sets") or fixture.get("event_best_of_sets"))
@@ -390,6 +535,7 @@ def _parse_fixture(
         source_record_hash=record_hash,
         source_version_hash=record_hash,
         source_record_locator=f"api_tennis:event_key:{source_match_id}:row:{row_number}",
+        source_row_number=row_number,
         raw_fields=raw_fields,
         surface=surface,
         round_code=round_code,
@@ -529,6 +675,23 @@ def _ensure_existing_event_identity(
     conn: psycopg.Connection,
     record: ApiTennisFixtureRecord,
 ) -> None:
+    if record.season_year == 2027:
+        # The repository prefers reviewed corrections, then stored source IDs.
+        # Reject a contradictory name before persistence creates unrelated rows.
+        bound = conn.execute(
+            """SELECT canonical_name FROM tournaments WHERE tournament_id = COALESCE(
+                (SELECT canonical_tournament_id FROM tournament_identity_corrections
+                 WHERE source_system = %s AND source_tournament_id = %s),
+                (SELECT tournament_id FROM tournament_source_ids
+                 WHERE source_system = %s AND source_tournament_id = %s))""",
+            (SOURCE_SYSTEM, record.tournament_source_id, SOURCE_SYSTEM, record.tournament_source_id),
+        ).fetchone()
+        if bound is not None:
+            incoming_is_ao = record.tournament_name == _AO_CANONICAL_NAME
+            bound_is_ao = mentions_australian_open(bound[0])
+            canonical_agrees = _normalize_token(bound[0]) == _normalize_token(_AO_CANONICAL_NAME)
+            if incoming_is_ao != bound_is_ao or (incoming_is_ao and not canonical_agrees):
+                raise ApiTennisSourceAError("ao_2027_tournament_binding_conflict")
     existing = conn.execute(
         """
         SELECT

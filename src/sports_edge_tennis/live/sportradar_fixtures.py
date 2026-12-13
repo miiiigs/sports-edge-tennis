@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Mapping, Sequence
 
+from sports_edge_tennis.data.normalize import matches_set_count, mentions_australian_open
 from sports_edge_tennis.live.sportradar_probe import normalize_sportradar_surface
 
 
@@ -214,16 +215,19 @@ def parse_summary(
     )
     surface = normalize_sportradar_surface(raw_surface) if raw_surface else None
 
+    ao_2027 = match_start_at.year == 2027 and mentions_australian_open(competition_name)
     mode = context.get("mode")
     raw_best_of = mode.get("best_of") if isinstance(mode, Mapping) else None
     if raw_best_of in (None, ""):
         # Never turn an AO 2027 missing provider format into an apparently
         # valid BO3 match. Provider-specific round/identity mapping is not
         # yet verified; quarantine rather than infer a replacement format.
-        if match_start_at.year == 2027 and "australian open" in competition_name.casefold():
+        if ao_2027:
             raise SportradarFixtureError("ao_2027_unverified_match_format")
         best_of_sets = 3
     else:
+        if ao_2027 and not any(matches_set_count(raw_best_of, expected) for expected in (3, 5)):
+            raise SportradarFixtureError("invalid_best_of_sets")
         try:
             best_of_sets = int(raw_best_of)
         except (TypeError, ValueError) as exc:
@@ -248,7 +252,7 @@ def parse_summary(
         or bool(round_code and "qual" in round_code.casefold())
     )
 
-    if match_start_at.year == 2027 and "australian open" in competition_name.casefold():
+    if ao_2027:
         if competition_tier != "GRAND_SLAM" or tour_scope != "ATP_MAIN":
             raise SportradarFixtureError("ao_2027_competition_conflict")
         # Unreviewed aliases and provider rounds are not promoted to canonical

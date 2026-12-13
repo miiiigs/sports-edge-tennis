@@ -21,6 +21,7 @@ from psycopg.pq import TransactionStatus
 REFERENCE_RELATIONS = tuple(sorted((
     "agent_config_versions", "manager_policy_versions",
     "ingest_runs", "match_result_observations", "match_stat_observations",
+    "source_stat_receipt_history",
     "match_versions", "match_version_sources", "matches",
     "match_source_ids", "provider_fixture_metadata",
     "model_identity_bridge_events", "players", "player_source_ids",

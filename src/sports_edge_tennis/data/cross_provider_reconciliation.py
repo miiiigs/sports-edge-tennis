@@ -536,28 +536,30 @@ def _bounded_candidate_rows(
     assert incoming.match_start_at is not None
     return conn.execute(
         """
-        WITH latest AS (
-            SELECT DISTINCT ON (mv.match_id)
-                mv.match_id,
-                mv.player_1_id,
-                mv.player_2_id,
-                mv.match_start_at,
-                mv.tour_scope::text AS tour_scope,
-                mv.competition_tier::text AS competition_tier
+        WITH candidate_ids AS (
+            SELECT DISTINCT mv.match_id
             FROM match_versions mv
-            WHERE mv.match_start_at IS NOT NULL
-              AND mv.match_start_at
-                  BETWEEN %(start)s - (%(search)s * INTERVAL '1 minute')
-                      AND %(start)s + (%(search)s * INTERVAL '1 minute')
-              AND (
-                  (mv.player_1_id = %(p1)s AND mv.player_2_id = %(p2)s)
-                  OR (mv.player_1_id = %(p2)s AND mv.player_2_id = %(p1)s)
-              )
-            ORDER BY
-                mv.match_id,
-                mv.as_of DESC,
-                mv.source_observed_at DESC,
-                mv.match_version_id DESC
+            WHERE mv.match_start_at BETWEEN %(start)s - (%(search)s * INTERVAL '1 minute')
+                                        AND %(start)s + (%(search)s * INTERVAL '1 minute')
+              AND ((mv.player_1_id = %(p1)s AND mv.player_2_id = %(p2)s)
+                OR (mv.player_1_id = %(p2)s AND mv.player_2_id = %(p1)s))
+        ), latest AS (
+            -- Limit the ID search with the existing window, then read the latest
+            -- visible version of each whole fixture. A superseded version must
+            -- never become current merely because its replacement moved away.
+            SELECT v.* FROM candidate_ids c
+            CROSS JOIN LATERAL (
+                SELECT mv.match_id, mv.player_1_id, mv.player_2_id, mv.match_start_at,
+                       mv.tour_scope::text AS tour_scope,
+                       mv.competition_tier::text AS competition_tier
+                FROM match_versions mv WHERE mv.match_id = c.match_id
+                ORDER BY mv.as_of DESC, mv.source_observed_at DESC, mv.match_version_id DESC
+                LIMIT 1
+            ) v
+            WHERE v.match_start_at BETWEEN %(start)s - (%(search)s * INTERVAL '1 minute')
+                                       AND %(start)s + (%(search)s * INTERVAL '1 minute')
+              AND ((v.player_1_id = %(p1)s AND v.player_2_id = %(p2)s)
+                OR (v.player_1_id = %(p2)s AND v.player_2_id = %(p1)s))
         )
         SELECT
             latest.match_id,

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = json.loads((ROOT / "db/migrations/manifest.json").read_text())["migrations"]
 BY_VERSION = {entry["version"]: entry for entry in MANIFEST}
 
-NEW_VERSIONS = ("0027", "0028", "0029")
+NEW_VERSIONS = ("0027", "0028", "0029", "0030")
 
 
 def _apply(conn, path: str) -> None:

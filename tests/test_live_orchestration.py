@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace as NS
 
@@ -22,8 +22,7 @@ from sports_edge_tennis.live.orchestrator import (
 from sports_edge_tennis.live.transport import TransportError
 from sports_edge_tennis.odds.persistence import insert_bookmaker_mapping
 
-
-FIXED = datetime(2026, 9, 4, 12, 0, 0, tzinfo=timezone.utc)
+FIXED = datetime(2026, 9, 4, 12, 0, 0, tzinfo=UTC)
 SLATE = date(2026, 9, 5)
 
 
@@ -73,7 +72,8 @@ class Recorder:
         return result
 
 
-def _run(*, consensus_ids, board_payload=None, recorder=None, pinnapi_key="K", build_entries=None):
+def _run(*, consensus_ids, board_payload=None, recorder=None, pinnapi_key="K", build_entries=None,
+         ingest_fixtures=None):
     fetch_calls = []
 
     def fetch_fixtures(key, slate):
@@ -110,7 +110,7 @@ def _run(*, consensus_ids, board_payload=None, recorder=None, pinnapi_key="K", b
         pinnapi_key=pinnapi_key,
         preflight=lambda conn: None,
         fetch_fixtures=fetch_fixtures,
-        ingest_fixtures=lambda conn, fixtures, received_at: _ingest_outcome([1001]),
+        ingest_fixtures=ingest_fixtures or (lambda conn, fixtures, received_at: _ingest_outcome([1001])),
         run_slate=lambda conn, ids, as_of: _run_outcome(),
         load_consensus=load_consensus,
         fetch_board=fetch_board,
@@ -475,8 +475,8 @@ def _insert_match(conn):
         (tid,),
     )
     mid = _fetchval(conn, "INSERT INTO matches (tournament_edition_id) VALUES (%s) RETURNING match_id", (eid,))
-    start = datetime(2026, 9, 5, 13, 10, 0, tzinfo=timezone.utc)
-    observed = datetime(2026, 9, 4, 10, 0, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 9, 5, 13, 10, 0, tzinfo=UTC)
+    observed = datetime(2026, 9, 4, 10, 0, 0, tzinfo=UTC)
     _fetchval(
         conn,
         """
@@ -525,7 +525,7 @@ def test_end_to_end_sharp_persists_and_no_player_lineage(db: psycopg.Connection)
         mapping_version=1,
         bookmaker_code="PINNACLE",
         normalization_class="SHARP",
-        effective_from=datetime(2026, 9, 1, 0, 0, 0, tzinfo=timezone.utc),
+        effective_from=datetime(2026, 9, 1, 0, 0, 0, tzinfo=UTC),
     )
 
     def fetch_fixtures(key, slate):
@@ -730,3 +730,51 @@ def test_dec10_rejected_fixture_slates_do_not_claim_complete_coverage(
     assert calls==ids
     assert result.pinnapi_requests==0
     assert result.fixture_unsupported_statuses==((("1",unknown),) if unknown else ())
+
+
+def test_failed_ingest_is_isolated_and_continues_on_existing_fixtures(monkeypatch):
+    from sports_edge_tennis.live import orchestrator
+
+    monkeypatch.setattr(
+        orchestrator,
+        "_existing_prematch_targets",
+        lambda conn, *, as_of: [
+            NS(
+                match_id=1001,
+                match_status="SCHEDULED",
+                match_start_at=FIXED + timedelta(hours=2),
+            )
+        ],
+    )
+
+    def failed_ingest(conn, fixtures, received_at):
+        raise ValueError("whole acquisition batch rejected")
+
+    result, fetch_calls, _ = _run(
+        consensus_ids=(), ingest_fixtures=failed_ingest, build_entries=lambda *a, **k: []
+    )
+    assert result.status == "LIVE_MVP_DEGRADED_INGEST_CONTINUITY"
+    assert result.target_count == 1
+    assert "degraded_ingest_continuity=ValueError" in result.notes
+    assert result.fixture_rows_seen == 0
+    assert fetch_calls == []
+
+
+def test_failed_ingest_without_existing_fixtures_is_typed_and_empty(monkeypatch):
+    from sports_edge_tennis.live import orchestrator
+
+    monkeypatch.setattr(orchestrator, "_existing_prematch_targets", lambda conn, *, as_of: [])
+
+    def failed_ingest(conn, fixtures, received_at):
+        raise RuntimeError("provider returned only rejected rows")
+
+    result, _, _ = _run(
+        consensus_ids=(), ingest_fixtures=failed_ingest, build_entries=lambda *a, **k: []
+    )
+    assert result.status == "LIVE_MVP_INGEST_FAILED_NO_TARGETS"
+    assert result.target_count == 0
+    assert result.prediction_run_id is None
+
+
+def test_unsupported_event_status_counts_accepts_an_absent_outcome():
+    assert unsupported_event_status_counts(None) == ()

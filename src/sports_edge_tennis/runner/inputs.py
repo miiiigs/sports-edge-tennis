@@ -128,6 +128,21 @@ def _agent2_full_snapshot(conn: psycopg.Connection, cutoff: datetime):
     return snapshot, len(observations)
 
 
+def _authority_schema_present(conn: psycopg.Connection) -> bool:
+    """Whether migration 0030 is applied on this connection's database.
+
+    Cache-path unit doubles without SQL support represent a pre-0030 runner;
+    production always supplies a real connection.
+    """
+    try:
+        row = conn.execute(
+            "SELECT to_regclass('public.source_stat_receipt_history')"
+        ).fetchone()
+    except (AttributeError, TypeError):
+        return False
+    return row[0] is not None
+
+
 def build_agent2_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
     cutoff = utc_history_instant(cutoff)
     # Capture before any history query or cache validation. A concurrent
@@ -135,12 +150,22 @@ def build_agent2_history_snapshot(conn: psycopg.Connection, cutoff: datetime):
     visibility_counts = capture_history_visibility(
         conn, cutoff=cutoff, include_match_stats=True,
     )
-    checkpoint = load_checkpoint(
+    # Safe first release under migration 0030: rebuild both player histories and
+    # the shared population priors. An incremental checkpoint captured before
+    # contested receipts existed cannot certify that a contested fixture was
+    # excluded, so it is never reused on the new schema.
+    authority_schema = _authority_schema_present(conn)
+    checkpoint = None if authority_schema else load_checkpoint(
         conn,
         checkpoint_key=AGENT2_CACHE_KEY,
         model_version=AGENT2_DEFAULT_CONFIG.model_version,
         feature_version=AGENT2_DEFAULT_CONFIG.feature_version,
     )
+    if authority_schema:
+        print(
+            f"MODEL_CACHE_BYPASS key={AGENT2_CACHE_KEY} reason=SOURCE_AUTHORITY_FULL_REBUILD",
+            flush=True,
+        )
     snapshot = None
     observation_count = 0
     if checkpoint is not None and utc_history_instant(checkpoint.checkpoint_cutoff) < cutoff:

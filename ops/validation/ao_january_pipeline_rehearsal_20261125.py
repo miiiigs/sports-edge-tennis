@@ -122,6 +122,23 @@ def main(argv=None) -> int:
                 "",
             )
             setup.execute(migration_sql)
+        # Derived checkpoint state is runtime-provisioned, not a migration.
+        from sports_edge_tennis.runner.live_model_cache import (
+            ensure_live_model_checkpoint_table,
+        )
+
+        ensure_live_model_checkpoint_table(setup)
+        # Private isolated sink only: the rehearsal needs an explicit local
+        # ENABLE; production HALT is never read or changed by this script.
+        setup.execute(
+            """
+            INSERT INTO publication_control_events
+                (action, source, actor, reason, created_at)
+            VALUES ('ENABLE', 'OPERATOR', 'isolated-rehearsal',
+                    'private delivery sink for AO pipeline rehearsal', %s)
+            """,
+            (FIXTURE_TIME,),
+        )
 
     with psycopg.connect(dsn, autocommit=True) as conn:
         conn.execute("SET search_path TO public")
@@ -377,6 +394,41 @@ def main(argv=None) -> int:
                 market_policy_id,
             ),
         )
+        evidence_at = FIXTURE_TIME + timedelta(hours=2, minutes=45)
+        for role, selection, price in (
+            ("OFFERED_SELECTION", "PLAYER_1" if selected_side == 1 else "PLAYER_2", 2.00),
+            ("REFERENCE_PLAYER_1", "PLAYER_1", 1.80),
+            ("REFERENCE_PLAYER_2", "PLAYER_2", 2.10),
+        ):
+            snapshot_id = conn.execute(
+                """
+                INSERT INTO odds_snapshots (
+                    match_id, source_system, bookmaker_code, market_type,
+                    selection_type, line_value, decimal_price, market_status,
+                    source_snapshot_id, source_record_hash, source_observed_at,
+                    as_of, ingested_at, odds_origin
+                ) VALUES (%s, %s, %s, 'MATCH_WINNER',
+                          %s, NULL, %s, 'OPEN', %s, %s, %s, %s, %s, 'SYNTHETIC')
+                RETURNING odds_snapshot_id
+                """,
+                (match_id,
+                 "REHEARSAL" if role == "OFFERED_SELECTION" else "REHEARSAL_REF",
+                 "REHEARSAL_BOOK" if role == "OFFERED_SELECTION"
+                 else "REHEARSAL_REF_BOOK",
+                 selection, price,
+                 "rehearsal-offered" if role == "OFFERED_SELECTION"
+                 else "rehearsal-reference-pair",
+                 f"rehearsal-hash-{role}", evidence_at, evidence_at, evidence_at),
+            ).fetchone()[0]
+            conn.execute(
+                """
+                INSERT INTO decision_odds_snapshots
+                    (decision_id, odds_snapshot_id, snapshot_role)
+                VALUES (%s, %s, %s)
+                """,
+                (decision_id, snapshot_id, role),
+            )
+
         published_at = publish_new_bet_decision(
             conn,
             decision_id=decision_id,

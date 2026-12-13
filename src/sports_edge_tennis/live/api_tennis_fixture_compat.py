@@ -24,10 +24,14 @@ from typing import Any, Callable, Iterable, Mapping
 
 import psycopg
 
-from sports_edge_tennis.data.normalize import normalize_tournament_identity
+from sports_edge_tennis.data.normalize import mentions_australian_open, normalize_tournament_identity
 from sports_edge_tennis.data.sources.api_tennis_live import (
     ApiTennisIngestOutcome,
     ingest_api_tennis_source_a_fixtures,
+)
+from sports_edge_tennis.data.sources.api_tennis_round import (
+    canonical_tournament_round,
+    explicit_qualifying_round_code,
 )
 from sports_edge_tennis.live.credentials import load_secret
 from sports_edge_tennis.live.transport import TransportError, fetch_api_tennis_draw
@@ -42,35 +46,6 @@ _SUPPORTED_SURFACES = {
     "clay": "Clay",
     "grass": "Grass",
     "carpet": "Carpet",
-}
-_ROUND_SUFFIX_MAP = {
-    "final": "F",
-    "semi-finals": "SF",
-    "quarter-finals": "QF",
-    "1/8-finals": "R16",
-    "1/16-finals": "R32",
-    "1/32-finals": "R64",
-    "1/64-finals": "R128",
-}
-#: Reviewed provider round-word suffixes for explicit qualification stages.
-_QUALIFYING_ROUND_SUFFIX_TOKENS = {
-    "q1": "Q1",
-    "qualifying 1": "Q1",
-    "qualifying round 1": "Q1",
-    "1st qualifying round": "Q1",
-    "first qualifying round": "Q1",
-    "q2": "Q2",
-    "qualifying 2": "Q2",
-    "qualifying round 2": "Q2",
-    "2nd qualifying round": "Q2",
-    "second qualifying round": "Q2",
-    "q3": "Q3",
-    "qualifying 3": "Q3",
-    "qualifying round 3": "Q3",
-    "3rd qualifying round": "Q3",
-    "third qualifying round": "Q3",
-    "qual": "QUAL",
-    "qualifying": "QUAL",
 }
 #: Bracket depth of a main-draw round label measured from the final (final == 1).
 _MAIN_DRAW_ROUND_DEPTH = {
@@ -157,28 +132,6 @@ def normalize_api_tennis_upcoming_status(
     return normalized
 
 
-def _round_suffix(value: Any) -> str | None:
-    raw = _text(value)
-    if not raw:
-        return None
-    return raw.rsplit(" - ", 1)[-1].strip().casefold()
-
-
-def _canonical_tournament_round(value: Any) -> str | None:
-    suffix = _round_suffix(value)
-    if suffix is None:
-        return None
-    return _ROUND_SUFFIX_MAP.get(suffix)
-
-
-def _explicit_qualifying_round_code(value: Any) -> str | None:
-    """Return a canonical qualifying code when the raw round names one exactly."""
-    suffix = _round_suffix(value)
-    if suffix is None:
-        return None
-    return _QUALIFYING_ROUND_SUFFIX_TOKENS.get(suffix)
-
-
 def _provider_bool(value: Any) -> bool | None:
     if isinstance(value, bool):
         return value
@@ -233,7 +186,8 @@ def normalize_api_tennis_fixture_rounds(
     the provider only supplies main-draw-style labels for a qualifying bracket,
     the code is derived from the bracket depth relative to the final, so a
     two-round qualifying yields ``Q1`` (first round) and ``Q2`` (final round)
-    instead of ``SF``/``F``.
+    instead of ``SF``/``F``. The 2027 Australian Open requires an explicit
+    qualifying stage because a daily batch can contain a partial bracket.
     """
     rows = [dict(fixture) for fixture in fixtures]
 
@@ -248,9 +202,9 @@ def normalize_api_tennis_fixture_rounds(
         base_code: str | None = None
         explicit_code: str | None = None
         if not has_explicit_round:
-            explicit_code = _explicit_qualifying_round_code(row.get("tournament_round"))
+            explicit_code = explicit_qualifying_round_code(row.get("tournament_round"))
             if explicit_code is None:
-                base_code = _canonical_tournament_round(row.get("tournament_round"))
+                base_code = canonical_tournament_round(row.get("tournament_round"))
         planned.append((row, has_explicit_round, qualifying, base_code, explicit_code))
         if (
             not has_explicit_round
@@ -285,6 +239,13 @@ def normalize_api_tennis_fixture_rounds(
             continue
         if not qualifying:
             row["round_code"] = base_code
+            continue
+        if _text(row.get("event_date")).startswith("2027-") and any(
+            mentions_australian_open(_text(row.get(field)))
+            for field in ("tournament_name", "event_tournament_name", "tournament_round")
+        ):
+            # Neighbours in an incomplete daily batch cannot establish the stage.
+            # Leave it unresolved for Source A to quarantine.
             continue
         depth = _MAIN_DRAW_ROUND_DEPTH.get(base_code)
         total = group_depth.get(_qualifying_group_key(row), 0)

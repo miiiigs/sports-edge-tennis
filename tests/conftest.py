@@ -1,14 +1,13 @@
+import json
 import os
 import shutil
 import subprocess
-import json
 import sys
 from pathlib import Path
 
 import psycopg
 import pytest
 from psycopg import sql
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
@@ -17,6 +16,14 @@ POSTGRES_DSN = os.environ.get("TEST_POSTGRES_DSN") or os.environ.get("DATABASE_U
 
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
+
+# Tests that spawn ``python ops/validation/...`` inherit the environment. The
+# package is not installed in the disposable checkout, so make the source root
+# explicit for every child process instead of relying on the caller's shell.
+_children_path = os.environ.get("PYTHONPATH", "")
+if str(SRC_ROOT) not in _children_path.split(os.pathsep):
+    os.environ["PYTHONPATH"] = os.pathsep.join(
+        part for part in (_children_path, str(SRC_ROOT)) if part)
 
 
 def _run_psql(dsn: str, sql_path: Path) -> None:
@@ -65,6 +72,17 @@ def _repair_input_generation_triggers(conn: psycopg.Connection) -> None:
         "SELECT to_regclass('public.input_generation_revisions')"
     ).fetchone()[0] is None:
         return
+    # Migration 0030 registers the source-stat receipt ledger. Suites that roll
+    # 0029 down and back up lose that single registration row because the whole
+    # counter table is replaced. Restore exactly the relation the applied 0030
+    # migration owns; never invent a registration for any other relation.
+    if conn.execute(
+        "SELECT to_regclass('public.source_stat_receipt_history')"
+    ).fetchone()[0] is not None:
+        conn.execute(
+            "INSERT INTO input_generation_revisions (relation_name) "
+            "VALUES ('source_stat_receipt_history') ON CONFLICT DO NOTHING"
+        )
     missing = conn.execute(
         """
         SELECT r.relation_name
@@ -156,6 +174,23 @@ def _reset_db(conn: psycopg.Connection) -> None:
     # policy row written by another suite survives the reset and makes the
     # reference preflight measure fixture residue instead of its own input.
     _ensure_runtime_objects(conn)
+    # The source-integrity receipt ledger is also runtime-created. Reset it so
+    # identities restarted by this harness cannot inherit a previous case's
+    # accepted revision.
+    if conn.execute(
+        "SELECT to_regclass('public.source_stat_receipt_state')"
+    ).fetchone()[0] is not None:
+        conn.execute(
+            """
+            TRUNCATE TABLE
+                source_stat_contest,
+                source_stat_conflict_quarantine,
+                source_stat_receipt_history,
+                source_stat_receipt_state,
+                reference_invalidation_generation
+            RESTART IDENTITY
+            """
+        )
 
 
 def _ensure_runtime_objects(conn: psycopg.Connection) -> None:
@@ -212,7 +247,9 @@ def migrated_postgres(postgres_dsn: str) -> str:
     try:
         # Provision the derived cache explicitly in disposable test databases.
         # The runtime must not create schema objects as a side effect of reads/writes.
-        from sports_edge_tennis.runner.live_model_cache import ensure_live_model_checkpoint_table
+        from sports_edge_tennis.runner.live_model_cache import (
+            ensure_live_model_checkpoint_table,
+        )
 
         with psycopg.connect(postgres_dsn, autocommit=True) as conn:
             ensure_live_model_checkpoint_table(conn)

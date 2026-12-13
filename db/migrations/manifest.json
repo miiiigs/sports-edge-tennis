@@ -204,6 +204,13 @@
       "up": "db/migrations/0029_input_generation_revisions.up.sql",
       "down": "db/migrations/0029_input_generation_revisions.down.sql",
       "schema_snapshot": "db/schema/0029_input_generation_revisions.sql"
+    },
+    {
+      "version": "0030",
+      "name": "source_stat_authority",
+      "up": "db/migrations/0030_source_stat_authority.up.sql",
+      "down": "db/migrations/0030_source_stat_authority.down.sql",
+      "schema_snapshot": "db/schema/0030_source_stat_authority.sql"
     }
   ]
 }

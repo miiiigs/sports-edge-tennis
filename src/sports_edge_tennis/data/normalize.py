@@ -45,6 +45,21 @@ def normalize_person_lookup(value: str) -> str:
 _TOURNAMENT_EDITION_SUFFIXES = (" CH",)
 
 
+def mentions_australian_open(value: str) -> bool:
+    """Detect an AO label requiring review, without promoting a new alias."""
+    return re.search(r"(?<![A-Za-z0-9])(?:australian|aus)[\W_]+open(?![A-Za-z0-9])", value, re.IGNORECASE) is not None
+
+
+def matches_set_count(value: object, expected: int) -> bool:
+    """Preserve provider integer strings and exact numeric values without truncation."""
+    if isinstance(value, str):
+        try:
+            return int(value) == expected
+        except ValueError:
+            return False
+    return not isinstance(value, bool) and value == expected
+
+
 def normalize_tournament_identity(name: str) -> str:
     """Return a deterministic tournament identity key after documented suffix removal.
 

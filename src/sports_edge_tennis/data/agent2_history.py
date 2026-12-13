@@ -922,7 +922,35 @@ def load_agent2_history(
 
     rows = conn.execute(query, params).fetchall()
 
-    stat_query = """
+    # A receipt whose authoritative source order is unresolved must not feed an
+    # actionable forecast. The private writer records that state in
+    # source_stat_contest; older databases simply do not have the table.
+    contest_filter = ""
+    if conn.execute(
+        "SELECT to_regclass('public.source_stat_contest')"
+    ).fetchone()[0] is not None:
+        # Point-in-time: only decisions recorded before the history cutoff are
+        # visible, so a later contest (or its resolution) cannot rewrite what an
+        # earlier forecast could have seen. The newest recorded decision for the
+        # match decides; contest rows are written in the same transaction as the
+        # admission receipt that caused them.
+        contest_filter = """
+              AND NOT EXISTS (
+                  SELECT 1 FROM (
+                      SELECT DISTINCT ON (h.match_id, h.source_system, h.source_record_id)
+                             h.match_id, h.detail
+                      FROM source_stat_receipt_history h
+                      WHERE h.match_id = match_stat_observations.match_id
+                        AND h.created_at <= %(cutoff)s
+                        AND h.receipt_as_of <= %(cutoff)s
+                        AND h.detail ? 'contest_active'
+                      ORDER BY h.match_id, h.source_system, h.source_record_id,
+                               h.created_at DESC, h.source_stat_receipt_history_id DESC
+                  ) latest_contest
+                  WHERE latest_contest.detail->>'contest_active' = 'true'
+              )"""
+
+    stat_query = f"""
         WITH stat_cohort_candidates AS (
             SELECT
                 match_id,
@@ -941,6 +969,7 @@ def load_agent2_history(
             WHERE observation_kind = 'RAW_SOURCE'
               AND source_observed_at <= %(cutoff)s
               AND as_of <= %(cutoff)s
+              {contest_filter}
             GROUP BY
                 match_id,
                 source_system,

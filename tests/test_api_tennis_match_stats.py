@@ -5,7 +5,9 @@ from datetime import UTC, date, datetime
 import psycopg
 
 from sports_edge_tennis.data.a2_stats_coverage import A2_STATS_SKIP_REASONS
-from sports_edge_tennis.live.api_tennis_match_stats import parse_api_tennis_match_point_stats
+from sports_edge_tennis.live.api_tennis_match_stats import (
+    parse_api_tennis_match_point_stats,
+)
 from sports_edge_tennis.live.history_refresh import refresh_history_chunk
 from sports_edge_tennis.runner.live_model_cache import AGENT2_CACHE_KEY, save_checkpoint
 
@@ -69,6 +71,7 @@ def _fetch(fixtures):
 
 def test_skip_reason_contract_is_bounded_and_contains_logged_reasons():
     assert A2_STATS_SKIP_REASONS == {
+        "POINT_RECEIPT_NOT_COMPLETED",
         "MISSING_PLAYER_KEYS",
         "NO_MATCH_PERIOD_STATS",
         "FIRST_PLAYER_INCOMPLETE",
@@ -76,6 +79,9 @@ def test_skip_reason_contract_is_bounded_and_contains_logged_reasons():
         "BOTH_PLAYERS_INCOMPLETE",
         "MISSING_INGESTED_FIXTURE",
         "UNKNOWN_PARSE_GAP",
+        "CONFLICTING_STAT_RECEIPTS",
+        "CONFLICTING_PLAYER_STATS",
+        "STAT_SOURCE_ID_MISMATCH",
     }
 
 
@@ -132,10 +138,17 @@ def test_history_refresh_persists_api_tennis_stats_for_agent2(db: psycopg.Connec
         ORDER BY p.canonical_name
         """
     ).fetchall()
-    assert rows == [
-        ("Player One", 31, 10, 68, 29, 7, 2, _received(), _received()),
-        ("Player Two", 25, 11, 65, 27, 4, 3, _received(), _received()),
+    assert [row[:7] for row in rows] == [
+        ("Player One", 31, 10, 68, 29, 7, 2),
+        ("Player Two", 25, 11, 65, 27, 4, 3),
     ]
+    for row in rows:
+        observed, known = row[7], row[8]
+        assert observed == _received()
+        # Knowledge time is the actual admission clock, never backdated to the
+        # provider timestamp.
+        assert known >= _received()
+        assert known >= observed
 
     assert db.execute(
         "SELECT count(*) FROM live_model_state_checkpoints WHERE checkpoint_key = %s",

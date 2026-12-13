@@ -38,6 +38,11 @@ OWNER_ROLE = "tennis_owner"
 # Tables appended by the runtime (live cycle, settlement, backfills, repair).
 APP_INSERT_TABLES = frozenset(
     {
+        "source_stat_receipt_state",
+        "source_stat_receipt_history",
+        "source_stat_conflict_quarantine",
+        "source_stat_contest",
+        "reference_invalidation_generation",
         "a2_history_data_regimes",
         "a3_support_diagnostics",
         "agent_config_versions",
@@ -104,6 +109,9 @@ APP_INSERT_TABLES = frozenset(
 # Mutable runtime state. Everything else is append-only or reference data.
 APP_UPDATE_TABLES = frozenset(
     {
+        "source_stat_receipt_state",
+        "source_stat_contest",
+        "reference_invalidation_generation",
         "decisions",  # one-way published_at transition
         "ingest_runs",  # RUNNING -> terminal
         "live_model_state_checkpoints",  # derived cache upsert
@@ -180,6 +188,16 @@ RESEARCH_TABLES = frozenset(
         # the request ledger supports restricted read-only quota reconciliation.
         "provider_bookmaker_mappings",
         "oddspapi_request_ledger",
+        # PIT identity/model-input lineage: Agent 1/2 history reconstruction
+        # reads version sources, aliases and rating snapshots; the model policy
+        # and HALT evidence are required to reproduce an issued forecast.
+        "agent_config_versions",
+        "match_version_sources",
+        "player_alias_versions",
+        "player_aliases",
+        "player_name_versions",
+        "publication_control_events",
+        "rating_snapshots",
         "a2_history_data_regimes",
         "decision_agents",
         "decision_clv",

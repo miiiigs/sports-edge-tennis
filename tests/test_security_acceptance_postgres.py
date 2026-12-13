@@ -1083,7 +1083,44 @@ def test_private_evidence_and_generation_control_permissions(lab):
         assert owner_name == lab.plan.owner
         assert owner.execute(
             "SELECT count(*) FROM input_generation_revisions"
-        ).fetchone()[0] == 21
+        ).fetchone()[0] == 22  # 21 from 0029 + source_stat_receipt_history from 0030
+
+        # Migration 0030: the runtime owns the admission state, the restricted
+        # research role must not read or write the receipt ledger, and the
+        # dashboard has no need for it.
+        mutable = {
+            "source_stat_receipt_state",
+            "source_stat_contest",
+            "reference_invalidation_generation",
+        }
+        for table in (
+            "source_stat_receipt_state", "source_stat_receipt_history",
+            "source_stat_conflict_quarantine", "source_stat_contest",
+            "reference_invalidation_generation",
+        ):
+            assert app.execute(
+                "SELECT has_table_privilege(current_user, %s, 'INSERT')", (table,),
+            ).fetchone()[0] is True
+            assert app.execute(
+                "SELECT has_table_privilege(current_user, %s, 'UPDATE')", (table,),
+            ).fetchone()[0] is (table in mutable)
+            assert research.execute(
+                "SELECT has_table_privilege(current_user, %s, 'SELECT')", (table,)
+            ).fetchone()[0] is False
+            assert dashboard.execute(
+                "SELECT has_table_privilege(current_user, %s, 'SELECT')", (table,)
+            ).fetchone()[0] is False
+            assert research.execute(
+                "SELECT has_table_privilege(current_user, %s, 'SELECT')", (table,)
+            ).fetchone()[0] is False
+            assert dashboard.execute(
+                "SELECT has_table_privilege(current_user, %s, 'SELECT')", (table,)
+            ).fetchone()[0] is False
+        for verb in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+            assert research.execute(
+                "SELECT has_table_privilege(current_user, "
+                "'source_stat_receipt_history', %s)", (verb,),
+            ).fetchone()[0] is False
     finally:
         for conn in (owner, app, research, dashboard):
             conn.close()
