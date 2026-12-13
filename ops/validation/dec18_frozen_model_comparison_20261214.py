@@ -95,6 +95,63 @@ def _arm(rows: list[dict], key: str) -> dict:
     }
 
 
+
+BINS = ((Decimal("0.50"), Decimal("0.60")), (Decimal("0.60"), Decimal("0.70")),
+        (Decimal("0.70"), Decimal("0.80")), (Decimal("0.80"), Decimal("0.90")),
+        (Decimal("0.90"), Decimal("1.01")))
+
+
+def _confidence(probability: Decimal | None) -> Decimal | None:
+    """Selected-side confidence; ranking only, never outcome-informed."""
+    if probability is None:
+        return None
+    return probability if probability >= Decimal("0.5") else Decimal("1") - probability
+
+
+def _calibration(rows: list[dict], key: str) -> list[dict]:
+    """Reliability bins on the selected-side probability. No threshold is tuned."""
+    bins = []
+    for low, high in BINS:
+        members = []
+        for row in rows:
+            confidence = _confidence(row.get(key))
+            if confidence is None or row.get("winner_side") not in (1, 2):
+                continue
+            if low <= confidence < high:
+                members.append((confidence, row))
+        if not members:
+            continue
+        winners = sum(1 for confidence, row in members
+                      if (1 if row["winner_side"] == 1 else 2) ==
+                      (1 if row[key] >= Decimal("0.5") else 2))
+        bins.append({
+            "bin": f"{low}-{high}",
+            "n": len(members),
+            "mean_confidence": round(float(sum(c for c, _ in members) / len(members)), 6),
+            "observed_win_rate": round(winners / len(members), 6),
+            "gap": round(float(sum(c for c, _ in members) / len(members)) - winners / len(members), 6),
+        })
+    return bins
+
+
+def _equal_coverage(rows: list[dict], key: str, k: int) -> dict:
+    """Top-k by confidence among graded fixtures: same denominator for every arm.
+
+    Selection uses only the model's own confidence, never the outcome, so this is
+    an equal-coverage comparison rather than an outcome-optimised threshold.
+    """
+    ranked = [( _confidence(row.get(key)), row) for row in rows
+              if _confidence(row.get(key)) is not None and row.get("winner_side") in (1, 2)]
+    ranked.sort(key=lambda item: (-item[0], item[1]["fixture_id"]))
+    chosen = ranked[:k]
+    correct = 0
+    for confidence, row in chosen:
+        side = 1 if row[key] >= Decimal("0.5") else 2
+        correct += int(side == row["winner_side"])
+    return {"k": k, "selected": len(chosen), "correct": correct,
+            "accuracy": round(correct / len(chosen), 6) if chosen else None}
+
+
 def build(roster: list[dict], issues: list[dict], grades: list[dict],
           grade_at: str | None = None) -> dict:
     """Score the arms. ``grade_at`` keeps the replay's own grading definition."""
@@ -155,8 +212,57 @@ def build(roster: list[dict], issues: list[dict], grades: list[dict],
         a2_side = 1 if row["A2"] >= Decimal("0.5") else 2
         agreement["AGREE" if a1_side == a2_side else "DISAGREE"] += 1
 
+    by_tour: dict = {}
+    for tour in sorted({row["tour"] for row in rows if row["tour"]}):
+        subset = [row for row in rows if row["tour"] == tour]
+        manager_subset = [row for row in subset if row["manager_side"] is not None]
+        manager_graded_subset = [row for row in manager_subset
+                                 if row["winner_side"] in (1, 2)]
+        by_tour[tour] = {
+            "roster": len(subset),
+            "A1_SURFACE_ELO": _arm(subset, "A1"),
+            "A2_HIERARCHICAL_MARKOV": _arm(subset, "A2"),
+            "ACTUAL_MANAGER": {
+                "issued": len(manager_subset),
+                "graded": len(manager_graded_subset),
+                "correct": sum(1 for row in manager_graded_subset
+                               if row["manager_side"] == row["winner_side"]),
+                "accuracy": (round(sum(1 for row in manager_graded_subset
+                                       if row["manager_side"] == row["winner_side"])
+                                   / len(manager_graded_subset), 6)
+                             if manager_graded_subset else None),
+            },
+        }
+
+    # Manager equal-coverage k: the number of fixtures the shipped Manager actually
+    # issued, so every arm is measured on the same denominator without touching
+    # any outcome.
+    manager_k = len([r for r in rows if r["manager_side"] is not None])
+
     return {
         "schema": "frozen_model_comparison_v1",
+        "by_tour": by_tour,
+        "calibration": {
+            "A1_SURFACE_ELO": _calibration(rows, "A1"),
+            "A2_HIERARCHICAL_MARKOV": _calibration(rows, "A2"),
+            "ACTUAL_MANAGER": _calibration(rows, "manager_probability"),
+        },
+        "equal_coverage": {
+            "definition": ("top-k by the arm's own selected-side confidence among graded "
+                           "fixtures; k equals the Manager's issued count. No outcome and "
+                           "no evaluation-set threshold is used to choose the cut."),
+            "k": manager_k,
+            "A1_SURFACE_ELO": _equal_coverage(rows, "A1", manager_k),
+            "A2_HIERARCHICAL_MARKOV": _equal_coverage(rows, "A2", manager_k),
+            "ACTUAL_MANAGER": _equal_coverage(rows, "manager_probability", manager_k),
+        },
+        "model_picks": {
+            "status": "UNAVAILABLE_MISSING_EXECUTABLE_PRICE_EVIDENCE",
+            "note": ("Model Picks are publication-eligible selections and require an "
+                     "executable two-sided offered price at decision time. The frozen "
+                     "export carries no odds, so the arm is missing rather than zero."),
+            "issued": 0,
+        },
         "cohort": {
             "roster": len(roster),
             "issues": len(issues),

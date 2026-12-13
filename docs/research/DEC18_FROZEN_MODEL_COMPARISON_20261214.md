@@ -160,3 +160,54 @@ input exists in any supplied archive**, so a genuine same-day predictive
 comparison cannot be formed under HALT without supplier traffic, which is not
 authorised. This document therefore completes the frozen-input comparison and
 records the date-specific comparison as blocked on inputs, not on code.
+
+## 8. Equal-coverage, calibration and tour breakdown
+
+Equal coverage is defined without looking at any outcome: each arm ranks its graded
+fixtures by **its own selected-side confidence** and keeps the top `k`, where `k` is
+the number of fixtures the shipped Manager actually issued (138). No threshold is
+tuned on the evaluation set.
+
+| Arm | Selected | Correct | Accuracy |
+|---|---:|---:|---:|
+| A1 surface Elo | 138 | 102 | **73.91%** |
+| A2 hierarchical Markov | 138 | 92 | 66.67% |
+| Actual Manager | 128 | 82 | 64.06% |
+
+At the Manager's own coverage, A1's confidence ranking was the most accurate of the
+three arms on this roster. That is a ranking statement on frozen November data, not
+a forward claim and not a licence to retune the Manager.
+
+### By tour
+
+| Tour | Roster | A1 graded / acc | A2 graded / acc | Manager graded / acc |
+|---|---:|---|---|---|
+| ATP_MAIN | 76 | 70 / 68.57% | 31 / 51.61% | 3 / 66.67% |
+| CHALLENGER | 605 | 559 / 63.15% | 457 / 61.05% | 125 / 64.00% |
+
+The ATP Manager sample is three graded decisions: it carries no evidential weight
+on its own and is reported only so the denominator is visible.
+
+### Calibration (reliability bins, selected-side probability)
+
+| Bin | A1 n / mean conf / win rate | Manager n / mean conf / win rate |
+|---|---|---|
+| 0.50-0.60 | 187 / 0.5492 / 58.82% | 53 / 0.5566 / 62.26% |
+| 0.60-0.70 | 180 / 0.6473 / 54.44% | 37 / 0.6378 / 64.86% |
+| 0.70-0.80 | 152 / 0.7479 / 73.68% | 25 / 0.7379 / 56.00% |
+| 0.80-0.90 | 92 / 0.8429 / 71.74% | 10 / 0.8405 / 80.00% |
+| 0.90-1.01 | 18 / 0.9282 / 83.33% | 3 / 0.9454 / 100.00% |
+
+A1 is over-confident in the 0.60-0.70 bin (10.3 points) and 0.80-0.90 (12.6 points);
+the Manager's 0.70-0.80 bin is under-confident. Bins with fewer than ~30 graded
+fixtures are descriptive only.
+
+### Model Picks arm
+
+Not reconstructed. Model Picks are publication-eligible selections and require an
+executable two-sided offered price at decision time; the frozen export contains no
+odds, so the arm is reported **missing**, not zero. Producing it needs the original
+price evidence, which is the same missing input as C24/C48.
+
+Full machine-readable output: `dec18_comparison.json`
+(`by_tour`, `calibration`, `equal_coverage`, `model_picks`).
