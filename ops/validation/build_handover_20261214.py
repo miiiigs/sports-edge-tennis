@@ -28,6 +28,9 @@ DOCUMENTS = (
     "docs/operations/HANDOVER_20261214_RECOVERED_INTEGRATED.md",
     "docs/operations/REMAINING_EXTERNAL_REQUIREMENTS_20261214.md",
     "docs/research/DEC18_FROZEN_MODEL_COMPARISON_20261214.md",
+    "docs/operations/HOSTED_RELEASE_PROCEDURE_20261214.md",
+    "docs/operations/SECURITY_ROTATION_READINESS_20261214.md",
+    "docs/operations/FORWARD_BOOKMAKER_VERIFICATION_PLAN_20261214.md",
     "ops/validation/patches/brian_capture_guard_windows_newline_20261214.patch",
 )
 
@@ -78,7 +81,7 @@ def main(argv=None) -> int:
         shutil.copy2(root / rel, target)
 
     evidence = Path(args.evidence)
-    for name in ("journey.json", "export_reconciliation.json",
+    for name in ("journey.json", "multi_fixture.json", "export_reconciliation.json",
                  "dec18_comparison.json", "graph_report_replayed.json",
                  "env_snapshot.json"):
         candidate = evidence / name
