@@ -240,10 +240,19 @@ Telegram; isolated delivery sink for synthetic cases").
 Covered by `tests/test_isolated_delivery_sink.py` (18 tests). It is additive and
 wired into nothing: no runner, publisher or production path calls it.
 
-### 8.5 Full suite on the recovered tree
+### 8.5 Full suite on the recovered baseline (`86f11dbd`)
 
-Filled in after the independent run completes â€” see the run log
-`full_suite_recovery_20261214.log` retained with this recovery.
+`1 failed, 3779 passed in 1227.76s (0:20:27)`, 3 780 collected, 0 skipped.
+The single failure was a real defect that the historical skip had hidden: on the
+original host this rehearsal was skipped because loopback authenticated with
+`trust`; here it uses SCRAM, so `verify_scram_login` was exercised on the negative
+path and raised instead of returning `False`. Fixed in `a044ad64`.
 
-The historical acceptance record (3 761 passed, 1 skipped, 0 failed on
-`0b2df3b`) is preserved as history and is **not** a substitute for this run.
+The historical record (3 761 passed, 1 skipped, 0 failed on `0b2df3b`) is
+preserved as history and is not a substitute for these runs.
+
+### 8.6 Final acceptance on the accepted revision (`aef96bce`)
+
+`3816 passed, 1 warning in 1463.78s (0:24:23)`, 0 failed, 0 skipped. The warning is
+the harness isolation guard firing once on its own destructive control. Log:
+`full_suite_ACCEPTED_aef96bce.log`.
