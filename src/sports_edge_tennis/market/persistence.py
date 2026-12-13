@@ -35,7 +35,8 @@ def load_market_policy_version(
             default_devig_method,
             sharp_reference_policy_code,
             odds_max_staleness_minutes,
-            type_b_enabled
+            type_b_enabled,
+            odds_two_sided_required
         FROM market_policy_versions
         WHERE market_policy_version_id = %s
         """,

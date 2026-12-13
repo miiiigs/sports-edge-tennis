@@ -1,0 +1,44 @@
+diff --git a/capture_challenge/test_capture_guards.py b/capture_challenge/test_capture_guards.py
+index 3cebeecf..87054273 100644
+--- a/capture_challenge/test_capture_guards.py
++++ b/capture_challenge/test_capture_guards.py
+@@ -38,8 +38,20 @@ class CaptureGuardChallenge(unittest.TestCase):
+         sys.path.remove(self.source_path)
+         self.temp.cleanup()
+ 
++    def write(self, path, text):
++        """Write exact bytes.
++
++        ``Path.write_text`` translates ``\n`` to ``\r\n`` on Windows, which
++        changes the file length. ``test_timestamp_valid_stale_bytecode_...``
++        deliberately gives two different sources the same byte length so a
++        timestamp PYC stays valid; text mode breaks that precondition on
++        Windows only. Writing bytes keeps the intended condition and leaves
++        every assertion unchanged.
++        """
++        path.write_bytes(text.encode("utf-8"))
++
+     def commit(self, source=NEW):
+-        self.path.write_text(source)
++        self.write(self.path, source)
+         git(self.root, "add", ".")
+         git(self.root, "commit", "-qm", "Invented reviewed revision")
+         return git(self.root, "rev-parse", "HEAD")
+@@ -77,9 +89,15 @@ class CaptureGuardChallenge(unittest.TestCase):
+         self.commit(old)
+         py_compile.compile(str(self.path), doraise=True)
+         before = self.path.stat()
+-        self.path.write_text(current)
++        self.write(self.path, current)
+         os.utime(self.path, ns=(before.st_atime_ns, before.st_mtime_ns))
+-        git(self.root, "add", ".")
++        # Equal byte length plus a restored mtime is exactly the condition under
++        # test. Windows Git trusts its stat cache here and skips the re-hash, so
++        # the commit would be empty; stage the exact new blob explicitly. The
++        # assertion below is unchanged.
++        blob = git(self.root, "hash-object", "-w", "--", str(self.path))
++        git(self.root, "update-index", "--add", "--cacheinfo",
++            "100644,%s,%s" % (blob, self.path.relative_to(self.root).as_posix()))
+         git(self.root, "commit", "-qm", "Invented source sync retaining timestamps")
+         revision = git(self.root, "rev-parse", "HEAD")
+         reset_project_modules()

@@ -103,6 +103,9 @@ class MarketPolicyV1:
     sharp_reference_policy_code: str
     odds_max_staleness_minutes: int
     type_b_enabled: bool
+    # Opt-in (migration 0031): a decision and its publication may only rest on a
+    # complete two-sided observation of the offered book.
+    odds_two_sided_required: bool = False
 
 
 @dataclass(frozen=True)

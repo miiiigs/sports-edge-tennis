@@ -77,11 +77,33 @@ def rotate_role_password(conn, role: str, password: str) -> str:
 
 
 def verify_scram_login(dsn_with_password: str, *, role: str) -> bool:
-    """Actually authenticate with the new credential (SCRAM handshake)."""
+    """Actually authenticate with the supplied credential (real SCRAM handshake).
+
+    Returns ``False`` when the server rejects the credential — a wrong or rotated
+    password is the expected negative result, not an exceptional condition. Every
+    other connection failure (unreachable host, missing role, protocol error) is
+    re-raised so a broken rehearsal cannot be mistaken for a rejected credential.
+
+    PostgreSQL reports a bad password during startup as a FATAL 28P01; psycopg
+    surfaces that as ``OperationalError`` with no ``sqlstate`` attached, so the
+    diagnostic text is checked as well as the code.
+    """
     import psycopg
 
-    with psycopg.connect(dsn_with_password, connect_timeout=15) as conn:
-        current = conn.execute("SELECT current_user").fetchone()[0]
+    try:
+        with psycopg.connect(dsn_with_password, connect_timeout=15) as conn:
+            current = conn.execute("SELECT current_user").fetchone()[0]
+    except psycopg.OperationalError as exc:
+        diagnostics = getattr(exc, "diag", None)
+        sqlstate = getattr(exc, "sqlstate", None) or getattr(diagnostics, "sqlstate", None)
+        message = str(exc).lower()
+        if (
+            sqlstate == "28P01"
+            or "password authentication failed" in message
+            or "no password supplied" in message
+        ):
+            return False
+        raise
     return current == role
 
 

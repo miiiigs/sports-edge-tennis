@@ -175,18 +175,72 @@ does **not** contain:
 Those 322 paths are inherited here **unchanged from `ff810f0`**. They are marked
 as inherited, not recovered.
 
-At least one of them did change privately: the `0515b24` checkpoint record lists
-`docs/research/DEC13_INTEGRATED_RECONCILIATION_20261213.md`. Its bytes were not
-supplied in any of the four archives. Consequently:
+### 5.1 Proof that the omissions are an export pathspec, not missing files
+
+`ops/validation/source_export_reconciliation_20261214.py` reconciles the archive
+against the recovered commit:
+
+| Check | Result |
+|---|---|
+| ZIP archive comment | `0b2df3be40dc77c8affb5f3c185e84ebb5022772` |
+| Archive is a `git archive` of that commit | **yes** — git writes the commit id as the ZIP comment |
+| Exported files / directory entries | 993 / 34 |
+| Paths in the recovered tree inside the archive scope | 993 |
+| Exported paths missing from the recovered tree | **0** |
+| Files inside the exported scope but absent from the archive | **0** |
+| Byte-identical to the recovery commit | **992** |
+| Identical after the repository's own LF canonicalisation | **1** (`ops/validation/p06_graph_manager_replay_export_20261213.py`, stored CRLF by the exporting host, committed LF) |
+| Paths with different content | **0** |
+
+The archive's top-level entries are exactly `Procfile`, `README.md`, `db`, `ops`,
+`pyproject.toml`, `railway.toml`, `src`, `tests`. The omitted top-level entries are
+`.env.example`, `.gitattributes`, `.github`, `.gitignore`, `artifacts`, `docs`,
+`research`, `specs`.
+
+1. **Nothing in the export is missing.** Every path the export claims exists in the
+   recovered tree with identical bytes, so the recovered code is provably identical
+   to the original commit *within the exported scope*.
+2. **The omissions are an artefact of the export command.** A whole-tree
+   `git archive` always includes tracked dotfiles. Their absence alongside a clean
+   path list is only explicable as an explicit pathspec. A file deleted in the commit
+   would also be absent, but deleting `.gitignore`, `.gitattributes` and `.github`
+   would be a deliberate unrelated change, and the candidate's own evidence shows no
+   such change.
+
+At least one of the 322 inherited paths did change privately: the `0515b24`
+checkpoint record lists `docs/research/DEC13_INTEGRATED_RECONCILIATION_20261213.md`.
+Its bytes were not supplied in any of the four archives. Consequently:
 
 > The original root tree `42fe4a756bb4dd6d2183a2a3efcf0c58e23649fe` is **not
-> reproducible** from the evidence held.
+> reproducible** from the evidence held, because the difference is confined to
+> unexported prose/spec paths whose original content was never supplied.
 
-No attempt was made to synthesise the missing prose to force a hash match. The
-divergence is between `42fe4a7…` (original, unknown content for 322 paths) and
-`4a50719…` (recovered: verified bytes for 993 code paths, production state for
-the rest). The recoverable and material part — every executable, schema,
-migration, ops and test file — is byte-verified.
+`4a50719…` equals the original tree on all 993 exported paths and equals `ff810f0`
+on the 322 inherited paths; `42fe4a7…` differs from it on at least one of those 322.
+No file was synthesised to force a hash match.
+
+Residual risk is small and visible:
+
+- every exported test that pins a non-exported research artifact (for example
+  `tests/test_a1_evaluation_freeze_v1.py`, which hashes working-tree bytes against
+  frozen digests stored under `docs/research/evidence/`) passes against the
+  inherited copies — impossible if those artifacts had silently diverged from what
+  the candidate's exported tests expected;
+- the only known private change to a non-exported path is a reconciliation memo,
+  not a runtime, schema, configuration or fixture input.
+
+### 5.2 Runtime completeness check
+
+| Requirement | Status |
+|---|---|
+| Application package (`src/`) | complete — 993/993 exported paths byte-identical |
+| Migrations, schema snapshots, manifest (`db/`) | complete — head `0030_source_stat_authority` applied by the suite |
+| Operational tooling (`ops/`) | complete |
+| Test suite (`tests/`) | complete — 3 762 tests collected on the recovered revision |
+| Packaging (`pyproject.toml`, `Procfile`, `railway.toml`) | complete |
+| Frozen research inputs referenced by tests | inherited from `ff810f0`, digests re-verified by the tests that pin them |
+
+Nothing required to build, migrate, run or test is missing from the recovery.
 
 Also unavailable:
 

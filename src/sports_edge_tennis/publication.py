@@ -252,6 +252,37 @@ def publish_new_bet_decision(
     if any(published_at >= q.source_observed_at + lifetime for q in references):
         raise PublicationError("reference quote expired before publication")
 
+    # Opt-in policy contract (migration 0031): the offered book itself must be a
+    # complete two-sided observation at the publication clock, not just the one
+    # side this decision selected. Without this, a decision built from a single
+    # selection row could publish as if a market existed. Reads the same persisted
+    # rows; adds no new write path and cannot loosen any check above.
+    if policy.odds_two_sided_required:
+        from sports_edge_tennis.odds.offer_lifecycle import (
+            load_match_quotes,
+            prepublication_gate,
+            select_offer,
+        )
+
+        side = 1 if selection_type == "PLAYER_1" else 2
+        offered_quotes = [
+            quote for quote in load_match_quotes(conn, match_id)
+            if quote.source_system == price_source_system
+            and quote.bookmaker_code == price_bookmaker_code
+        ]
+        two_sided = select_offer(
+            offered_quotes, match_id=match_id, selected_side=side,
+            decision_as_of=published_at,
+            max_staleness_minutes=policy.odds_max_staleness_minutes,
+        )
+        gate = prepublication_gate(
+            two_sided, publication_at=published_at,
+            max_staleness_minutes=policy.odds_max_staleness_minutes,
+        )
+        if not gate.allowed:
+            raise PublicationError(
+                "two-sided offered offer unavailable at publication: " + gate.reason)
+
     # A material fixture revision invalidates a previously evaluated binding,
     # including when a subsequent version restores the original schedule.
     # Check immediately before the final control check and publication update.

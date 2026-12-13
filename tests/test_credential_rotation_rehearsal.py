@@ -60,3 +60,18 @@ def test_old_verifier_is_not_retained_in_plaintext(postgres_dsn, lab_role):
     ).fetchone()[0]
     assert stored.startswith("SCRAM-SHA-256$")
     assert "new-lab-password" not in stored
+def test_unknown_role_is_a_rejected_credential_not_a_crash(postgres_dsn):
+    """A failed login is a negative result; it must not raise out of the helper."""
+    dsn = _dsn(postgres_dsn, role="no_such_role_xyz", password="irrelevant")
+    assert verify_scram_login(dsn, role="no_such_role_xyz") is False
+
+
+def test_unreachable_server_still_raises_rather_than_reporting_a_rejection():
+    """Only authentication failures become False; transport failures stay loud."""
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+
+    dsn = make_conninfo("", user="lab", password="lab", dbname="postgres",
+                        host="127.0.0.1", port=1, connect_timeout=3)
+    with pytest.raises(psycopg.OperationalError):
+        verify_scram_login(dsn, role="lab")
