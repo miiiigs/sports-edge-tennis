@@ -26,6 +26,16 @@ class MarketDecisionView:
     prediction_run_id: int | None = None
     consensus_probability: Decimal | None = None
     price_source_system: str | None = None
+    # Explicit lifecycle state for every consumer:
+    #   WITHHELD  - decision-time BET that did not cross the publication boundary
+    #   PUBLISHED - published, no delivery evidence yet
+    #   DELIVERED - a delivery event exists for the decision's match
+    #   SETTLED   - a settlement row exists
+    visibility: str = "WITHHELD"
+
+    @property
+    def customer_visible(self) -> bool:
+        return self.visibility in ("PUBLISHED", "DELIVERED", "SETTLED")
     current_offer_available: bool | None = None
     current_offer_deadline: datetime | None = None
     issued_player: str | None = None

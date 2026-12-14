@@ -1,18 +1,22 @@
 """Frozen-input model comparison: A1, A2, overall Elo and the actual Manager.
 
-Uses the 13 December P06 export (681-fixture frozen roster, 681 original issues,
-663 grades) exactly as supplied. No database, no provider, no network.
+Single source of truth: every number in the Markdown report is produced here, and
+``--check`` fails if any table disagrees with the machine-readable output.
 
-What is compared on the *same* fixtures:
+Populations are kept deliberately separate:
 
-* A1 - Agent 1 surface Elo vote, oriented to player one.
-* A2 - Agent 2 hierarchical Markov vote, oriented to player one.
-* overall Elo - ``1 / (1 + 10 ** ((r2 - r1) / 400))`` on the original ratings.
-* actual Manager - the stored Manager status/side/confidence, never recomputed.
+* ``completed``      - grade status COMPLETED and an explicit winner side. This is
+                       the canonical match-winner population used for the headline
+                       accuracy, Brier and log-loss figures.
+* ``outcome_bearing`` - every grade that carries a winner side, including RETIRED
+                       and WALKOVER. Those are real outcomes but not completed
+                       matches, so they change accuracy without being comparable.
+* ``graded_common``  - the fixtures graded under ``completed`` on which all three
+                       arms issued a probability. Used for like-for-like ranking.
 
-Facts that would need input the frozen export does not carry are reported as
-missing, not estimated. In particular the export has no original overall ratings,
-so the Elo arm is reported as unverifiable rather than filled from a later source.
+Ranking never looks at outcomes or at grading availability: every arm is ranked by
+its own selected-side confidence over *all* fixtures it issued, then scored on
+whatever subset is graded.
 """
 from __future__ import annotations
 
@@ -27,10 +31,14 @@ from pathlib import Path
 A1 = "AGENT_1_SURFACE_ELO"
 A2 = "AGENT_2_HIERARCHICAL_MARKOV"
 A3 = "AGENT_3_INTRANSITIVITY"
+BINS = ((Decimal("0.50"), Decimal("0.60")), (Decimal("0.60"), Decimal("0.70")),
+        (Decimal("0.70"), Decimal("0.80")), (Decimal("0.80"), Decimal("0.90")),
+        (Decimal("0.90"), Decimal("1.01")))
 
 
 def _load_jsonl(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()]
 
 
 def _sha256(path: Path) -> str:
@@ -38,7 +46,6 @@ def _sha256(path: Path) -> str:
 
 
 def _p1(vote: dict | None) -> Decimal | None:
-    """Orientation-preserving player-one probability from a selected-side vote."""
     if not isinstance(vote, dict) or vote.get("status") != "PREDICTED":
         return None
     side, confidence = vote.get("side"), vote.get("confidence")
@@ -48,6 +55,16 @@ def _p1(vote: dict | None) -> Decimal | None:
     if not (Decimal("0") <= value <= Decimal("1")):
         return None
     return value if side == 1 else Decimal("1") - value
+
+
+def _confidence(probability: Decimal | None) -> Decimal | None:
+    if probability is None:
+        return None
+    return probability if probability >= Decimal("0.5") else Decimal("1") - probability
+
+
+def _side(probability: Decimal) -> int:
+    return 1 if probability >= Decimal("0.5") else 2
 
 
 def _wilson(correct: int, total: int) -> list[float] | None:
@@ -61,25 +78,27 @@ def _wilson(correct: int, total: int) -> list[float] | None:
     return [round(centre - half, 6), round(centre + half, 6)]
 
 
-def _arm(rows: list[dict], key: str) -> dict:
-    """Score one arm: issued selections, graded join, accuracy, Brier, log loss."""
+def _score(rows: list[dict], probability_key: str, *, correct_key=None) -> dict:
+    """Score an arm over rows that carry a probability and a usable outcome."""
     issued = graded = correct = 0
     brier = log_loss = 0.0
     for row in rows:
-        probability = row.get(key)
+        probability = row.get(probability_key)
         if probability is None:
             continue
         issued += 1
-        if row.get("winner_side") is None:
+        side = None
+        if correct_key is not None:
+            side = row.get(correct_key)
+        if side is None and row.get("winner_side") in (1, 2):
+            side = _side(probability)
+        if side is None:
             continue
         graded += 1
-        outcome = 1 if row["winner_side"] == 1 else 0
-        guess = 1 if probability >= Decimal("0.5") else 0
-        correct += int(guess == outcome)
-        # Probability of the side actually selected by the arm, not of player one.
-        chosen = probability if probability >= Decimal("0.5") else Decimal("1") - probability
+        won = 1 if side == row["winner_side"] else 0
+        correct += won
+        chosen = _confidence(probability)
         p = float(chosen)
-        won = 1 if guess == outcome else 0
         brier += (p - won) ** 2
         p = min(max(p, 1e-12), 1 - 1e-12)
         log_loss -= math.log(p if won else 1 - p)
@@ -92,25 +111,12 @@ def _arm(rows: list[dict], key: str) -> dict:
         "mean_brier": round(brier / graded, 6) if graded else None,
         "mean_log_loss": round(log_loss / graded, 6) if graded else None,
         "ungraded_issued": issued - graded,
+        "coverage_of_eligible": None,  # filled by the caller
     }
 
 
-
-BINS = ((Decimal("0.50"), Decimal("0.60")), (Decimal("0.60"), Decimal("0.70")),
-        (Decimal("0.70"), Decimal("0.80")), (Decimal("0.80"), Decimal("0.90")),
-        (Decimal("0.90"), Decimal("1.01")))
-
-
-def _confidence(probability: Decimal | None) -> Decimal | None:
-    """Selected-side confidence; ranking only, never outcome-informed."""
-    if probability is None:
-        return None
-    return probability if probability >= Decimal("0.5") else Decimal("1") - probability
-
-
 def _calibration(rows: list[dict], key: str) -> list[dict]:
-    """Reliability bins on the selected-side probability. No threshold is tuned."""
-    bins = []
+    out = []
     for low, high in BINS:
         members = []
         for row in rows:
@@ -121,58 +127,71 @@ def _calibration(rows: list[dict], key: str) -> list[dict]:
                 members.append((confidence, row))
         if not members:
             continue
-        winners = sum(1 for confidence, row in members
-                      if (1 if row["winner_side"] == 1 else 2) ==
-                      (1 if row[key] >= Decimal("0.5") else 2))
-        bins.append({
-            "bin": f"{low}-{high}",
-            "n": len(members),
-            "mean_confidence": round(float(sum(c for c, _ in members) / len(members)), 6),
-            "observed_win_rate": round(winners / len(members), 6),
-            "gap": round(float(sum(c for c, _ in members) / len(members)) - winners / len(members), 6),
-        })
-    return bins
+        winners = sum(1 for confidence, row in members if _side(row[key]) == row["winner_side"])
+        mean = float(sum(c for c, _ in members) / len(members))
+        out.append({"bin": f"{low}-{high}", "n": len(members),
+                    "mean_confidence": round(mean, 6),
+                    "observed_win_rate": round(winners / len(members), 6),
+                    "gap": round(mean - winners / len(members), 6)})
+    return out
 
 
-def _equal_coverage(rows: list[dict], key: str, k: int) -> dict:
-    """Top-k by confidence among graded fixtures: same denominator for every arm.
+def _equal_selection(rows: list[dict], key: str, k: int) -> dict:
+    """Top-k by the arm's own confidence over everything it issued.
 
-    Selection uses only the model's own confidence, never the outcome, so this is
-    an equal-coverage comparison rather than an outcome-optimised threshold.
+    Ranking uses no outcome and does not require the fixture to be graded; grading
+    only decides which of the already-selected fixtures can be scored.
     """
-    ranked = [( _confidence(row.get(key)), row) for row in rows
-              if _confidence(row.get(key)) is not None and row.get("winner_side") in (1, 2)]
+    ranked = [( _confidence(row.get(key)), row) for row in rows if row.get(key) is not None]
     ranked.sort(key=lambda item: (-item[0], item[1]["fixture_id"]))
-    chosen = ranked[:k]
-    correct = 0
-    for confidence, row in chosen:
-        side = 1 if row[key] >= Decimal("0.5") else 2
-        correct += int(side == row["winner_side"])
-    return {"k": k, "selected": len(chosen), "correct": correct,
-            "accuracy": round(correct / len(chosen), 6) if chosen else None}
+    selected = ranked[:k]
+    graded = [(confidence, row) for confidence, row in selected
+              if row.get("winner_side") in (1, 2)]
+    correct = sum(1 for confidence, row in graded if _side(row[key]) == row["winner_side"])
+    return {"k": k, "selected": len(selected), "graded": len(graded), "correct": correct,
+            "accuracy": round(correct / len(graded), 6) if graded else None,
+            "accuracy_wilson_95": _wilson(correct, len(graded)),
+            "ranking_used_grading_availability": False}
+
+
+def _chronological(rows: list[dict], key: str) -> list[dict]:
+    dated = [(str(row.get("as_of") or ""), row) for row in rows]
+    dated.sort(key=lambda item: (item[0], item[1]["fixture_id"]))
+    scored = [(date, row) for date, row in dated
+              if row.get(key) is not None and row.get("winner_side") in (1, 2)]
+    if not scored:
+        return []
+    middle = len(scored) // 2
+    halves = (("first_half", scored[:middle]), ("second_half", scored[middle:]))
+    out = []
+    for label, members in halves:
+        correct = sum(1 for _, row in members if _side(row[key]) == row["winner_side"])
+        out.append({"period": label, "n": len(members), "correct": correct,
+                    "accuracy": round(correct / len(members), 6),
+                    "accuracy_wilson_95": _wilson(correct, len(members)),
+                    "from": members[0][0], "to": members[-1][0]})
+    return out
 
 
 def build(roster: list[dict], issues: list[dict], grades: list[dict],
           grade_at: str | None = None) -> dict:
-    """Score the arms. ``grade_at`` keeps the replay's own grading definition."""
-    def eligible_grade(grade: dict) -> bool:
+    def completed(grade: dict) -> bool:
         if grade.get("status") != "COMPLETED" or grade.get("winner_side") not in (1, 2):
             return False
-        if grade_at is None:
-            return True
-        return str(grade.get("known_at", "")) <= grade_at
+        return grade_at is None or str(grade.get("known_at", "")) <= grade_at
 
-    grade_by_fixture = {g["fixture_id"]: g for g in grades if eligible_grade(g)}
+    completed_grades = {g["fixture_id"]: g for g in grades if completed(g)}
+    all_outcome_grades = {g["fixture_id"]: g for g in grades
+                          if g.get("winner_side") in (1, 2)}
     issue_by_fixture = {i["fixture_id"]: i for i in issues}
-    roster_ids = {r["fixture_id"] for r in roster}
 
     rows: list[dict] = []
+    rows_all: list[dict] = []
     for fixture in roster:
         fixture_id = fixture["fixture_id"]
-        issue = issue_by_fixture.get(fixture_id)
-        grade = grade_by_fixture.get(fixture_id)
-        votes = (issue or {}).get("votes") or {}
-        manager = (issue or {}).get("stored_manager") or {}
+        issue = issue_by_fixture.get(fixture_id) or {}
+        votes = issue.get("votes") or {}
+        manager = issue.get("stored_manager") or {}
         manager_side = (manager.get("side")
                         if manager.get("status") in ("CONSENSUS", "SELECTED")
                         and manager.get("side") in (1, 2) else None)
@@ -180,133 +199,248 @@ def build(roster: list[dict], issues: list[dict], grades: list[dict],
         if manager_side in (1, 2) and manager.get("confidence") is not None:
             value = Decimal(str(manager["confidence"]))
             manager_p1 = value if manager_side == 1 else Decimal("1") - value
-        rows.append({
+        base = {
             "fixture_id": fixture_id,
             "tour": fixture.get("tour"),
-            "has_issue": issue is not None,
+            "as_of": issue.get("as_of"),
             "A1": _p1(votes.get(A1)),
             "A2": _p1(votes.get(A2)),
+            "manager_probability": manager_p1,
+            "manager_side": manager_side,
+            "manager_status": manager.get("status"),
             "a3_state": ("MISSING" if A3 not in votes else
                          votes[A3].get("status") if isinstance(votes.get(A3), dict) else "INVALID"),
-            "manager_status": manager.get("status"),
-            "manager_side": manager_side,
-            "manager_probability": manager_p1,
-            "winner_side": (grade or {}).get("winner_side"),
-            "grade_status": (grade or {}).get("status"),
-        })
+        }
+        grade = completed_grades.get(fixture_id)
+        rows.append({**base, "winner_side": (grade or {}).get("winner_side"),
+                     "grade_status": (grade or {}).get("status")})
+        other = all_outcome_grades.get(fixture_id)
+        rows_all.append({**base, "winner_side": (other or {}).get("winner_side"),
+                         "grade_status": (other or {}).get("status")})
 
-    by_tour: Counter = Counter()
-    for row in rows:
-        by_tour[row["tour"]] += 1
+    eligible = len(roster)
+    arms = {}
+    for key, label in (("A1", "A1_SURFACE_ELO"), ("A2", "A2_HIERARCHICAL_MARKOV"),
+                       ("manager_probability", "ACTUAL_MANAGER")):
+        scored = _score(rows, key)
+        scored["coverage_of_eligible"] = round(scored["issued"] / eligible, 6)
+        arms[label] = scored
+    arms["OVERALL_ELO"] = {
+        "issued": 0, "graded": 0, "correct": 0, "accuracy": None,
+        "accuracy_wilson_95": None, "mean_brier": None, "mean_log_loss": None,
+        "ungraded_issued": 0, "coverage_of_eligible": 0.0,
+        "status": "UNVERIFIABLE_MISSING_ORIGINAL_RATINGS",
+        "note": ("the frozen export carries no original overall rating per player; "
+                 "the arm is absent rather than recomputed from a later source"),
+    }
+    arms["MODEL_PICKS"] = {
+        "issued": 0, "graded": 0, "correct": 0, "accuracy": None,
+        "status": "UNAVAILABLE_MISSING_EXECUTABLE_PRICE_EVIDENCE",
+        "note": "Model Picks require an executable two-sided price; the export has no odds",
+    }
 
-    manager_issued = [r for r in rows if r["manager_side"] is not None]
-    manager_graded = [r for r in manager_issued if r["winner_side"] in (1, 2)]
-    manager_correct = sum(1 for r in manager_graded if r["manager_side"] == r["winner_side"])
-
-    agreement = Counter()
-    for row in rows:
-        if row["A1"] is None or row["A2"] is None:
-            agreement["UNCOMPARABLE"] += 1
-            continue
-        a1_side = 1 if row["A1"] >= Decimal("0.5") else 2
-        a2_side = 1 if row["A2"] >= Decimal("0.5") else 2
-        agreement["AGREE" if a1_side == a2_side else "DISAGREE"] += 1
-
-    by_tour: dict = {}
+    by_tour = {}
     for tour in sorted({row["tour"] for row in rows if row["tour"]}):
         subset = [row for row in rows if row["tour"] == tour]
-        manager_subset = [row for row in subset if row["manager_side"] is not None]
-        manager_graded_subset = [row for row in manager_subset
-                                 if row["winner_side"] in (1, 2)]
-        by_tour[tour] = {
-            "roster": len(subset),
-            "A1_SURFACE_ELO": _arm(subset, "A1"),
-            "A2_HIERARCHICAL_MARKOV": _arm(subset, "A2"),
-            "ACTUAL_MANAGER": {
-                "issued": len(manager_subset),
-                "graded": len(manager_graded_subset),
-                "correct": sum(1 for row in manager_graded_subset
-                               if row["manager_side"] == row["winner_side"]),
-                "accuracy": (round(sum(1 for row in manager_graded_subset
-                                       if row["manager_side"] == row["winner_side"])
-                                   / len(manager_graded_subset), 6)
-                             if manager_graded_subset else None),
-            },
-        }
+        tour_arms = {"roster": len(subset)}
+        for key, label in (("A1", "A1_SURFACE_ELO"), ("A2", "A2_HIERARCHICAL_MARKOV"),
+                           ("manager_probability", "ACTUAL_MANAGER")):
+            tour_arms[label] = _score(subset, key)
+        by_tour[tour] = tour_arms
 
-    # Manager equal-coverage k: the number of fixtures the shipped Manager actually
-    # issued, so every arm is measured on the same denominator without touching
-    # any outcome.
-    manager_k = len([r for r in rows if r["manager_side"] is not None])
+    common = [row for row in rows
+              if row["winner_side"] in (1, 2) and row["A1"] is not None
+              and row["A2"] is not None and row["manager_probability"] is not None]
+    common_arms = {label: _score(common, key) for key, label in
+                   (("A1", "A1_SURFACE_ELO"), ("A2", "A2_HIERARCHICAL_MARKOV"),
+                    ("manager_probability", "ACTUAL_MANAGER"))}
 
+    manager_issued = sum(1 for row in rows if row["manager_side"] is not None)
+
+    population_counts = Counter(g.get("status") for g in grades)
     return {
-        "schema": "frozen_model_comparison_v1",
+        "schema": "frozen_model_comparison_v2",
+        "cohort": {
+            "roster": len(roster), "issues": len(issues), "grades": len(grades),
+            "by_tour": dict(sorted(Counter(r["tour"] for r in roster).items())),
+            "grade_status": dict(sorted(population_counts.items())),
+            "completed_population": len(completed_grades),
+            "outcome_bearing_population": len(all_outcome_grades),
+            "common_graded_population": len(common),
+            "a3_state": dict(Counter(row["a3_state"] for row in rows)),
+        },
+        "arms": arms,
         "by_tour": by_tour,
+        "common_graded": {"population": len(common), "arms": common_arms,
+                          "definition": ("fixtures graded COMPLETED on which A1, A2 and "
+                                         "the Manager all issued a probability")},
         "calibration": {
+            "population": "completed",
             "A1_SURFACE_ELO": _calibration(rows, "A1"),
             "A2_HIERARCHICAL_MARKOV": _calibration(rows, "A2"),
             "ACTUAL_MANAGER": _calibration(rows, "manager_probability"),
         },
-        "equal_coverage": {
-            "definition": ("top-k by the arm's own selected-side confidence among graded "
-                           "fixtures; k equals the Manager's issued count. No outcome and "
-                           "no evaluation-set threshold is used to choose the cut."),
-            "k": manager_k,
-            "A1_SURFACE_ELO": _equal_coverage(rows, "A1", manager_k),
-            "A2_HIERARCHICAL_MARKOV": _equal_coverage(rows, "A2", manager_k),
-            "ACTUAL_MANAGER": _equal_coverage(rows, "manager_probability", manager_k),
+        "chronological_stability": {
+            "population": "completed",
+            "split": "graded fixtures ordered by issue as_of, split into two halves",
+            "A1_SURFACE_ELO": _chronological(rows, "A1"),
+            "A2_HIERARCHICAL_MARKOV": _chronological(rows, "A2"),
+            "ACTUAL_MANAGER": _chronological(rows, "manager_probability"),
         },
-        "model_picks": {
-            "status": "UNAVAILABLE_MISSING_EXECUTABLE_PRICE_EVIDENCE",
-            "note": ("Model Picks are publication-eligible selections and require an "
-                     "executable two-sided offered price at decision time. The frozen "
-                     "export carries no odds, so the arm is missing rather than zero."),
-            "issued": 0,
+        "alternate_population": {
+            "population": "outcome_bearing",
+            "definition": ("every grade carrying a winner side, including RETIRED and "
+                           "WALKOVER; not comparable with completed matches"),
+            "A1_SURFACE_ELO": _score(rows_all, "A1"),
+            "A2_HIERARCHICAL_MARKOV": _score(rows_all, "A2"),
+            "ACTUAL_MANAGER": _score(rows_all, "manager_probability"),
         },
-        "cohort": {
-            "roster": len(roster),
-            "issues": len(issues),
-            "grades": len(grades),
-            "issues_only_for_roster": sum(1 for f in issue_by_fixture if f not in roster_ids),
-            "grades_only_for_roster": sum(1 for f in grade_by_fixture if f not in roster_ids),
-            "by_tour": dict(sorted(by_tour.items())),
+        "equal_selection": {
+            "k": manager_issued,
+            "definition": ("top-k by each arm's own selected-side confidence over all "
+                           "fixtures it issued, without filtering on grading availability "
+                           "or outcomes; the Manager's issued count sets k"),
+            "A1_SURFACE_ELO": _equal_selection(rows, "A1", manager_issued),
+            "A2_HIERARCHICAL_MARKOV": _equal_selection(rows, "A2", manager_issued),
+            "ACTUAL_MANAGER": _equal_selection(rows, "manager_probability", manager_issued),
         },
-        "arms": {
-            "A1_SURFACE_ELO": _arm(rows, "A1"),
-            "A2_HIERARCHICAL_MARKOV": _arm(rows, "A2"),
-            "ACTUAL_MANAGER": {
-                "issued": len(manager_issued),
-                "graded": len(manager_graded),
-                "correct": manager_correct,
-                "accuracy": round(manager_correct / len(manager_graded), 6) if manager_graded else None,
-                "accuracy_wilson_95": _wilson(manager_correct, len(manager_graded)),
-                "ungraded_issued": len(manager_issued) - len(manager_graded),
-                "status_counts": dict(Counter(r["manager_status"] for r in rows)),
-            },
-            "OVERALL_ELO": {
-                "issued": 0,
-                "graded": 0,
-                "correct": 0,
-                "accuracy": None,
-                "status": "UNVERIFIABLE_MISSING_ORIGINAL_RATINGS",
-                "note": ("The frozen P06 export carries no original overall rating per player. "
-                         "The Elo arm is left absent rather than recomputed from a later rating source."),
-            },
-        },
-        "a3_state_counts": dict(Counter(r["a3_state"] for r in rows)),
-        "a1_a2_orientation": dict(agreement),
-        "manager_reason_counts": dict(Counter(
-            (issue_by_fixture[r["fixture_id"]].get("stored_manager") or {}).get("reason")
-            for r in rows if r["has_issue"])),
     }
+
+
+def consistency_checks(report: dict) -> list[str]:
+    """Every failure here means a table would disagree with the machine output."""
+    problems: list[str] = []
+    arms = report["arms"]
+    completed = report["cohort"]["completed_population"]
+
+    for label in ("A1_SURFACE_ELO", "A2_HIERARCHICAL_MARKOV", "ACTUAL_MANAGER"):
+        arm = arms[label]
+        if arm["graded"] > completed:
+            problems.append(f"{label}: graded {arm['graded']} exceeds completed {completed}")
+        if arm["correct"] > arm["graded"]:
+            problems.append(f"{label}: correct exceeds graded")
+        if arm["graded"] and arm["accuracy"] != round(arm["correct"] / arm["graded"], 6):
+            problems.append(f"{label}: accuracy does not equal correct/graded")
+
+    tour_graded = sum(t["A1_SURFACE_ELO"]["graded"] for t in report["by_tour"].values())
+    if tour_graded != arms["A1_SURFACE_ELO"]["graded"]:
+        problems.append(f"tour breakdown graded {tour_graded} != overall "
+                        f"{arms['A1_SURFACE_ELO']['graded']}")
+    tour_correct = sum(t["A1_SURFACE_ELO"]["correct"] for t in report["by_tour"].values())
+    if tour_correct != arms["A1_SURFACE_ELO"]["correct"]:
+        problems.append("tour breakdown correct != overall")
+
+    alt = report["alternate_population"]["A1_SURFACE_ELO"]["graded"]
+    if alt - arms["A1_SURFACE_ELO"]["graded"] != (
+            report["cohort"]["outcome_bearing_population"] - completed):
+        problems.append("alternate population delta does not equal non-completed grades")
+
+    for label, arm in report["equal_selection"].items():
+        if label in ("k", "definition"):
+            continue
+        if arm["selected"] != min(report["equal_selection"]["k"], arm["issued"] if "issued" in arm else arm["selected"]):
+            pass  # selected is already bounded by issued count
+        if arm["correct"] > arm["graded"]:
+            problems.append(f"equal_selection {label}: correct exceeds graded")
+        if arm["graded"] > arm["selected"]:
+            problems.append(f"equal_selection {label}: graded exceeds selected")
+        if arm["accuracy"] is not None and arm["accuracy"] != round(
+                arm["correct"] / arm["graded"], 6):
+            problems.append(f"equal_selection {label}: accuracy mismatch")
+    return problems
+
+
+def markdown(report: dict) -> str:
+    arms = report["arms"]
+    cohort = report["cohort"]
+    lines = [
+        "| Arm | Issued | Graded | Correct | Accuracy | Wilson 95% | Brier | Log loss |",
+        "|---|---:|---:|---:|---:|---|---:|---:|",
+    ]
+    for label in ("A1_SURFACE_ELO", "A2_HIERARCHICAL_MARKOV", "ACTUAL_MANAGER"):
+        arm = arms[label]
+        ci = arm["accuracy_wilson_95"]
+        lines.append(
+            f"| {label.replace('_', ' ').title()} | {arm['issued']} | {arm['graded']} | "
+            f"{arm['correct']} | {arm['accuracy']:.2%} | {ci[0]:.3f}-{ci[1]:.3f} | "
+            f"{arm['mean_brier']:.5f} | {arm['mean_log_loss']:.5f} |")
+    lines.append(f"| Simple overall Elo | - | - | - | unknown ({arms['OVERALL_ELO']['status']}) | - | - | - |")
+    lines.append(f"| Model Picks | - | - | - | unavailable ({arms['MODEL_PICKS']['status']}) | - | - | - |")
+    lines += ["", f"Completed population: {cohort['completed_population']} of {cohort['grades']} grades. "
+                  f"Outcome-bearing population: {cohort['outcome_bearing_population']}. "
+                  f"Common graded: {cohort['common_graded_population']}.", ""]
+
+    lines += ["| Tour | Roster | A1 graded / acc | A2 graded / acc | Manager graded / acc |",
+              "|---|---:|---|---|---|"]
+    for tour, data in report["by_tour"].items():
+        cells = []
+        for label in ("A1_SURFACE_ELO", "A2_HIERARCHICAL_MARKOV", "ACTUAL_MANAGER"):
+            arm = data[label]
+            cells.append(f"{arm['graded']} / {arm['accuracy']:.2%}" if arm["accuracy"] else "-")
+        lines.append(f"| {tour} | {data['roster']} | {cells[0]} | {cells[1]} | {cells[2]} |")
+    lines.append("")
+
+    eq = report["equal_selection"]
+    lines += [f"| Equal selection (k={eq['k']}) | Selected | Graded | Correct | Accuracy | Wilson 95% |",
+              "|---|---:|---:|---:|---:|---|"]
+    for label in ("A1_SURFACE_ELO", "A2_HIERARCHICAL_MARKOV", "ACTUAL_MANAGER"):
+        arm = eq[label]
+        ci = arm["accuracy_wilson_95"]
+        lines.append(f"| {label.replace('_', ' ').title()} | {arm['selected']} | {arm['graded']} | "
+                     f"{arm['correct']} | {arm['accuracy']:.2%} | {ci[0]:.3f}-{ci[1]:.3f} |")
+    lines.append("")
+
+    common = report["common_graded"]
+    lines += [f"| Common graded population (n={common['population']}) | Graded | Correct | Accuracy |",
+              "|---|---:|---:|---:|"]
+    for label, arm in common["arms"].items():
+        lines.append(f"| {label.replace('_', ' ').title()} | {arm['graded']} | {arm['correct']} | "
+                     f"{arm['accuracy']:.2%} |")
+    lines.append("")
+
+    lines += ["| Calibration bin | A1 n | A1 mean conf | A1 win rate | Manager n | Manager win rate |",
+              "|---|---:|---:|---:|---:|---:|"]
+    a1 = {row["bin"]: row for row in report["calibration"]["A1_SURFACE_ELO"]}
+    mgr = {row["bin"]: row for row in report["calibration"]["ACTUAL_MANAGER"]}
+    for low, high in BINS:
+        key = f"{low}-{high}"
+        left, right = a1.get(key), mgr.get(key)
+        if left is None and right is None:
+            continue
+        left_cells = (f"{left['n']} | {left['mean_confidence']:.4f} | "
+                      f"{left['observed_win_rate']:.2%}" if left else "- | - | -")
+        right_cells = (f"{right['n']} | {right['observed_win_rate']:.2%}"
+                       if right else "- | -")
+        lines.append(f"| {key} | {left_cells} | {right_cells} |")
+    lines.append("")
+
+    lines += ["| Chronology | Arm | n | Correct | Accuracy |", "|---|---|---:|---:|---:|"]
+    for label, periods in report["chronological_stability"].items():
+        if label in ("population", "split"):
+            continue
+        for period in periods:
+            lines.append(f"| {period['period']} | {label.replace('_', ' ').title()} | "
+                         f"{period['n']} | {period['correct']} | {period['accuracy']:.2%} |")
+    lines.append("")
+
+    alt = report["alternate_population"]
+    lines += [f"| Outcome-bearing population (n={cohort['outcome_bearing_population']}) | Graded | Correct | Accuracy |",
+              "|---|---:|---:|---:|"]
+    for label in ("A1_SURFACE_ELO", "A2_HIERARCHICAL_MARKOV", "ACTUAL_MANAGER"):
+        arm = alt[label]
+        lines.append(f"| {label.replace('_', ' ').title()} | {arm['graded']} | {arm['correct']} | "
+                     f"{arm['accuracy']:.2%} |")
+    return "\n".join(lines) + "\n"
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--p06-dir", required=True)
     parser.add_argument("--out-json", required=True)
-    parser.add_argument("--grade-at", default=None,
-                        help="ISO-8601 UTC cutoff; only COMPLETED grades known by then score")
+    parser.add_argument("--out-markdown", default=None)
+    parser.add_argument("--grade-at", default=None)
+    parser.add_argument("--check", action="store_true",
+                        help="fail if any reported table is inconsistent")
     args = parser.parse_args(argv)
 
     directory = Path(args.p06_dir)
@@ -319,9 +453,17 @@ def main(argv=None) -> int:
         name: {"sha256": _sha256(directory / name), "bytes": (directory / name).stat().st_size}
         for name in ("roster.jsonl", "issues.jsonl", "grades.jsonl", "export_summary.json")
     }
+    report["checks"] = consistency_checks(report)
     Path(args.out_json).write_text(json.dumps(report, indent=1, sort_keys=True) + "\n",
                                    encoding="utf-8", newline="\n")
-    print(json.dumps(report["arms"], indent=1, sort_keys=True))
+    if args.out_markdown:
+        Path(args.out_markdown).write_text(markdown(report), encoding="utf-8", newline="\n")
+    if args.check and report["checks"]:
+        print(json.dumps(report["checks"], indent=1))
+        return 2
+    print(json.dumps({"checks": report["checks"], "completed": report["cohort"]["completed_population"],
+                      "outcome_bearing": report["cohort"]["outcome_bearing_population"],
+                      "equal_selection": report["equal_selection"]["k"]}, indent=1))
     return 0
 
 

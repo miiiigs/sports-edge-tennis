@@ -397,12 +397,15 @@ def get_issued_market_decisions(
     conn: psycopg.Connection,
     run_date: date,
     timezone_name: str = "UTC",
+    *,
+    include_withheld: bool = False,
 ) -> dict[int, MarketDecisionView]:
-    """First actually-issued BET decision per sporting match for the day.
+    """First decision-time BET per sporting match for the day.
 
-    Uses the earliest published BET per match across the day's completed runs so
-    a Value Bet keeps its issued bookmaker, price, edge, and stake even after a
-    later re-evaluation or market refresh. Never recalculates old value bets.
+    Customer-facing callers must keep ``include_withheld=False``: a decision that
+    never crossed the publication boundary is *not* an issued selection and must
+    never be presented as actionable. Operator diagnostics pass ``True`` and read
+    ``visibility`` to separate WITHHELD / PUBLISHED / DELIVERED / SETTLED.
     """
     runs = completed_day_run_rows(conn, run_date, timezone_name)
     if not runs:
@@ -420,14 +423,20 @@ def get_issued_market_decisions(
             d.edge_pct,
             d.min_acceptable_odds,
             d.suggested_stake_fraction,
-            d.published_at
+            d.published_at,
+            EXISTS (SELECT 1 FROM decision_settlements s
+                    WHERE s.decision_id = d.decision_id) AS has_settlement,
+            EXISTS (SELECT 1 FROM forward_delivery_events e
+                    WHERE e.match_id = d.match_id
+                      AND e.state IN ('DELIVERED', 'RECONCILED')) AS has_delivery
         FROM decisions d
         WHERE d.prediction_run_id = ANY(%s)
           AND d.decision_status = 'BET'
           AND d.manager_consensus_result_id IS NOT NULL
+          AND (%s OR d.published_at IS NOT NULL)
         ORDER BY d.match_id, COALESCE(d.published_at, d.as_of) ASC, d.decision_id ASC
         """,
-        ([run_id for run_id, _ in runs],),
+        ([run_id for run_id, _ in runs], include_withheld),
     ).fetchall()
     return {
         int(row[0]): MarketDecisionView(
@@ -442,6 +451,9 @@ def get_issued_market_decisions(
             min_acceptable_odds=row[8],
             suggested_stake_fraction=row[9],
             published_at=row[10],
+            visibility=("SETTLED" if row[11] else
+                        "DELIVERED" if row[12] else
+                        "PUBLISHED" if row[10] is not None else "WITHHELD"),
         )
         for row in rows
     }
