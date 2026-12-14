@@ -60,9 +60,15 @@ class FakeCollect:
                 "verified_remaining": verified_remaining}
 
 
+def _private_dir(path):
+    """POSIX requires 0700 evidence directories; Windows ACLs are operator-verified."""
+    path.mkdir(mode=0o700, exist_ok=True)
+    path.chmod(0o700)
+    return path
+
+
 def _bind(tmp_path, manifest, collect, *, cap=5, clock=lambda: NOW):
-    directory = tmp_path / "evidence"
-    directory.mkdir(exist_ok=True)
+    directory = _private_dir(tmp_path / "evidence")
     return bind_collector(manifest, directory=directory, api_key="k",
                           ledger_config=None,
                           attempt_cap=OddspapiAttemptCap(cap), clock=clock,
@@ -123,8 +129,7 @@ def test_shared_cap_is_consumed_across_callbacks(tmp_path):
     manifest = load_manifest(_manifest(tmp_path / "m.json", max_attempts=2), now=NOW)
     collect = FakeCollect(take_times=1)
     cap = OddspapiAttemptCap(5)
-    directory = tmp_path / "shared"
-    directory.mkdir()
+    directory = _private_dir(tmp_path / "shared")
     callback = bind_collector(manifest, directory=directory, api_key="k",
                               ledger_config=None, attempt_cap=cap, clock=lambda: NOW,
                               collect=collect)
