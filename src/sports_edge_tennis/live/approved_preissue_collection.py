@@ -177,6 +177,10 @@ def collect_approved_preissue(
             for f in members:
                 item=result["fixtures"][f.match_id]
                 matches=[row for row in rows if str(row.get("fixtureId"))==f.oddspapi_id]
+                if not matches:
+                    # Negative evidence must be explicit: a requested book that
+                    # returned nothing is recorded, never left as silence.
+                    item["books"][book]={"status":"REQUESTED_BOOK_ABSENT"}
                 if len(matches)!=1:
                     item["books"][book]={"status":"MISSING_OR_DUPLICATE_PROVIDER_FIXTURE"}
                     continue
@@ -217,5 +221,33 @@ def collect_approved_preissue(
     for f in ready:
         item=result["fixtures"][f.match_id]
         item["status"]="COLLECTION_ATTEMPTED" if item["books"] else "NO_REQUEST_COMPLETED"
+    # Durable pending-acquisition projection, shared with the runtime seam. A
+    # stored pair links its evidence digest; no captured book leaves the fixture
+    # pending so the next cycle can retry from durable state. Neither branch can
+    # create an actionable selection: only the odds pipeline does that, and a
+    # stored pair is explicitly not original-time forecast evidence.
+    import hashlib as _hashlib, json as _json
+    from datetime import timedelta as _timedelta
+    from sports_edge_tennis.live import acquisition_pending
+    for f in ready:
+        item=result["fixtures"][f.match_id]
+        deadline=f.scheduled_start-_timedelta(minutes=30)
+        stored=[b for b in item["books"].values()
+                if isinstance(b,dict) and b.get("status")=="STORED_UNQUALIFIED"]
+        try:
+            if stored:
+                digest=_hashlib.sha256(_json.dumps(item["books"],sort_keys=True,
+                    default=str).encode()).hexdigest()
+                acquisition_pending.record_pending(conn,match_id=f.match_id,
+                    deadline=deadline,reason="CAPTURE_ATTEMPTED",clock=clock)
+                acquisition_pending.mark_captured(conn,match_id=f.match_id,
+                    deadline=deadline,evidence_sha256=digest,clock=clock)
+                item["pending_state"]="CAPTURED"
+            else:
+                acquisition_pending.record_pending(conn,match_id=f.match_id,
+                    deadline=deadline,reason="PRICE_UNAVAILABLE",clock=clock)
+                item["pending_state"]="PENDING"
+        except Exception:
+            item["pending_state"]="PENDING_STATE_WRITE_FAILED"
     result["status"]="COLLECTION_ATTEMPTED_NOT_ORIGINAL_TIME_PROOF"
     return result

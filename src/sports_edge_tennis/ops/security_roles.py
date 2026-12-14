@@ -38,6 +38,12 @@ OWNER_ROLE = "tennis_owner"
 # Tables appended by the runtime (live cycle, settlement, backfills, repair).
 APP_INSERT_TABLES = frozenset(
     {
+        # Migration 0025 writes these from SECURITY INVOKER triggers on players and
+        # player_aliases, so the application role needs INSERT even though the
+        # application never inserts them directly. Their own append-only triggers
+        # still forbid UPDATE and DELETE, so this is not a rewrite grant.
+        "player_name_versions",
+        "player_alias_versions",
         "source_stat_receipt_state",
         "source_stat_receipt_history",
         "source_stat_conflict_quarantine",
