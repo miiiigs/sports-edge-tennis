@@ -14,7 +14,9 @@ production revision is unchanged and HALT is preserved.
 | Provenance/evidence commit | `86f11dbd` |
 | Integrated application commit | `a044ad64` |
 | Schema-snapshot correction | `2513c873` |
-| Harness isolation correction | `aef96bce` (accepted revision) |
+| Harness isolation correction | `aef96bce` |
+| Science, visibility, delivery corrections | `3aa5b29b` |
+| Acquisition runtime seam | `e5e4a6a7` |
 | Environment record commit | `f6290010` (docs-only over `a044ad64`) |
 | Branch | `recovery/dec14-source-reconstruction` (no upstream, never pushed) |
 | Environment | Windows 11, Ryzen 7 7445HS (6c/12t), 15.2 GB RAM, 124 GB free |
@@ -225,3 +227,46 @@ See `REMAINING_EXTERNAL_REQUIREMENTS_20261214.md`: production rotation authority
 hosted start/stop + migration authority, one authorised forward fixture for C48,
 competitor evidence for P08, and the missing original rating/receipt/dump data
 (kept unknown).
+
+
+## 8. Hardening round 2 (after the 3 816 acceptance)
+
+| Change | Evidence |
+|---|---|
+| Frozen comparison corrected and generated from machine output | `DEC18_FROZEN_MODEL_COMPARISON_20261214.md`; `--check` guards |
+| Customer visibility split `WITHHELD / PUBLISHED / DELIVERED / SETTLED` | `tests/test_dashboard_visibility_postgres.py` (4 tests) |
+| Acknowledgment-loss delivery across restart and concurrency | `tests/test_ambiguous_delivery_postgres.py` (3 tests) |
+| Injectable acquisition runtime, disabled by default | `src/.../live/acquisition_runtime.py`, `tests/test_acquisition_runtime.py` (8 tests) |
+| Authorization matrix | `AUTHORIZATION_MATRIX_20261214.md` |
+
+### 8.1 Scientific correction
+
+The earlier table used the outcome-bearing population (647 graded, A1 410). The
+independently reproduced figures (401/629) use `COMPLETED` only. The difference is
+exactly the 18 outcome-bearing-but-not-completed grades (15 `RETIRED` + 3 `WALKOVER`),
+of which 9 were A1 correct. Both populations are now reported separately, and a
+methodological bug was fixed: equal-selection ranking no longer filters on grading
+availability. Corrected equal-selection result: A1 96/127 (75.59%), A2 85/126
+(67.46%), Manager 82/128 (64.06%).
+
+### 8.2 Customer visibility
+
+`MarketDecisionView.visibility` distinguishes WITHHELD / PUBLISHED / DELIVERED /
+SETTLED and exposes `customer_visible`. `get_issued_market_decisions` defaults to
+`include_withheld=False`, so an unpublished decision cannot appear in the actionable
+Value path; operator diagnostics opt in and still see it labelled WITHHELD.
+
+### 8.3 Acknowledgment loss
+
+The transport writes to the isolated sink and then raises. The uncertainty marker is
+committed before the send and survives restart; a reconciled delivery is recorded
+without a resend; no-evidence uncertainty fails closed; two workers cannot both
+claim.
+
+### 8.4 Acquisition runtime
+
+The production hook is already bound through `--preissue-manifest` (authorised
+path). The new module provides the dependency-injection seam with supplier
+execution **disabled by default**, fixture inputs read from the database, budget and
+tournament deduplication reused, and supplier failures downgraded to
+`PROVIDER_ERROR` rather than aborting a cycle. No production path changed.

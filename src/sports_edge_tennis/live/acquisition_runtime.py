@@ -76,7 +76,8 @@ def load_preissue_fixtures(conn: psycopg.Connection,
                           WHERE s.match_id = mv.match_id
                             AND s.source_system = 'ODDSPAPI') AS has_identity
            FROM match_versions mv
-           JOIN tournament_editions te ON te.tournament_edition_id = mv.tournament_edition_id
+           JOIN matches m ON m.match_id = mv.match_id
+           JOIN tournament_editions te ON te.tournament_edition_id = m.tournament_edition_id
            JOIN tournaments t ON t.tournament_id = te.tournament_id
            WHERE mv.match_id = ANY(%s)
            ORDER BY mv.match_id, mv.as_of DESC""",
