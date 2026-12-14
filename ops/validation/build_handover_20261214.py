@@ -81,7 +81,7 @@ def main(argv=None) -> int:
         shutil.copy2(root / rel, target)
 
     evidence = Path(args.evidence)
-    for name in ("journey.json", "multi_fixture.json", "export_reconciliation.json",
+    for name in ("journey.json", "multi_fixture.json", "acq_rehearsal.json", "export_reconciliation.json",
                  "dec18_comparison.json", "graph_report_replayed.json",
                  "env_snapshot.json"):
         candidate = evidence / name
