@@ -107,32 +107,38 @@ def bind_collector(manifest, *, directory, api_key, ledger_config, attempt_cap, 
     persist_private_report(directory,{"status":"MANIFEST_PREFLIGHT_NOT_AUTHORIZATION_PROOF",
         "manifest_sha256":manifest.manifest_sha256,"frozen":len(manifest.fixtures),
         "provider_calls":0,"qualified":0})
+    # One authoritative envelope: expiry, allowance and the bound attempt cap are
+    # enforced by acquisition_runtime.execute_authorised_acquisition, so this
+    # authorised path and any other binding cannot diverge on the safety rules.
+    from sports_edge_tennis.live.acquisition_runtime import (
+        Authorisation, execute_authorised_acquisition,
+    )
+    authorisation = Authorisation(
+        authorization_reference=manifest.authorization_reference,
+        retention_reference=manifest.retention_reference,
+        allowance_reference=manifest.allowance_reference,
+        allowance_observed_at=manifest.allowance_observed_at,
+        expires_at=manifest.expires_at,
+        max_attempts=manifest.max_attempts,
+        verified_remaining=manifest.verified_remaining,
+    )
+
+    def executor(conn, ids, cutoff, *, authorization_reference, retention_reference,
+                 entitlement_verified, verified_remaining, attempt_cap, clock):
+        return collect(conn, ids, cutoff, fixtures=manifest.fixtures, api_key=api_key,
+                       authorization_reference=authorization_reference,
+                       retention_reference=retention_reference,
+                       entitlement_verified=entitlement_verified,
+                       verified_remaining=verified_remaining,
+                       ledger_config=ledger_config, attempt_cap=attempt_cap, clock=clock)
+
     def callback(conn, ids, cutoff):
-        now=clock()
-        used=attempt_cap.used-start_used
-        if now>=manifest.expires_at or now<manifest.allowance_observed_at or used>=manifest.max_attempts:
-            report={"status":"BLOCKED_EXPIRED_OR_EXHAUSTED","provider_calls":0,"qualified":0}
-        else:
-            # Use a bounded view of the SAME cap, not a second independent budget.
-            class BoundedCap:
-                @property
-                def used(self):
-                    return attempt_cap.used
-                @property
-                def remaining(self):
-                    if clock()>=manifest.expires_at:
-                        return 0
-                    return min(attempt_cap.remaining,max(0,manifest.max_attempts-(attempt_cap.used-start_used)))
-                def take(self):
-                    if self.remaining<=0:
-                        from sports_edge_tennis.live.oddspapi_ledger import OddspapiBudgetExceeded
-                        raise OddspapiBudgetExceeded("approved pilot attempt cap exhausted")
-                    attempt_cap.take()
-            report=collect(conn,ids,cutoff,fixtures=manifest.fixtures,api_key=api_key,
-                authorization_reference=manifest.authorization_reference,
-                retention_reference=manifest.retention_reference,entitlement_verified=True,
-                verified_remaining=manifest.verified_remaining-used,ledger_config=ledger_config,
-                attempt_cap=BoundedCap(),clock=clock)
-        persist_private_report(directory,{"manifest_sha256":manifest.manifest_sha256,
-            "cutoff":cutoff.isoformat(),"report":report})
+        def report_hook(report: dict) -> None:
+            persist_private_report(directory, {
+                "manifest_sha256": manifest.manifest_sha256,
+                "cutoff": cutoff.isoformat(), "report": report})
+        return execute_authorised_acquisition(
+            conn, ids, cutoff, authorisation=authorisation, attempt_cap=attempt_cap,
+            start_used=start_used, clock=clock, executor=executor,
+            report_hook=report_hook)
     return callback

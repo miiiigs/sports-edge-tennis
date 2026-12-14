@@ -134,6 +134,7 @@ def build_preissue_collector(
             plan, resolve_identity=client.resolve_identity,
             fetch_prices=client.fetch_prices, clock=clock, max_wait=config.max_wait,
         )
+        deadlines = {item.fixture.match_id: item.deadline for item in plan.items}
         captured = pending = 0
         for result in results:
             if result.status is AcquisitionStatus.CAPTURED:
@@ -144,6 +145,12 @@ def build_preissue_collector(
                 pending += 1
                 if record_pending is not None:
                     record_pending(conn, result)
+                else:
+                    from sports_edge_tennis.live import acquisition_pending as pending_state
+                    pending_state.record_pending(
+                        conn, match_id=result.match_id,
+                        deadline=deadlines[result.match_id],
+                        reason=result.reason or "PRICE_UNAVAILABLE")
         log(f"ACQUISITION plan_items={len(plan.items)} ready={len(plan.ready)} "
             f"executed={len(results)} captured={captured} pending={pending} "
             f"estimated_requests={plan.estimated_requests}")
@@ -152,5 +159,120 @@ def build_preissue_collector(
     return collect
 
 
-__all__ = ["AcquisitionRuntimeConfig", "SupplierClient", "build_preissue_collector",
-           "load_preissue_fixtures"]
+@dataclass(frozen=True)
+class Authorisation:
+    """The authorisation envelope for one execution, independent of its executor.
+
+    Both the approved-manifest path and any future direct binding must present one
+    of these. It carries only references and limits; the caller owns authentication.
+    """
+
+    authorization_reference: str
+    retention_reference: str
+    allowance_reference: str
+    allowance_observed_at: datetime
+    expires_at: datetime
+    max_attempts: int
+    verified_remaining: int
+
+    def __post_init__(self) -> None:
+        for name in ("authorization_reference", "retention_reference", "allowance_reference"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} is required")
+        for name in ("allowance_observed_at", "expires_at"):
+            if getattr(self, name).tzinfo is None:
+                raise ValueError(f"{name} must be timezone-aware")
+        if type(self.max_attempts) is not int or not 1 <= self.max_attempts <= 5:
+            raise ValueError("max_attempts must be 1..5")
+        if type(self.verified_remaining) is not int or self.verified_remaining < 1:
+            raise ValueError("verified_remaining must be positive")
+        if self.expires_at <= self.allowance_observed_at:
+            raise ValueError("expiry must follow the allowance observation")
+
+
+class BoundedAttemptCap:
+    """A view of the shared cap, further bounded by this authorisation."""
+
+    def __init__(self, cap, *, authorisation: Authorisation, start_used: int, clock):
+        self._cap = cap
+        self._authorisation = authorisation
+        self._start_used = start_used
+        self._clock = clock
+
+    @property
+    def used(self) -> int:
+        return self._cap.used
+
+    @property
+    def remaining(self) -> int:
+        if self._clock() >= self._authorisation.expires_at:
+            return 0
+        spent = self._cap.used - self._start_used
+        return min(self._cap.remaining,
+                   max(0, self._authorisation.max_attempts - spent))
+
+    def take(self) -> None:
+        if self.remaining <= 0:
+            from sports_edge_tennis.live.oddspapi_ledger import OddspapiBudgetExceeded
+            raise OddspapiBudgetExceeded("approved acquisition attempt cap exhausted")
+        self._cap.take()
+
+
+def authorisation_block_reason(authorisation: Authorisation, *,
+                               now: datetime, used: int) -> str | None:
+    """One place that decides whether an authorised execution may start."""
+    if now >= authorisation.expires_at:
+        return "BLOCKED_EXPIRED_OR_EXHAUSTED"
+    if now < authorisation.allowance_observed_at:
+        return "BLOCKED_EXPIRED_OR_EXHAUSTED"
+    if used >= authorisation.max_attempts:
+        return "BLOCKED_EXPIRED_OR_EXHAUSTED"
+    return None
+
+
+def execute_authorised_acquisition(
+    conn,
+    match_ids: tuple[int, ...],
+    cutoff: datetime,
+    *,
+    authorisation: Authorisation,
+    attempt_cap,
+    start_used: int,
+    clock: Callable[[], datetime],
+    executor: Callable,
+    report_hook: Callable[[dict], None] | None = None,
+) -> dict:
+    """The single authorisation-and-execution envelope.
+
+    ``executor`` is injected: the production binding passes
+    ``collect_approved_preissue``; a rehearsal passes a simulated callable with the
+    same signature. Expiry, allowance and the bound attempt cap are enforced here,
+    so no executor can widen them.
+    """
+    now = clock()
+    used = attempt_cap.used - start_used
+    blocked = authorisation_block_reason(authorisation, now=now, used=used)
+    if blocked is not None:
+        report = {"status": blocked, "provider_calls": 0, "qualified": 0}
+        if report_hook is not None:
+            report_hook(report)
+        return report
+    bounded = BoundedAttemptCap(attempt_cap, authorisation=authorisation,
+                                start_used=start_used, clock=clock)
+    report = executor(
+        conn, match_ids, cutoff,
+        authorization_reference=authorisation.authorization_reference,
+        retention_reference=authorisation.retention_reference,
+        entitlement_verified=True,
+        verified_remaining=authorisation.verified_remaining - used,
+        attempt_cap=bounded, clock=clock,
+    )
+    if report_hook is not None:
+        report_hook(report)
+    return report
+
+
+__all__ = ["AcquisitionRuntimeConfig", "SupplierClient", "build_preissue_collector", "load_preissue_fixtures",
+           "Authorisation", "BoundedAttemptCap", "execute_authorised_acquisition",
+           "authorisation_block_reason"]

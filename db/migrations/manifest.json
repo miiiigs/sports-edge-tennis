@@ -218,6 +218,13 @@
       "up": "db/migrations/0031_two_sided_offer_requirement.up.sql",
       "down": "db/migrations/0031_two_sided_offer_requirement.down.sql",
       "schema_snapshot": "db/schema/0031_two_sided_offer_requirement.sql"
+    },
+    {
+      "version": "0032",
+      "name": "acquisition_pending",
+      "up": "db/migrations/0032_acquisition_pending.up.sql",
+      "down": "db/migrations/0032_acquisition_pending.down.sql",
+      "schema_snapshot": "db/schema/0032_acquisition_pending.sql"
     }
   ]
 }

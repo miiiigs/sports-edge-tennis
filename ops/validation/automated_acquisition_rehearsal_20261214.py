@@ -199,13 +199,14 @@ def _persist_capture(conn, result) -> None:
 
 
 def _pending(conn, result) -> None:
-    """Durable pending marker: the attempt is recorded and no capture exists."""
-    conn.execute(
-        """INSERT INTO data_health_checks
-               (source_system, dataset_name, checked_at, freshness_state,
-                unmatched_count, error_count, status, notes)
-           VALUES ('ODDSPAPI', 'acquisition_pending', %s, 'UNKNOWN', 0, 0, 'WARNING', %s)""",
-        (result.completed_at, f"match_id={result.match_id} reason={result.reason}"))
+    """Application-owned pending state, not a rehearsal-specific marker."""
+    from sports_edge_tennis.live import acquisition_pending
+
+    acquisition_pending.record_pending(
+        conn, match_id=result.match_id,
+        deadline=result.completed_at + timedelta(minutes=30),
+        reason=result.reason or "PRICE_UNAVAILABLE",
+        clock=lambda: result.completed_at)
 
 
 def _cycle(dsn: str, *, supplier, persist, pending, artifacts: Path, slate_date: date) -> dict:
@@ -309,8 +310,7 @@ def run(dsn: str, *, sink_dir: Path) -> dict:
         conn.execute("SET search_path TO public")
         report["match_id"] = match_id
         pending_rows = conn.execute(
-            "SELECT count(*) FROM data_health_checks "
-            "WHERE dataset_name='acquisition_pending'"
+            "SELECT count(*) FROM acquisition_pending WHERE state='PENDING'"
         ).fetchone()[0]
         offers_1 = conn.execute("SELECT count(*) FROM odds_snapshots").fetchone()[0]
         report["cycle_1"]["durable_pending_rows"] = pending_rows
