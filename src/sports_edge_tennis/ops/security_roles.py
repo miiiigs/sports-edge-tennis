@@ -44,6 +44,7 @@ APP_INSERT_TABLES = frozenset(
         # still forbid UPDATE and DELETE, so this is not a rewrite grant.
         "player_name_versions",
         "player_alias_versions",
+        "acquisition_pending",
         "source_stat_receipt_state",
         "source_stat_receipt_history",
         "source_stat_conflict_quarantine",
@@ -115,6 +116,10 @@ APP_INSERT_TABLES = frozenset(
 # Mutable runtime state. Everything else is append-only or reference data.
 APP_UPDATE_TABLES = frozenset(
     {
+        # Durable acquisition state machine: PENDING -> CAPTURED/terminal. DELETE
+        # is deliberately not granted so captured evidence cannot be silently
+        # removed by the runtime.
+        "acquisition_pending",
         "source_stat_receipt_state",
         "source_stat_contest",
         "reference_invalidation_generation",

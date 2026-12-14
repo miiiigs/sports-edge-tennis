@@ -123,7 +123,15 @@ def test_approved_collection_persists_three_books_with_real_postgres_lineage(db,
         authorization_reference="synthetic",retention_reference="synthetic",entitlement_verified=True,
         verified_remaining=1000,ledger_config=OddspapiLedgerConfig(),attempt_cap=cap,fetch=fetch)
     assert report["provider_calls"]==3 and report["qualified"]==0
-    assert all(item["normalized"]==2 for item in report["fixtures"][match]["books"].values())
+    item=report["fixtures"][match]
+    assert item["acquisition_phase"]=="ORIGINAL_PREISSUE"
+    assert item["pending_state"]=="CAPTURED"
+    assert all(book["normalized"]==2 and book["two_sided_price_evidence"]
+               for book in item["books"].values())
+    from sports_edge_tennis.live import acquisition_pending
+    pending=acquisition_pending.pending_for_match(db,match)
+    assert pending.state=="CAPTURED" and pending.last_reason=="CAPTURE_ATTEMPTED"
+    assert pending.evidence_sha256 and len(pending.evidence_sha256)==64
     assert db.execute("SELECT COUNT(*) FROM oddspapi_request_ledger WHERE classification='SHADOW' AND attempt_status='SUCCESS'").fetchone()[0]==3
     rows=db.execute("""SELECT o.selection_type::text,o.decimal_price,r.raw_odds_observation_id
         FROM odds_snapshots o JOIN raw_odds_observations r USING(raw_odds_observation_id)

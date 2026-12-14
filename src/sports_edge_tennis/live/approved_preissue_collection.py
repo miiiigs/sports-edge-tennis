@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Callable
 
 from sports_edge_tennis.live.oddspapi import (
@@ -47,8 +48,7 @@ class ApprovedFixture:
         if self.provider_player_1 == self.provider_player_2:
             raise ValueError("distinct participants required")
 
-_READY = """
-SELECT EXISTS (
+_READY_CORE = """
  SELECT 1 FROM matches m
  JOIN tournament_editions te USING (tournament_edition_id)
  JOIN LATERAL (
@@ -76,19 +76,97 @@ SELECT EXISTS (
  AND EXISTS (SELECT 1 FROM player_source_ids s WHERE s.source_system='ODDSPAPI'
    AND s.source_player_id=%(p2)s AND s.created_at<=%(now)s
    AND s.player_id=CASE WHEN %(orientation)s='DIRECT' THEN v.player_2_id ELSE v.player_1_id END)
- AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.match_id=m.match_id)
- AND NOT EXISTS (SELECT 1 FROM prediction_run_targets p WHERE p.match_id=m.match_id)
-)
 """
 
-def _ready(conn, f: ApprovedFixture, now: datetime) -> bool:
-    return bool(conn.execute(_READY, {
+# Original pre-issue eligibility: the fixture must not yet have any forecast or
+# forecast target. Do not relax this query to admit retries; delayed receipts
+# are a separate, explicitly labelled acquisition phase below.
+_READY = "SELECT EXISTS (" + _READY_CORE + """
+ AND NOT EXISTS (SELECT 1 FROM predictions p WHERE p.match_id=%(match)s)
+ AND NOT EXISTS (SELECT 1 FROM prediction_run_targets p WHERE p.match_id=%(match)s)
+)"""
+
+# Delayed acquisition retry: only a fixture that already has an issued forecast
+# or target AND an explicit, still-live PENDING durable acquisition row may be
+# retried. INVALIDATED, EXPIRED, CAPTURED and abandoned rows never reopen.
+_DELAYED_RETRY = "SELECT EXISTS (" + _READY_CORE + """
+ AND (EXISTS (SELECT 1 FROM predictions p WHERE p.match_id=%(match)s)
+      OR EXISTS (SELECT 1 FROM prediction_run_targets p WHERE p.match_id=%(match)s))
+ AND EXISTS (SELECT 1 FROM acquisition_pending ap
+   WHERE ap.match_id=%(match)s AND ap.state='PENDING'
+     AND ap.deadline=%(pending_deadline)s AND ap.deadline>%(now)s)
+)"""
+
+_PENDING_LEAD = timedelta(minutes=30)
+
+
+def _params(f: ApprovedFixture, now: datetime) -> dict:
+    return {
         "now":now, "match":f.match_id, "version":f.match_version_id,
         "start":f.scheduled_start, "deadline":now+timedelta(hours=1),
         "tournament":str(f.tournament_id), "api":f.api_tennis_id,
         "event":f.oddspapi_id, "p1":f.provider_player_1,
         "p2":f.provider_player_2,"orientation":f.orientation,
-    }).fetchone()[0])
+        "pending_deadline":f.scheduled_start-_PENDING_LEAD,
+    }
+
+def _ready(conn, f: ApprovedFixture, now: datetime) -> bool:
+    return bool(conn.execute(_READY, _params(f, now)).fetchone()[0])
+
+def _delayed_retry_ready(conn, f: ApprovedFixture, now: datetime) -> bool:
+    return bool(conn.execute(_DELAYED_RETRY, _params(f, now)).fetchone()[0])
+
+def _collection_phase(conn, f: ApprovedFixture, now: datetime) -> str | None:
+    if _ready(conn, f, now):
+        return "ORIGINAL_PREISSUE"
+    if _delayed_retry_ready(conn, f, now):
+        return "DELAYED_RETRY"
+    return None
+
+def _complete_two_sided_price_evidence(conn, *, match_id: int,
+                                        raw_id: int) -> dict | None:
+    """Explicit OPEN PLAYER_1/PLAYER_2 pair from the exact raw observation."""
+    rows = conn.execute(
+        """SELECT o.bookmaker_code, o.source_snapshot_id,
+                  max(o.decimal_price) FILTER (
+                    WHERE o.selection_type='PLAYER_1' AND o.market_status='OPEN') AS p1,
+                  max(o.decimal_price) FILTER (
+                    WHERE o.selection_type='PLAYER_2' AND o.market_status='OPEN') AS p2,
+                  count(*) FILTER (
+                    WHERE o.selection_type='PLAYER_1' AND o.market_status='OPEN'
+                      AND o.decimal_price>1) AS p1_n,
+                  count(*) FILTER (
+                    WHERE o.selection_type='PLAYER_2' AND o.market_status='OPEN'
+                      AND o.decimal_price>1) AS p2_n,
+                  count(*) AS total_rows
+           FROM odds_snapshots o
+           WHERE o.raw_odds_observation_id=%(raw_id)s
+             AND o.match_id=%(match_id)s
+             AND o.market_type='MATCH_WINNER'
+             AND o.selection_type IN ('PLAYER_1','PLAYER_2')
+           GROUP BY o.bookmaker_code, o.source_snapshot_id
+           ORDER BY o.bookmaker_code, o.source_snapshot_id""",
+        {"raw_id": raw_id, "match_id": match_id},
+    ).fetchall()
+    for code, snapshot, p1, p2, p1_n, p2_n, total in rows:
+        if p1 is None or p2 is None:
+            continue
+        if int(p1_n) != 1 or int(p2_n) != 1 or int(total) != 2:
+            continue
+        price_1, price_2 = Decimal(p1), Decimal(p2)
+        booksum = Decimal("1") / price_1 + Decimal("1") / price_2
+        if price_1 <= 1 or price_2 <= 1 or booksum < 1:
+            continue
+        return {
+            "raw_odds_observation_id": raw_id,
+            "bookmaker_code": str(code),
+            "source_snapshot_id": str(snapshot) if snapshot is not None else None,
+            "selection_type": "OPEN_TWO_SIDED_PAIR",
+            "player_1_price": str(price_1),
+            "player_2_price": str(price_2),
+            "booksum": str(booksum),
+        }
+    return None
 
 def collect_approved_preissue(
     conn, match_ids, cutoff, *, fixtures, api_key, authorization_reference,
@@ -121,15 +199,20 @@ def collect_approved_preissue(
         raise ValueError("clock before collection cutoff")
     selected=set(match_ids)
     ready=[]
+    phases={}
     for f in fixtures:
         item=result["fixtures"][f.match_id]
         if f.match_id not in selected:
             item["status"]="NOT_IN_CURRENT_TARGETS"
-        elif not _ready(conn,f,now):
-            item["status"]="QUARANTINED_OR_ALREADY_TARGETED"
         else:
-            item["status"]="AWAITING_PRICE"
-            ready.append(f)
+            phase=_collection_phase(conn,f,now)
+            if phase is None:
+                item["status"]="QUARANTINED_OR_ALREADY_TARGETED"
+            else:
+                item["status"]="AWAITING_PRICE"
+                item["acquisition_phase"]=phase
+                phases[f.match_id]=phase
+                ready.append(f)
     if not ready:
         result["reason"]="NO_APPROVED_UNISSUED_FIXTURES"
         return result
@@ -146,7 +229,8 @@ def collect_approved_preissue(
     for book in ODDSPAPI_PLAN_BOOKMAKERS:
         for chunk in chunks:
             now=clock()
-            members=[f for f in ready if f.tournament_id in chunk and _ready(conn,f,now)]
+            members=[f for f in ready if f.tournament_id in chunk
+                     and _collection_phase(conn,f,now)==phases[f.match_id]]
             if not members:
                 continue
             if now-cutoff>=timedelta(seconds=90):
@@ -179,8 +263,10 @@ def collect_approved_preissue(
                 matches=[row for row in rows if str(row.get("fixtureId"))==f.oddspapi_id]
                 if not matches:
                     # Negative evidence must be explicit: a requested book that
-                    # returned nothing is recorded, never left as silence.
+                    # returned nothing is recorded, never overwritten by the
+                    # missing/duplicate classification below.
                     item["books"][book]={"status":"REQUESTED_BOOK_ABSENT"}
+                    continue
                 if len(matches)!=1:
                     item["books"][book]={"status":"MISSING_OR_DUPLICATE_PROVIDER_FIXTURE"}
                     continue
@@ -194,7 +280,7 @@ def collect_approved_preissue(
                         envelope.participant_1_id!=f.provider_player_1 or
                         envelope.participant_2_id!=f.provider_player_2 or
                         envelope.match_start_at!=f.scheduled_start or
-                        not _ready(conn,f,clock())):
+                        _collection_phase(conn,f,clock())!=phases[f.match_id]):
                     item["books"][book]={"status":"IDENTITY_OR_DEADLINE_CHANGED"}
                     continue
                 observation=build_oddspapi_tennis_observation(
@@ -212,11 +298,22 @@ def collect_approved_preissue(
                     "SELECT raw_odds_observation_id FROM raw_odds_observations "
                     "WHERE provider_code='ODDSPAPI' AND provider_event_id=%s "
                     "AND provider_response_id=%s",(f.oddspapi_id,response_id)).fetchall()
+                raw_ids=[r[0] for r in raw]
+                normalized_total=(persisted.normalized_inserted
+                                  +persisted.normalized_existing)
+                evidence=None
+                if len(raw)==1 and normalized_total>=2:
+                    evidence=_complete_two_sided_price_evidence(
+                        conn,match_id=f.match_id,raw_id=raw_ids[0])
                 item["books"][book]={
                     "status":"STORED_UNQUALIFIED" if len(raw)==1 else "RAW_RETRIEVAL_FAILED",
-                    "raw_ids":[r[0] for r in raw],
-                    "normalized":persisted.normalized_inserted+persisted.normalized_existing,
+                    "raw_ids":raw_ids,
+                    "normalized":normalized_total,
                     "received_at":received.isoformat(),
+                    "two_sided_price_evidence":evidence,
+                    "two_sided_price_evidence_absent_reason":(
+                        None if evidence is not None else
+                        "NO_COMPLETE_OPEN_TWO_SIDED_PAIR"),
                 }
     for f in ready:
         item=result["fixtures"][f.match_id]
@@ -231,21 +328,33 @@ def collect_approved_preissue(
     from sports_edge_tennis.live import acquisition_pending
     for f in ready:
         item=result["fixtures"][f.match_id]
-        deadline=f.scheduled_start-_timedelta(minutes=30)
-        stored=[b for b in item["books"].values()
-                if isinstance(b,dict) and b.get("status")=="STORED_UNQUALIFIED"]
+        phase=phases[f.match_id]
+        deadline=f.scheduled_start-_PENDING_LEAD
+        stored_raw=[b for b in item["books"].values()
+                    if isinstance(b,dict) and b.get("status")=="STORED_UNQUALIFIED"]
+        complete=[b for b in stored_raw
+                  if isinstance(b.get("two_sided_price_evidence"),dict)]
         try:
-            if stored:
-                digest=_hashlib.sha256(_json.dumps(item["books"],sort_keys=True,
+            if complete:
+                digest_payload={"acquisition_phase":phase,"match_id":f.match_id,
+                                "books":item["books"]}
+                digest=_hashlib.sha256(_json.dumps(digest_payload,sort_keys=True,
                     default=str).encode()).hexdigest()
                 acquisition_pending.record_pending(conn,match_id=f.match_id,
-                    deadline=deadline,reason="CAPTURE_ATTEMPTED",clock=clock)
+                    deadline=deadline,
+                    reason=("DELAYED_CAPTURE_ATTEMPTED"
+                            if phase=="DELAYED_RETRY" else "CAPTURE_ATTEMPTED"),
+                    clock=clock)
                 acquisition_pending.mark_captured(conn,match_id=f.match_id,
                     deadline=deadline,evidence_sha256=digest,clock=clock)
                 item["pending_state"]="CAPTURED"
             else:
+                reason=("DELAYED_PRICE_UNAVAILABLE"
+                        if phase=="DELAYED_RETRY" and not stored_raw else
+                        ("RAW_STORED_NO_COMPLETE_TWO_SIDED_PRICE"
+                         if stored_raw else "PRICE_UNAVAILABLE"))
                 acquisition_pending.record_pending(conn,match_id=f.match_id,
-                    deadline=deadline,reason="PRICE_UNAVAILABLE",clock=clock)
+                    deadline=deadline,reason=reason,clock=clock)
                 item["pending_state"]="PENDING"
         except Exception:
             item["pending_state"]="PENDING_STATE_WRITE_FAILED"

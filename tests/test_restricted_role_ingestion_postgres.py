@@ -114,6 +114,37 @@ def test_restricted_app_role_cannot_rewrite_append_only_versions(scratch):
         conn.rollback()
 
 
+def test_restricted_app_role_advances_pending_but_cannot_delete_capture(scratch):
+    from datetime import UTC, datetime, timedelta
+
+    from sports_edge_tennis.live import acquisition_pending
+    from tests.abstention_helpers import insert_match
+
+    with psycopg.connect(scratch, autocommit=True) as conn:
+        conn.execute("SET ROLE tennis_app")
+        match_id = insert_match(conn)
+        now = datetime.now(UTC)
+        deadline = now + timedelta(hours=1)
+        acquisition_pending.record_pending(
+            conn, match_id=match_id, deadline=deadline,
+            reason="PRICE_UNAVAILABLE", clock=lambda: now)
+        acquisition_pending.mark_captured(
+            conn, match_id=match_id, deadline=deadline,
+            evidence_sha256="d" * 64, clock=lambda: now)
+        row = acquisition_pending.pending_for_match(conn, match_id)
+        assert row.state == "CAPTURED" and row.evidence_sha256 == "d" * 64
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("DELETE FROM acquisition_pending WHERE match_id=%s", (match_id,))
+        conn.rollback()
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("TRUNCATE TABLE acquisition_pending")
+        conn.rollback()
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("DROP TABLE acquisition_pending")
+        conn.rollback()
+        assert acquisition_pending.pending_for_match(conn, match_id).state == "CAPTURED"
+
+
 def test_restricted_app_role_keeps_research_style_reads_out(scratch):
     """The app role must not gain blanket DDL or role administration."""
     with psycopg.connect(scratch, autocommit=True) as conn:
