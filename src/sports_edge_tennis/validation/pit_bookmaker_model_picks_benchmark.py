@@ -68,7 +68,8 @@ def source_sql()->str:
     return f"""
         WITH {aligned_production_model_picks_cte()},
         picks AS (
-          SELECT p.match_id,p.prediction_run_id,p.picked_at,
+          SELECT p.match_id,p.prediction_run_id,
+                 pr.prediction_finalized_at AS picked_at,
                  p.selected_side,p.aligned_probability,p.aligned_pick_type,
                  m.tournament_edition_id,
                  mv.tour_scope::text AS tour_scope,
@@ -77,9 +78,9 @@ def source_sql()->str:
                  EXISTS (
                    SELECT 1 FROM match_versions prior
                    WHERE prior.match_id=p.match_id
-                     AND prior.as_of<=p.picked_at
-                     AND prior.source_observed_at<=p.picked_at
-                     AND prior.ingested_at<=p.picked_at
+                     AND prior.as_of<=pr.prediction_finalized_at
+                     AND prior.source_observed_at<=pr.prediction_finalized_at
+                     AND prior.ingested_at<=pr.prediction_finalized_at
                      AND (prior.player_1_id!=mv.player_1_id
                           OR prior.player_2_id!=mv.player_2_id)
                  ) AS player_order_conflict,
@@ -87,15 +88,16 @@ def source_sql()->str:
                  a1.selection_side,a1.win_probability,
                  a2.selection_side,a2.win_probability
           FROM aligned_model_picks p
+          JOIN prediction_runs pr ON pr.prediction_run_id=p.prediction_run_id
           JOIN matches m ON m.match_id=p.match_id
           LEFT JOIN LATERAL (
              SELECT tour_scope,surface,match_start_at,
                     player_1_id,player_2_id
              FROM match_versions v
              WHERE v.match_id=p.match_id
-               AND v.as_of<=p.picked_at
-               AND v.source_observed_at<=p.picked_at
-               AND v.ingested_at<=p.picked_at
+               AND v.as_of<=pr.prediction_finalized_at
+               AND v.source_observed_at<=pr.prediction_finalized_at
+               AND v.ingested_at<=pr.prediction_finalized_at
              ORDER BY v.as_of DESC,v.source_observed_at DESC,
                       v.match_version_id DESC LIMIT 1
           ) mv ON TRUE
@@ -118,7 +120,7 @@ def source_sql()->str:
              AND a2.prediction_run_id=p.prediction_run_id
              AND a2.agent_code='AGENT_2_HIERARCHICAL_MARKOV'
              AND a2.prediction_status='PREDICTED'
-          WHERE p.picked_at<=%(as_of)s
+          WHERE pr.prediction_finalized_at<=%(as_of)s
         )
         SELECT p.*,
                q.book_source,q.bookmaker,q.odds1,q.odds2,

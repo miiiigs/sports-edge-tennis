@@ -174,16 +174,31 @@ def _chronological(rows: list[dict], key: str) -> list[dict]:
 
 
 def build(roster: list[dict], issues: list[dict], grades: list[dict],
-          grade_at: str | None = None) -> dict:
+          grade_at: str | None = None,
+          disputed_fixture_ids: list | tuple | set | None = None) -> dict:
+    def known_by_cutoff(grade: dict) -> bool:
+        return grade_at is None or str(grade.get("known_at", "")) <= grade_at
+
     def completed(grade: dict) -> bool:
         if grade.get("status") != "COMPLETED" or grade.get("winner_side") not in (1, 2):
             return False
-        return grade_at is None or str(grade.get("known_at", "")) <= grade_at
+        return known_by_cutoff(grade)
 
-    completed_grades = {g["fixture_id"]: g for g in grades if completed(g)}
-    all_outcome_grades = {g["fixture_id"]: g for g in grades
-                          if g.get("winner_side") in (1, 2)}
-    issue_by_fixture = {i["fixture_id"]: i for i in issues}
+    def unique_index(rows: list[dict], name: str) -> dict:
+        result = {}
+        for row in rows:
+            fixture_id = row.get("fixture_id")
+            if fixture_id in result:
+                raise ValueError(f"{name}: duplicate fixture_id {fixture_id}")
+            result[fixture_id] = row
+        return result
+
+    roster_by_fixture = unique_index(roster, "roster")
+    issue_by_fixture = unique_index(issues, "issues")
+    grade_by_fixture = unique_index(grades, "grades")
+    completed_grades = {fid: g for fid, g in grade_by_fixture.items() if completed(g)}
+    all_outcome_grades = {fid: g for fid, g in grade_by_fixture.items()
+                          if g.get("winner_side") in (1, 2) and known_by_cutoff(g)}
 
     rows: list[dict] = []
     rows_all: list[dict] = []
@@ -257,11 +272,40 @@ def build(roster: list[dict], issues: list[dict], grades: list[dict],
 
     manager_issued = sum(1 for row in rows if row["manager_side"] is not None)
 
-    population_counts = Counter(g.get("status") for g in grades)
+    requested_disputed = list(dict.fromkeys(
+        str(value) for value in (disputed_fixture_ids or ())))
+    preserved_disputed = []
+    missing_disputed = []
+    for requested in requested_disputed:
+        fixture = next((f for f in roster
+                        if str(f.get("fixture_id")) == requested), None)
+        if fixture is None:
+            missing_disputed.append(requested)
+            continue
+        fid = fixture["fixture_id"]
+        issue = issue_by_fixture.get(fid, {})
+        grade = grade_by_fixture.get(fid, {})
+        preserved_disputed.append({
+            "fixture_id": fid,
+            "tour": fixture.get("tour"),
+            "issue": issue,
+            "grade": grade,
+            "row": next((row for row in rows if row["fixture_id"] == fid), None),
+            "original_and_corrected_sides_preserved": True,
+        })
+
+    population_counts = Counter(g.get("status") for g in grades if known_by_cutoff(g))
     return {
         "schema": "frozen_model_comparison_v2",
+        "disputed_fixture_safeguards": {
+            "requested_ids": requested_disputed,
+            "preserved": preserved_disputed,
+            "missing_from_roster": missing_disputed,
+            "fixtures_silently_dropped": 0,
+        },
         "cohort": {
-            "roster": len(roster), "issues": len(issues), "grades": len(grades),
+            "roster": len(roster), "issues": len(issues),
+            "grades": sum(1 for g in grades if known_by_cutoff(g)),
             "by_tour": dict(sorted(Counter(r["tour"] for r in roster).items())),
             "grade_status": dict(sorted(population_counts.items())),
             "completed_population": len(completed_grades),
@@ -319,8 +363,21 @@ def consistency_checks(report: dict) -> list[str]:
             problems.append(f"{label}: graded {arm['graded']} exceeds completed {completed}")
         if arm["correct"] > arm["graded"]:
             problems.append(f"{label}: correct exceeds graded")
+        if arm["graded"] > arm["issued"]:
+            problems.append(f"{label}: graded exceeds issued")
+        if arm["ungraded_issued"] != arm["issued"] - arm["graded"]:
+            problems.append(f"{label}: ungraded_issued mismatch")
         if arm["graded"] and arm["accuracy"] != round(arm["correct"] / arm["graded"], 6):
             problems.append(f"{label}: accuracy does not equal correct/graded")
+        if report["cohort"]["roster"] and arm["coverage_of_eligible"] != round(
+                arm["issued"] / report["cohort"]["roster"], 6):
+            problems.append(f"{label}: coverage_of_eligible mismatch")
+        calibration = report["calibration"].get(label, [])
+        if sum(row["n"] for row in calibration) != arm["graded"]:
+            problems.append(f"{label}: calibration counts do not sum to graded")
+        chronology = report["chronological_stability"].get(label, [])
+        if sum(period["n"] for period in chronology) != arm["graded"]:
+            problems.append(f"{label}: chronology counts do not sum to graded")
 
     tour_graded = sum(t["A1_SURFACE_ELO"]["graded"] for t in report["by_tour"].values())
     if tour_graded != arms["A1_SURFACE_ELO"]["graded"]:
@@ -334,6 +391,13 @@ def consistency_checks(report: dict) -> list[str]:
     if alt - arms["A1_SURFACE_ELO"]["graded"] != (
             report["cohort"]["outcome_bearing_population"] - completed):
         problems.append("alternate population delta does not equal non-completed grades")
+
+    disputed = report.get("disputed_fixture_safeguards") or {}
+    if disputed.get("missing_from_roster"):
+        problems.append("disputed fixture missing from roster: " +
+                        ",".join(str(x) for x in disputed["missing_from_roster"]))
+    if disputed.get("fixtures_silently_dropped", 0) != 0:
+        problems.append("disputed fixture safeguard reports dropped fixtures")
 
     for label, arm in report["equal_selection"].items():
         if label in ("k", "definition"):
@@ -439,6 +503,8 @@ def main(argv=None) -> int:
     parser.add_argument("--out-json", required=True)
     parser.add_argument("--out-markdown", default=None)
     parser.add_argument("--grade-at", default=None)
+    parser.add_argument("--disputed-fixture", action="append", default=[],
+                        help="fixture id whose original/corrected sides must stay visible")
     parser.add_argument("--check", action="store_true",
                         help="fail if any reported table is inconsistent")
     args = parser.parse_args(argv)
@@ -448,7 +514,8 @@ def main(argv=None) -> int:
     issues = _load_jsonl(directory / "issues.jsonl")
     grades = _load_jsonl(directory / "grades.jsonl")
 
-    report = build(roster, issues, grades, grade_at=args.grade_at)
+    report = build(roster, issues, grades, grade_at=args.grade_at,
+                   disputed_fixture_ids=args.disputed_fixture)
     report["inputs"] = {
         name: {"sha256": _sha256(directory / name), "bytes": (directory / name).stat().st_size}
         for name in ("roster.jsonl", "issues.jsonl", "grades.jsonl", "export_summary.json")

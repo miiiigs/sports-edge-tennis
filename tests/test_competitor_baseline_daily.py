@@ -67,6 +67,25 @@ def test_future_prediction_excluded_without_backdating():
         report([fixture(1)],[late])
 
 
+def test_original_forecast_inside_30_minute_cutoff_is_rejected():
+    late=forecast(1)
+    late["published_at_utc"]="2026-11-17T13:10:00Z"
+    late["captured_at_utc"]="2026-11-17T13:10:00Z"
+    with pytest.raises(ValueError,match="30-minute cutoff"):
+        report([fixture(1)],[late])
+
+
+def test_capture_before_publication_and_missing_model_version_rejected():
+    reversed_clock=forecast(1)
+    reversed_clock["captured_at_utc"]="2026-11-17T09:59:00Z"
+    with pytest.raises(ValueError,match="capture precedes publication"):
+        report([fixture(1)],[reversed_clock])
+    missing_model=forecast(1)
+    missing_model["model_version"]=""
+    with pytest.raises(ValueError,match="model version"):
+        report([fixture(1)],[missing_model])
+
+
 def test_70pct_predeclared_shadow_conserves_winners_losses_and_volume():
     inputs=[fixture(1),fixture(2,winner="2"),fixture(3,status="WALKOVER",winner=""),
             fixture(4,status="PENDING",winner="")]

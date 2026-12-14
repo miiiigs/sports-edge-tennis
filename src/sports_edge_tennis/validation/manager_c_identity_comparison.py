@@ -245,6 +245,43 @@ def _set_report(a: list[dict], b: list[dict], *, arm_a: str = POLICY,
     }
 
 
+def _disputed_side_selections(
+    rows: list[dict], *, arm_a: str = POLICY, arm_b: str = "B"
+) -> dict[str, Any]:
+    """Keep fixtures whose side differs between the original and corrected arms.
+
+    These records are not dropped or silently relabelled. Both side and
+    probability values, the observed winner and the two hit results remain
+    visible so a single disputed fixture cannot be averaged into a headline.
+    """
+    disputed: list[dict[str, Any]] = []
+    for row in sorted(rows, key=lambda item: item["match_id"]):
+        left = row["candidates"].get(arm_a)
+        right = row["candidates"].get(arm_b)
+        if left is None or right is None or left[0] == right[0]:
+            continue
+        winner = row.get("winner")
+        disputed.append({
+            "match_id": row["match_id"],
+            "tour": row.get("tour"),
+            "original_side": left[0],
+            "original_p1": left[1],
+            "corrected_side": right[0],
+            "corrected_p1": right[1],
+            "winner": winner,
+            "original_hit": (left[0] == winner) if winner in (1, 2) else None,
+            "corrected_hit": (right[0] == winner) if winner in (1, 2) else None,
+        })
+    ids = sorted(item["match_id"] for item in disputed)
+    return {
+        "count": len(disputed),
+        "ids": ids,
+        "ids_sha256": _sha(ids),
+        "rows": disputed,
+        "preserved_in_denominator": True,
+    }
+
+
 def _paired_bootstrap(rows: list[dict], arm_a: str, arm_b: str,
                       *, cluster_key: str = "match_id") -> dict[str, Any]:
     shared = [r for r in rows if r["winner"] in (1, 2)
@@ -568,6 +605,10 @@ def run(conn: psycopg.Connection, *, start=TRAIN_START, end=VALIDATION_END,
 
     report: dict[str, Any] = {
         "version": VERSION,
+        "disputed_fixture_safeguard": {
+            "original_and_corrected_side_ids_preserved": True,
+            "fixtures_dropped_on_side_disagreement": 0,
+        },
         "status": "DESCRIPTIVE_HISTORICAL_RESEARCH_ONLY",
         "independent_forward_validation": False,
         "historical_evaluation_previously_inspected": True,
@@ -611,6 +652,7 @@ def run(conn: psycopg.Connection, *, start=TRAIN_START, end=VALIDATION_END,
                     "It fails closed on non-unique aliases."),
             },
         },
+        "disputed_side_selections": _disputed_side_selections(rows),
         "all": cohort_report(rows),
         "challenger": cohort_report(
             [r for r in rows if r["tour"] == "CHALLENGER"]),

@@ -70,7 +70,9 @@ WITH a1 AS (
 SELECT a1.prediction_id, a1.match_id, a1.prediction_run_id, a1.as_of,
        a1.prediction_finalized_at, a1.selection_side, a1.win_probability,
        mv.match_version_id, mv.player_1_id, mv.player_2_id,
-       mv.surface::text AS live_surface, te.surface::text AS edition_surface,
+       mv.surface::text AS live_surface,
+       CASE WHEN te.updated_at <= a1.as_of
+            THEN te.surface::text ELSE NULL END AS edition_surface,
        t.tournament_id, t.canonical_name, mv.tour_scope::text,
        mv.competition_tier::text, te.season_year, mv.best_of_sets,
        mv.qualifying_flag, mv.match_start_at,
@@ -379,6 +381,7 @@ def _resolve_surfaces(
             live_surface=target[10],
             edition_surface=target[11],
             as_of=target[3],
+            exclude_match_id=int(target[1]),
         )
         surface_by_prediction[target[0]] = surface
         surface_status[target[0]] = status

@@ -4,7 +4,9 @@ from decimal import Decimal
 import pytest
 
 from sports_edge_tennis.performance.paper_bankroll import (
+    PAPER_SETTLEMENT_BASIS,
     PaperBet,
+    load_paper_bets,
     simulate_paper_bankroll,
 )
 
@@ -102,3 +104,47 @@ def test_pending_position_is_not_fake_profit_or_loss():
 def test_rejects_non_positive_starting_bankroll():
     with pytest.raises(ValueError, match="starting_bankroll must be positive"):
         simulate_paper_bankroll((), starting_bankroll=Decimal("0"))
+
+
+def test_summary_states_paper_settlement_basis():
+    summary = simulate_paper_bankroll(())
+    assert summary.settlement_basis == PAPER_SETTLEMENT_BASIS
+    assert "NOT_BOOKMAKER_FILL" in summary.settlement_basis
+    assert summary.forecast_attribution == (
+        "FIRST_PUBLISHED_PRODUCTION_BET_JOINED_TO_ORIGINAL_RUN"
+    )
+
+
+def test_load_paper_bets_uses_original_production_run_and_records_attribution():
+    locked = datetime(2026, 9, 15, 10, tzinfo=UTC)
+    row = (
+        1, 2, locked, "PENDING", None, Decimal("2.00"), Decimal("0.02"),
+        "Player A", "Player A", "Player B", "Test Challenger", "PINNACLE",
+        "QUARTER_KELLY_CAP_2_V1", 7, locked,
+    )
+
+    class Cursor:
+        def fetchall(self):
+            return [row]
+
+    class Conn:
+        def __init__(self):
+            self.sql = None
+            self.params = None
+
+        def execute(self, sql, params=()):
+            self.sql = sql
+            self.params = params
+            return Cursor()
+
+    conn = Conn()
+    bets = load_paper_bets(conn)
+    assert len(bets) == 1
+    assert bets[0].prediction_run_id == 7
+    assert bets[0].forecast_locked_at == locked
+    assert bets[0].settlement_basis == PAPER_SETTLEMENT_BASIS
+    assert "JOIN prediction_runs pr" in conn.sql
+    assert "pr.prediction_run_id = d.prediction_run_id" in conn.sql
+    assert "d.experiment_id IS NULL" in conn.sql
+    assert "pr.experiment_id IS NULL" in conn.sql
+    assert "pr.run_status = 'COMPLETED'" in conn.sql

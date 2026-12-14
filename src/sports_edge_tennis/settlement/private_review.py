@@ -21,7 +21,9 @@ class SettlementReview:
     review_status: str
 
 
-def load_settlement_review(conn: psycopg.Connection) -> tuple[SettlementReview, ...]:
+def load_settlement_review(
+    conn: psycopg.Connection, *, match_id: int | None = None,
+) -> tuple[SettlementReview, ...]:
     """One row per persisted Type A decision, including ungraded decisions.
 
     Compare every later terminal result to the immutable original settlement,
@@ -85,11 +87,45 @@ def load_settlement_review(conn: psycopg.Connection) -> tuple[SettlementReview, 
         WHERE d.signal_type = 'TYPE_A_MODEL_EDGE'
           AND d.market_type = 'MATCH_WINNER' AND d.decision_status = 'BET'
           AND d.selection_side IN (1,2)
+          AND (%s::bigint IS NULL OR d.match_id = %s)
         ORDER BY d.decision_id
-        """
+        """,
+        (match_id, match_id),
     ).fetchall()
     return tuple(SettlementReview(r[0], r[1], r[2], r[3], tuple(r[4]), r[5])
                  for r in rows)
+
+
+def unresolved_settlement_dispute_reason(
+    conn: psycopg.Connection, *, match_id: int,
+) -> str | None:
+    """Return a fail-closed reason when a match has an unresolved dispute.
+
+    Checks both the append-only durable dispute journal (when provisioned) and
+    the derived review status for the match's persisted Type A BETs. This is
+    shared by the actual Market and final publication boundaries; it never
+    clears, resolves or rewrites a dispute.
+    """
+    if conn.execute(
+        "SELECT to_regclass('public.private_settlement_dispute_events')"
+    ).fetchone()[0] is not None:
+        row = conn.execute(
+            """
+            SELECT count(*)
+            FROM private_settlement_dispute_events e
+            JOIN decisions d ON d.decision_id = e.decision_id
+            WHERE d.match_id = %s
+            """,
+            (int(match_id),),
+        ).fetchone()
+        if row is not None and int(row[0]) > 0:
+            return "durable_private_settlement_dispute_event"
+    for review in load_settlement_review(conn, match_id=int(match_id)):
+        if review.review_status == "DISPUTED":
+            return "disputed_settlement_review"
+        if review.review_status == "UNRESOLVED_LINEAGE":
+            return "unresolved_settlement_lineage"
+    return None
 
 
 def summarize_settlement_review(rows: tuple[SettlementReview, ...]) -> dict[str, int]:
@@ -111,12 +147,14 @@ def summarize_settlement_review(rows: tuple[SettlementReview, ...]) -> dict[str,
     return counts
 
 
-def settle_and_record_private_disputes(conn, *, settled_at):
+def settle_and_record_private_disputes(conn, *, settled_at, settle=None):
     """Execute real settlement plus durable private hold; fail closed on disputes.
 
     The caller must use idle autocommit so unrelated settlements survive the
     conflict alarm. No automatic disposition or bookmaker-specific regrade.
-    Recovery may re-run this operation; the event key is idempotent.
+    Recovery may re-run this operation; the event key is idempotent. ``settle``
+    may inject the canonical settlement callable for the caller's module-level
+    binding; it is not allowed to weaken the journal or disposition rules.
     """
     from psycopg.pq import TransactionStatus
     from sports_edge_tennis.settlement.service import (
@@ -127,10 +165,11 @@ def settle_and_record_private_disputes(conn, *, settled_at):
         raise SettlementEvidenceConflict("private settlement requires idle autocommit")
     if conn.execute("SELECT to_regclass('public.private_settlement_dispute_events')").fetchone()[0] is None:
         raise SettlementEvidenceConflict("private dispute schema not provisioned")
+    settle_fn = settle if settle is not None else settle_type_a_match_winner_decisions
     conflict = None
     outcome = None
     try:
-        outcome = settle_type_a_match_winner_decisions(conn, settled_at=settled_at)
+        outcome = settle_fn(conn, settled_at=settled_at)
     except SettlementEvidenceConflict as exc:
         conflict = exc
 

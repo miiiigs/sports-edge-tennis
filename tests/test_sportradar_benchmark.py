@@ -384,6 +384,7 @@ def test_gap_loader_unions_latest_multi_slate_batch(monkeypatch):
     assert "DISTINCT ON (prt.match_id)" in batch_sql
     assert "make_interval(mins => %s)" in batch_sql
     assert "WHERE prt.prediction_run_id = %s" not in batch_sql
+    assert "te.updated_at <= lt.prediction_as_of" in batch_sql
     assert batch_params == (latest_as_of, 15, latest_as_of)
 
 

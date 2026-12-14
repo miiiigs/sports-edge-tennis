@@ -24,6 +24,11 @@ from datetime import datetime
 import psycopg
 
 from sports_edge_tennis.data.normalize import normalize_tournament_identity
+from sports_edge_tennis.data.surface_consensus import (
+    all_history_consensus,
+    latest_season_consensus,
+    load_latest_historical_surfaces,
+)
 
 SURFACE_PIT_POLICY_VERSION = "surface_pit_v1"
 
@@ -67,40 +72,26 @@ def _surface_rows(
     tournament_ids: list[int],
     season_year: int,
     as_of: datetime,
+    exclude_match_id: int | None = None,
 ) -> list[tuple[object, object]]:
-    return conn.execute(
-        """
-        SELECT te_hist.season_year, hist_mv.surface::text
-        FROM tournament_editions te_hist
-        JOIN matches m_hist
-          ON m_hist.tournament_edition_id = te_hist.tournament_edition_id
-        JOIN match_versions hist_mv
-          ON hist_mv.match_id = m_hist.match_id
-        WHERE te_hist.tournament_id = ANY(%s)
-          AND hist_mv.surface IS NOT NULL
-          AND hist_mv.source_observed_at <= %s
-          AND hist_mv.as_of <= %s
-          AND te_hist.season_year <= %s
-        ORDER BY te_hist.season_year DESC, hist_mv.as_of DESC, hist_mv.match_version_id DESC
-        """,
-        (tournament_ids, as_of, as_of, season_year),
-    ).fetchall()
+    return load_latest_historical_surfaces(
+        conn,
+        tournament_ids=tournament_ids,
+        season_year=season_year,
+        as_of=as_of,
+        exclude_match_id=exclude_match_id,
+    )
 
 
 def _unanimous_latest(rows: list[tuple[object, object]]) -> tuple[str | None, bool]:
-    latest_year = int(rows[0][0])
-    surfaces = {str(row[1]) for row in rows if int(row[0]) == latest_year}
-    if len(surfaces) == 1:
-        return next(iter(surfaces)), True
-    return None, False
+    surface, outcome = latest_season_consensus(rows)
+    return surface, outcome == "OK"
 
 
 def _consistent(rows: list[tuple[object, object]]) -> tuple[str | None, bool]:
     """Require every PIT-visible historical surface to agree (normalized fallback)."""
-    surfaces = {str(row[1]) for row in rows}
-    if len(surfaces) == 1:
-        return next(iter(surfaces)), True
-    return None, False
+    surface, outcome = all_history_consensus(rows)
+    return surface, outcome == "OK"
 
 
 def _historical_tournament_surface(
@@ -110,6 +101,7 @@ def _historical_tournament_surface(
     tour_scope: str,
     season_year: int,
     as_of: datetime,
+    exclude_match_id: int | None = None,
 ) -> tuple[str | None, str]:
     exact_ids = [
         int(row[0])
@@ -125,7 +117,8 @@ def _historical_tournament_surface(
     ]
     if exact_ids:
         rows = _surface_rows(
-            conn, tournament_ids=exact_ids, season_year=season_year, as_of=as_of
+            conn, tournament_ids=exact_ids, season_year=season_year, as_of=as_of,
+            exclude_match_id=exclude_match_id,
         )
         if rows:
             surface, unanimous = _unanimous_latest(rows)
@@ -161,7 +154,8 @@ def _historical_tournament_surface(
     if not matched_ids:
         return None, "NO_EVIDENCE"
     rows = _surface_rows(
-        conn, tournament_ids=matched_ids, season_year=season_year, as_of=as_of
+        conn, tournament_ids=matched_ids, season_year=season_year, as_of=as_of,
+        exclude_match_id=exclude_match_id,
     )
     if not rows:
         return None, "NO_EVIDENCE"
@@ -192,6 +186,7 @@ def resolve_surface_pit(
         tour_scope=tour_scope,
         season_year=season_year,
         as_of=as_of,
+        exclude_match_id=match_id,
     )
     if evidence == "CONFLICT":
         return SurfaceResolution(

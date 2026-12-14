@@ -42,6 +42,11 @@ def api_paper_bankroll():
         {
             "initialized": summary.bets > 0,
             "paper_only": True,
+            "uses_real_money": False,
+            "uses_bookmaker_fills": False,
+            "settlement_basis": summary.settlement_basis,
+            "forecast_attribution": summary.forecast_attribution,
+            "excludes_experiments_and_nonproduction_runs": True,
             "staking_rule": "QUARTER_KELLY_CAP_2_V1",
             "first_bet_per_match_only": True,
             "starting_bankroll": _money(summary.starting_bankroll),
@@ -59,9 +64,12 @@ def api_paper_bankroll():
             "max_drawdown": _percent(summary.max_drawdown),
             "legacy_bets_excluded": summary.skipped_without_staking_evidence,
             "methodology": (
-                "Prospective paper replay only. Uses the first client-publishable live BET per match, "
-                "the recorded publication-time odds, and the persisted quarter-Kelly stake fraction. "
-                "It never places a real wager and does not backfill missing historical prices."
+                "Prospective paper replay only. Uses the first client-publishable live BET per match "
+                "from a completed non-experiment production forecast run, the recorded "
+                "publication-time odds, and the persisted quarter-Kelly stake fraction. Settlement "
+                "is paper-only: canonical match result status is applied to the recorded price and "
+                "stake; it is not a bookmaker-confirmed fill or real-money settlement. It never "
+                "places a real wager and does not backfill missing historical prices."
             ),
             "curve": [
                 {

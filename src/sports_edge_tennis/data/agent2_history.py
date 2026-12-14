@@ -658,7 +658,8 @@ def _resolve_missing_match_surfaces(
                 t.canonical_name,
                 t.tour_scope::text AS tour_scope,
                 te.season_year,
-                te.surface::text AS edition_surface
+                CASE WHEN te.updated_at <= %(cutoff)s
+                     THEN te.surface::text ELSE NULL END AS edition_surface
             FROM matches m
             JOIN tournament_editions te
                 ON te.tournament_edition_id = m.tournament_edition_id
@@ -667,7 +668,7 @@ def _resolve_missing_match_surfaces(
             WHERE m.match_id = ANY(%(match_ids)s)
         ),
         historical AS (
-            SELECT
+            SELECT DISTINCT ON (target.match_id, m_hist.match_id)
                 target.match_id,
                 te_hist.season_year,
                 mv.surface::text AS surface
@@ -684,10 +685,16 @@ def _resolve_missing_match_surfaces(
                 ON m_hist.tournament_edition_id = te_hist.tournament_edition_id
             JOIN match_versions mv
                 ON mv.match_id = m_hist.match_id
-            WHERE mv.surface IS NOT NULL
-              AND mv.source_observed_at <= %(cutoff)s
+            WHERE mv.source_observed_at <= %(cutoff)s
               AND mv.as_of <= %(cutoff)s
+              AND (mv.match_start_at IS NULL OR mv.match_start_at < %(cutoff)s)
               AND te_hist.season_year <= target.season_year
+              AND m_hist.match_id <> ALL(%(match_ids)s)
+            ORDER BY target.match_id,
+                     m_hist.match_id,
+                     mv.as_of DESC,
+                     mv.source_observed_at DESC,
+                     mv.match_version_id DESC
         ),
         latest_year AS (
             SELECT match_id, max(season_year) AS season_year
@@ -696,14 +703,17 @@ def _resolve_missing_match_surfaces(
         )
         SELECT
             target.match_id,
-            COALESCE(
-                target.edition_surface,
-                CASE
-                    WHEN count(DISTINCT historical.surface) = 1
+            CASE
+                WHEN target.edition_surface IS NOT NULL
+                    THEN target.edition_surface
+                WHEN count(historical.surface) = 0
+                    THEN NULL
+                WHEN bool_or(historical.surface IS NULL)
+                    THEN NULL
+                WHEN count(DISTINCT historical.surface) = 1
                     THEN min(historical.surface)
-                    ELSE NULL
-                END
-            ) AS resolved_surface
+                ELSE NULL
+            END AS resolved_surface
         FROM target
         LEFT JOIN latest_year
             ON latest_year.match_id = target.match_id

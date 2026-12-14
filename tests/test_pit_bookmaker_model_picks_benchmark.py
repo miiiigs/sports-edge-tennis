@@ -33,8 +33,8 @@ def test_sql_uses_exact_original_cutoff_not_hindsight_and_same_book():
         "o.source_observed_at<=p.picked_at",
         "o.as_of<=p.picked_at",
         "o.ingested_at<=p.picked_at",
-        "v.ingested_at<=p.picked_at",
-        "prior.ingested_at<=p.picked_at",
+        "v.ingested_at<=pr.prediction_finalized_at",
+        "prior.ingested_at<=pr.prediction_finalized_at",
         "o.market_type='MATCH_WINNER'",
         "o.selection_type IN ('PLAYER_1','PLAYER_2')",
         "o.source_system,o.bookmaker_code,o.selection_type",
@@ -43,9 +43,13 @@ def test_sql_uses_exact_original_cutoff_not_hindsight_and_same_book():
         "interval '5 minutes'",
         "interval '6 hours'",
         "FROM aligned_model_picks",
+        "JOIN prediction_runs pr ON pr.prediction_run_id=p.prediction_run_id",
+        "pr.prediction_finalized_at AS picked_at",
         "GREATEST(as_of,source_observed_at,ingested_at)"
     ):
         assert part in sql
+    assert "p.picked_at<=%(as_of)s" not in sql
+    assert "pr.prediction_finalized_at<=%(as_of)s" in sql
 
 
 def test_pit_quote_requires_same_book_two_sides_preissued_not_closed_price():

@@ -1001,17 +1001,29 @@ def _resolve_provider_decision(
     return decision
 
 
-def _settlement_cycle(dsn: str, *, settled_at: datetime, private_dispute_journal: bool = False) -> bool:
+def _settlement_cycle(dsn: str, *, settled_at: datetime,
+                      private_dispute_journal: bool | None = None) -> bool:
     """Reconcile only verified persisted outcomes; never create new decisions.
 
     The same append-only settlement service runs after successful live batches
-    and in the DB-only degraded path. Conflicts and DB failures fail closed.
+    and in the DB-only degraded path. Production settlement uses the durable
+    private dispute journal by default: conflicting result observations are
+    recorded in the append-only ledger and hold the cycle without rewriting the
+    original grade. Tests that inject a non-database connection retain the
+    plain service path. Conflicts and DB failures fail closed.
     """
     try:
         with psycopg.connect(dsn, autocommit=True) as conn:
-            if private_dispute_journal:
+            use_journal = (
+                hasattr(conn, "execute") if private_dispute_journal is None
+                else private_dispute_journal
+            )
+            if use_journal:
                 from sports_edge_tennis.settlement.private_review import settle_and_record_private_disputes
-                outcome = settle_and_record_private_disputes(conn, settled_at=settled_at)
+                outcome = settle_and_record_private_disputes(
+                    conn, settled_at=settled_at,
+                    settle=settle_type_a_match_winner_decisions,
+                )
             else:
                 outcome = settle_type_a_match_winner_decisions(conn, settled_at=settled_at)
     except SettlementEvidenceConflict as exc:

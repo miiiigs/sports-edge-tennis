@@ -16,6 +16,7 @@ from sports_edge_tennis.live.genuine_bookmaker_verification import (
     load_manifest,
     persist_resolved_provider_identity,
     resolve_fixture_provider_identity,
+    select_original_forecast,
 )
 
 
@@ -165,6 +166,20 @@ def test_name_mismatch_without_known_player_ids_does_not_substitute(db):
         "within_time_window_rows": 1, "name_time_matches": 0,
         "player_id_fallback_matches": 0, "resolved": 0,
     }
+
+
+def test_original_forecast_attribution_uses_earliest_run_not_later_rerun():
+    rows = [
+        {"prediction_run_id": 3413, "as_of_utc": "2026-12-14T16:06:38.619885Z",
+         "manager_status": "NO_BET", "reason_code": "AGENT3_ABSTENTION_SPREAD_EXCEEDED"},
+        {"prediction_run_id": 3407, "as_of_utc": "2026-12-14T12:05:19.418105Z",
+         "manager_status": "NO_BET", "reason_code": "AGENT3_ABSTENTION_SPREAD_EXCEEDED"},
+        {"prediction_run_id": 3409, "as_of_utc": "2026-12-14T13:06:21.903398Z",
+         "manager_status": "NO_BET", "reason_code": "AGENT3_ABSTENTION_SPREAD_EXCEEDED"},
+    ]
+    selected = select_original_forecast(rows)
+    assert selected["prediction_run_id"] == 3407
+    assert select_original_forecast([]) is None
 
 
 def test_manifest_accepts_fresh_fixture_and_enforces_window_rules(tmp_path):

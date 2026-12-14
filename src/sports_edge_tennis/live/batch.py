@@ -1179,6 +1179,7 @@ def _run_batch(
 
                             odds_received_at = discovery_received_at
                             odds_rows: list[dict[str, Any]] = []
+                            odds_request_metadata: dict[str, Any] = {}
                             if plan.tournament_ids:
                                 (
                                     odds_received_at,
@@ -1191,6 +1192,7 @@ def _run_batch(
                                     ledger=qualification_ledger,
                                     fallback_budget=fallback_budget,
                                     fallback_stats=fallback_stats,
+                                    metadata_out=odds_request_metadata,
                                 )
                                 totals["offered_requests"] += odds_requests
                                 if fallback_stats.get("batch_404") or fallback_stats.get(
@@ -1207,6 +1209,12 @@ def _run_batch(
                                     discovery_rows,
                                     board_rows,
                                     trusted_fixture_ids=trusted_fixture_ids,
+                                    requested_bookmakers=odds_request_metadata.get(
+                                        "requested_bookmakers"
+                                    ),
+                                    successful_requests=odds_request_metadata.get(
+                                        "successful_requests"
+                                    ),
                                 )
 
                             ingest_kwargs = dict(
@@ -1296,6 +1304,7 @@ def _run_batch(
                         decision_as_of=market_as_of,
                         market_execution_now=market_as_of,
                         sharp_reference=_SHARP,
+                        use_database_clock=True,
                     )
                     totals["bets"] += outcome.qualified_bet_count
                     _log(

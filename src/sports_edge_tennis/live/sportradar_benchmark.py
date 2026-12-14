@@ -528,7 +528,8 @@ def load_latest_gap_targets(
             p2.canonical_name,
             mv.match_start_at,
             mv.surface::text,
-            te.surface::text,
+            CASE WHEN te.updated_at <= lt.prediction_as_of
+                 THEN te.surface::text ELSE NULL END,
             mv.tour_scope::text,
             mv.competition_tier::text,
             t.tournament_id,
@@ -606,6 +607,7 @@ def load_latest_gap_targets(
             live_surface=live_surface,
             edition_surface=edition_surface,
             as_of=target_as_of,
+            exclude_match_id=int(match_id),
         )
         if (
             player_1_status != "LIVE_UNRESOLVED"

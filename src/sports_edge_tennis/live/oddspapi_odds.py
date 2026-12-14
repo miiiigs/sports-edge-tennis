@@ -35,6 +35,160 @@ class OddspapiOddsIngestOutcome:
     unknown_participant_groups: int
 
 
+@dataclass(frozen=True)
+class _RequestScope:
+    bookmaker: str
+    tournament_ids: frozenset[int]
+    received_at: datetime
+    row_count: int
+
+
+def _request_context(
+    payload: Mapping[str, Any], received_at: datetime,
+) -> tuple[frozenset[str] | None, tuple[_RequestScope, ...], int | None]:
+    requested_raw = payload.get("_brazzy365_requested_bookmakers")
+    requested_set = (
+        frozenset(str(value).strip() for value in requested_raw if str(value).strip())
+        if isinstance(requested_raw, (list, tuple, set)) else None
+    )
+    scopes: list[_RequestScope] = []
+    raw_scopes = payload.get("_brazzy365_successful_requests")
+    if isinstance(raw_scopes, (list, tuple)):
+        for scope in raw_scopes:
+            if not isinstance(scope, Mapping):
+                continue
+            try:
+                scope_book = str(scope.get("bookmaker") or "").strip()
+                scope_ids = frozenset(
+                    int(value) for value in scope.get("tournament_ids") or ())
+                scope_receipt = datetime.fromisoformat(str(scope.get("received_at")))
+                if (not scope_book or not scope_ids or scope_receipt.tzinfo is None
+                        or scope_receipt.utcoffset() is None
+                        or scope_receipt > received_at):
+                    continue
+                row_count_raw = scope.get("row_count", 1)
+                if type(row_count_raw) is not int or row_count_raw < 0:
+                    continue
+            except (TypeError, ValueError):
+                continue
+            entry = _RequestScope(scope_book, scope_ids, scope_receipt, row_count_raw)
+            if entry not in scopes:
+                scopes.append(entry)
+    try:
+        payload_tournament_id = int(payload.get("tournamentId"))
+    except (TypeError, ValueError):
+        payload_tournament_id = None
+    return requested_set, tuple(scopes), payload_tournament_id
+
+
+def _matching_scopes(
+    payload: Mapping[str, Any],
+    bookmaker: str,
+    request_scopes: Sequence[_RequestScope],
+    payload_tournament_id: int | None,
+) -> list[_RequestScope]:
+    del payload
+    return [
+        scope for scope in request_scopes
+        if scope.bookmaker == bookmaker
+        and (payload_tournament_id is None
+             or payload_tournament_id in scope.tournament_ids)
+    ]
+
+
+def _book_receipt_at(
+    payload: Mapping[str, Any],
+    bookmaker: str,
+    received_at: datetime,
+    request_scopes: Sequence[_RequestScope],
+    payload_tournament_id: int | None,
+    *,
+    require_returned_rows: bool = False,
+) -> datetime | None:
+    if "_brazzy365_book_receipts" in payload:
+        clocks = payload["_brazzy365_book_receipts"]
+        try:
+            if not isinstance(clocks, Mapping):
+                raise ValueError("missing receipt mapping")
+            receipt = datetime.fromisoformat(str(clocks[bookmaker]))
+            if (receipt.tzinfo is None or receipt.utcoffset() is None
+                    or receipt > received_at):
+                raise ValueError("receipt outside batch boundary")
+            return receipt
+        except (KeyError, TypeError, ValueError):
+            return None
+    scopes = _matching_scopes(payload, bookmaker, request_scopes, payload_tournament_id)
+    if require_returned_rows:
+        scopes = [scope for scope in scopes if scope.row_count > 0]
+    if scopes:
+        return max(scope.received_at for scope in scopes)
+    if request_scopes:
+        # The book request did not successfully cover this tournament.
+        return None
+    return received_at
+
+
+def _persist_event_negative_evidence(
+    conn: psycopg.Connection,
+    payload: Mapping[str, Any],
+    *,
+    received_at: datetime,
+    response_id: str,
+    reason: str,
+    requested_set: frozenset[str] | None,
+    request_scopes: Sequence[_RequestScope],
+    payload_tournament_id: int | None,
+) -> int:
+    """Persist exact event/book negative evidence after reconciliation failure.
+
+    Scope is one exact provider event and one represented/requested book. No
+    normalized market row is emitted. Receipt clocks use the per-book receipt
+    or successful request scope when available; otherwise the batch boundary is
+    retained only as already-unproven fallback evidence.
+    """
+    raw_books = payload.get("bookmakerOdds")
+    if isinstance(raw_books, Mapping):
+        candidates = [str(slug) for slug in raw_books]
+    elif requested_set is not None:
+        candidates = [bookmaker for bookmaker in ODDSPAPI_PLAN_BOOKMAKERS
+                      if bookmaker in requested_set]
+    else:
+        candidates = []
+    persisted = 0
+    for bookmaker in candidates:
+        receipt = _book_receipt_at(
+            payload, bookmaker, received_at, request_scopes, payload_tournament_id)
+        if receipt is None:
+            receipt = received_at
+        raw_value = (raw_books.get(bookmaker)
+                     if isinstance(raw_books, Mapping) else None)
+        hold = {"_brazzy365_market_hold": reason}
+        if raw_value is not None:
+            hold["_brazzy365_conflicting_book_payloads"] = [raw_value]
+        book_payload = {
+            **payload,
+            "bookmakerOdds": {bookmaker: hold},
+        }
+        try:
+            observation = build_oddspapi_tennis_observation(
+                event_payload=book_payload,
+                received_at=receipt,
+                response_id=f"{response_id}:BOOK:{bookmaker}:NEGATIVE",
+                allowed_bookmakers=(bookmaker,),
+            )
+            observation = replace(observation, payload={
+                **observation.payload,
+                "bookmakerOdds": {bookmaker: hold},
+            })
+            ingest_provider_observation(conn, observation)
+            persisted += 1
+        except Exception:
+            # Negative evidence persistence must not convert an underlying
+            # conflict into a positive quote; caller still counts the conflict.
+            continue
+    return persisted
+
+
 def ingest_oddspapi_tennis_odds(
     conn: psycopg.Connection,
     *,
@@ -95,7 +249,15 @@ def ingest_oddspapi_tennis_odds(
     }
 
     for payload, envelope in events:
+        requested_set, request_scopes, payload_tournament_id = _request_context(
+            payload, received_at)
         if envelope.fixture_id in contested:
+            _persist_event_negative_evidence(
+                conn, payload, received_at=received_at, response_id=response_id,
+                reason="EVENT_IDENTITY_CONFLICT", requested_set=requested_set,
+                request_scopes=request_scopes,
+                payload_tournament_id=payload_tournament_id,
+            )
             conflicts += 1
             continue
         try:
@@ -110,7 +272,17 @@ def ingest_oddspapi_tennis_odds(
                     persist=True,
                     **window,
                 )
-        except OddspapiReconciliationError:
+        except OddspapiReconciliationError as exc:
+            if "identity_conflict" in str(exc):
+                reason = ("REJECTED_EXISTING_CANONICAL_MAPPING"
+                          if "event_identity_conflict" in str(exc)
+                          else "EVENT_IDENTITY_CONFLICT")
+                _persist_event_negative_evidence(
+                    conn, payload, received_at=received_at, response_id=response_id,
+                    reason=reason, requested_set=requested_set,
+                    request_scopes=request_scopes,
+                    payload_tournament_id=payload_tournament_id,
+                )
             conflicts += 1
             continue
         if resolution.status == "UNMATCHED":
@@ -120,6 +292,24 @@ def ingest_oddspapi_tennis_odds(
             ambiguous += 1
             continue
         if resolution.status == "CONFLICT":
+            reason_text = str(resolution.reason or "")
+            if reason_text in {
+                "existing_mapping_outside_candidate_scope",
+                "existing_mapping_evidence_conflict",
+                "match_mapped_to_other_fixture",
+                "multiple_betradar_matches",
+                "betradar_mapping_outside_candidate_scope",
+                "betradar_mapping_evidence_conflict",
+            }:
+                reason = ("REJECTED_EXISTING_CANONICAL_MAPPING"
+                          if reason_text.startswith("existing_mapping")
+                          else "EVENT_IDENTITY_CONFLICT")
+                _persist_event_negative_evidence(
+                    conn, payload, received_at=received_at, response_id=response_id,
+                    reason=reason, requested_set=requested_set,
+                    request_scopes=request_scopes,
+                    payload_tournament_id=payload_tournament_id,
+                )
             conflicts += 1
             continue
         if resolution.status == "EXACT":
@@ -136,13 +326,53 @@ def ingest_oddspapi_tennis_odds(
         # Reconciliation still uses the aggregate batch boundary; this is not
         # proof that identity or storage was available at the earlier receipt.
         for bookmaker in ODDSPAPI_PLAN_BOOKMAKERS:
+            if requested_set is not None and bookmaker not in requested_set:
+                continue
             book_received_at = received_at
             book_payload = payload
-            if "_brazzy365_book_receipts" in payload:
-                clocks = payload["_brazzy365_book_receipts"]
-                books = payload.get("bookmakerOdds")
-                if not isinstance(books, Mapping) or bookmaker not in books:
+            raw_books = payload.get("bookmakerOdds")
+            books = raw_books if isinstance(raw_books, Mapping) else {}
+            malformed_container = (
+                "bookmakerOdds" in payload
+                and not isinstance(raw_books, Mapping)
+                and requested_set is not None
+                and bookmaker in requested_set
+            )
+            represented_malformed = (
+                bookmaker in books
+                and not isinstance(books[bookmaker], Mapping)
+            )
+            absent_requested = (
+                bookmaker not in books and requested_set is not None
+                and not malformed_container
+            )
+            if malformed_container:
+                book_payload = {**payload, "bookmakerOdds": {bookmaker: {
+                    "_brazzy365_market_hold": "MALFORMED_BOOKMAKER_PAYLOAD",
+                    "_brazzy365_conflicting_book_payloads": [raw_books],
+                }}}
+            elif represented_malformed:
+                book_payload = {**payload, "bookmakerOdds": {bookmaker: {
+                    "_brazzy365_market_hold": "MALFORMED_BOOKMAKER_PAYLOAD",
+                    "_brazzy365_conflicting_book_payloads": [books[bookmaker]],
+                }}}
+            elif absent_requested:
+                matching = _matching_scopes(
+                    payload, bookmaker, request_scopes, payload_tournament_id)
+                returned = [scope for scope in matching if scope.row_count > 0]
+                if request_scopes and not returned:
+                    # No successful response returned fixture rows for this
+                    # book/tournament, so absence is unknown, not invented.
                     continue
+                if returned:
+                    book_received_at = max(scope.received_at for scope in returned)
+                book_payload = {**payload, "bookmakerOdds": {bookmaker: {
+                    "_brazzy365_market_hold": "REQUESTED_BOOK_ABSENT",
+                }}}
+            elif "_brazzy365_book_receipts" in payload:
+                if bookmaker not in books:
+                    continue
+                clocks = payload["_brazzy365_book_receipts"]
                 try:
                     if not isinstance(clocks, Mapping):
                         raise ValueError("missing receipt mapping")
@@ -165,14 +395,21 @@ def ingest_oddspapi_tennis_odds(
                 allowed_bookmakers=(bookmaker,),
             )
             if not observation.markets:
-                # An explicitly returned book can convey negative or unknown
-                # state even without a normalized pair. Never invent a book
-                # observation for an absent/unrequested book.
+                # An explicitly returned or requested book can convey negative
+                # or unknown state even without a normalized pair. Never invent
+                # an observation for an unrequested book.
                 books = observation.payload.get("bookmakerOdds")
                 if not isinstance(books, dict) or bookmaker not in books:
                     continue
-                book = dict(books[bookmaker])
-                book.setdefault("_brazzy365_market_hold", "INCOMPLETE_OR_UNUSABLE_PAIR")
+                raw_book = books[bookmaker]
+                if isinstance(raw_book, Mapping):
+                    book = dict(raw_book)
+                    book.setdefault("_brazzy365_market_hold", "INCOMPLETE_OR_UNUSABLE_PAIR")
+                else:
+                    book = {
+                        "_brazzy365_market_hold": "MALFORMED_BOOKMAKER_PAYLOAD",
+                        "_brazzy365_conflicting_book_payloads": [raw_book],
+                    }
                 observation = replace(observation, payload={
                     **observation.payload, "bookmakerOdds": {bookmaker: book},
                 })

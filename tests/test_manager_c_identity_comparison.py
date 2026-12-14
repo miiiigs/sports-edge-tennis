@@ -6,6 +6,7 @@ import pytest
 from sports_edge_tennis.validation.manager_abc_first_issue_ablation import CODES
 from sports_edge_tennis.validation.manager_c_identity_comparison import (
     _candidate,
+    _disputed_side_selections,
     _equal_count,
     _group_metrics,
     _p1,
@@ -68,6 +69,26 @@ def test_group_metrics_use_selected_side_expectation():
     assert metrics["wins"] == 1
     assert metrics["expected_wins"] == pytest.approx(1.40)
     assert metrics["residual"] == pytest.approx(-0.40)
+
+
+def test_disputed_side_selections_preserve_original_and_corrected_ids():
+    rows = [
+        {
+            "match_id": 133734, "tour": "CHALLENGER", "winner": 2,
+            "candidates": {POLICY: (1, 0.6378105), "B": (2, 0.3750615)},
+        },
+        {
+            "match_id": 133735, "tour": "CHALLENGER", "winner": 2,
+            "candidates": {POLICY: (2, 0.7), "B": (2, 0.72)},
+        },
+    ]
+    report = _disputed_side_selections(rows)
+    assert report["count"] == 1
+    assert report["ids"] == [133734]
+    assert report["preserved_in_denominator"] is True
+    row = report["rows"][0]
+    assert (row["original_side"], row["corrected_side"], row["winner"]) == (1, 2, 2)
+    assert row["original_hit"] is False and row["corrected_hit"] is True
 
 
 def test_manager_uses_same_fail_closed_stored_state_reader(monkeypatch):

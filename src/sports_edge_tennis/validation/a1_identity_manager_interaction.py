@@ -149,6 +149,7 @@ def run(conn: psycopg.Connection) -> dict[str, Any]:
             live_surface=target[10],
             edition_surface=target[11],
             as_of=target[3],
+            exclude_match_id=int(target[1]),
         )
         surface_by_prediction[target[0]] = surface
     bridged_probability = _replay(history, targets, resolved, surface_by_prediction)

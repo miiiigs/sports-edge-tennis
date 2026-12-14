@@ -164,6 +164,7 @@ def fetch_oddspapi_tennis_odds_for_books(
     ledger: Any | None = None,
     fallback_budget: int = 0,
     fallback_stats: dict[str, int] | None = None,
+    metadata_out: dict[str, Any] | None = None,
 ) -> tuple[datetime, list[dict[str, Any]], int]:
     """Fetch odds-by-tournaments for several bookmakers within the endpoint limits.
 
@@ -182,6 +183,7 @@ def fetch_oddspapi_tennis_odds_for_books(
     ids = tuple(dict.fromkeys(int(value) for value in tournament_ids))
     if not ids:
         raise ValueError("OddsPapi tournament_ids must be non-empty")
+    cleaned_books = _clean_bookmakers(bookmakers)
     size = min(max(1, int(chunk_size)), MAX_ODDSPAPI_TOURNAMENTS_PER_REQUEST)
     stats = fallback_stats if fallback_stats is not None else {}
     for key in _FALLBACK_STAT_KEYS:
@@ -192,12 +194,23 @@ def fetch_oddspapi_tennis_odds_for_books(
     requests_used = 0
     received_at: datetime | None = None
     first = True
+    # Local request-scope evidence. A successful HTTP 200 response for one
+    # bookmaker covers exactly the requested tournament ids in that chunk. If
+    # the response omits a discovered fixture, that is negative evidence for
+    # that requested book, never permission to reuse an older cached quote.
+    successful_requests: list[dict[str, Any]] = []
 
-    def _record_receipt(chunk_rows, book, receipt):
+    def _record_receipt(chunk_rows, book, receipt, requested_ids):
         # Local transport evidence, never a supplier generation or change time.
         # Overwrite the reserved field even if a provider response contains it.
         if receipt.tzinfo is None or receipt.utcoffset() is None:
             raise ValueError("board receipt must be timezone-aware")
+        successful_requests.append({
+            "bookmaker": book,
+            "tournament_ids": [int(value) for value in requested_ids],
+            "received_at": receipt.isoformat(),
+            "row_count": len(chunk_rows),
+        })
         for row in chunk_rows:
             rows.append({**row, "_brazzy365_request_receipts": {book: receipt.isoformat()}})
 
@@ -224,7 +237,7 @@ def fetch_oddspapi_tennis_odds_for_books(
                 )
                 requests_used += 1
                 stats["batch_requests"] += 1
-                _record_receipt(chunk_rows, book, received_at)
+                _record_receipt(chunk_rows, book, received_at, chunk)
                 continue
             except TransportError as exc:
                 requests_used += 1
@@ -255,12 +268,27 @@ def fetch_oddspapi_tennis_odds_for_books(
                         ledger=ledger,
                     )
                     stats["fallback_ok"] += 1
-                    _record_receipt(chunk_rows, book, received_at)
+                    _record_receipt(chunk_rows, book, received_at, (tournament_id,))
                 except TransportError as inner:
                     if inner.kind == "HTTP_404":
                         stats["fallback_404"] += 1
                         continue
                     raise
+    scopes = [
+        {"bookmaker": item["bookmaker"],
+         "tournament_ids": list(item["tournament_ids"]),
+         "received_at": item["received_at"],
+         "row_count": item["row_count"]}
+        for item in successful_requests
+    ]
+    if metadata_out is not None:
+        metadata_out.clear()
+        metadata_out["requested_bookmakers"] = list(cleaned_books)
+        metadata_out["successful_requests"] = scopes
+    if rows and scopes:
+        for row in rows:
+            row.setdefault("_brazzy365_requested_bookmakers", list(cleaned_books))
+            row.setdefault("_brazzy365_successful_requests", scopes)
     return received_at or (clock or _utc_now)(), rows, requests_used
 
 
@@ -292,6 +320,8 @@ def merge_oddspapi_odds_books(
     odds_rows: Sequence[Mapping[str, Any]],
     *,
     trusted_fixture_ids: Sequence[str] | None = None,
+    requested_bookmakers: Sequence[str] | None = None,
+    successful_requests: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Combine per-book odds rows onto fixture-discovery identity.
 
@@ -333,9 +363,73 @@ def merge_oddspapi_odds_books(
         fixture_id = str(row.get("fixtureId") or "").strip()
         if fixture_id and (fixture_id in discovery or fixture_id in trusted):
             grouped.setdefault(fixture_id, []).append(row)
+    requested: list[str] = []
+    for value in requested_bookmakers or ():
+        slug = str(value).strip()
+        if slug and slug not in requested:
+            requested.append(slug)
+    for row in odds_rows:
+        metadata_requested = row.get("_brazzy365_requested_bookmakers")
+        if isinstance(metadata_requested, (list, tuple)):
+            for value in metadata_requested:
+                slug = str(value).strip()
+                if slug and slug not in requested:
+                    requested.append(slug)
+    scopes_input: list[Mapping[str, Any]] = []
+    for row in odds_rows:
+        scope_values = row.get("_brazzy365_successful_requests")
+        if isinstance(scope_values, (list, tuple)):
+            scopes_input.extend(item for item in scope_values if isinstance(item, Mapping))
+    if successful_requests:
+        scopes_input.extend(item for item in successful_requests if isinstance(item, Mapping))
+    successful_scopes: list[dict[str, Any]] = []
+    for scope in scopes_input:
+        slug = str(scope.get("bookmaker") or "").strip()
+        ids_raw = scope.get("tournament_ids")
+        receipt_raw = scope.get("received_at")
+        if not slug or not isinstance(ids_raw, (list, tuple)) or not receipt_raw:
+            continue
+        try:
+            ids = [int(value) for value in ids_raw]
+            receipt = _parse_timestamp(receipt_raw, "invalid request receipt").isoformat()
+            row_count_raw = scope.get("row_count", 1)
+            if type(row_count_raw) is not int or row_count_raw < 0:
+                continue
+            row_count = row_count_raw
+        except (TypeError, ValueError):
+            continue
+        entry = {"bookmaker": slug, "tournament_ids": ids,
+                 "received_at": receipt, "row_count": row_count}
+        if entry not in successful_scopes:
+            successful_scopes.append(entry)
+    if requested:
+        # A successful per-book response that omits a discovered fixture is
+        # negative evidence for that book. Preserve the discovered identity and
+        # let ingestion persist an explicit request-scope hold, instead of
+        # silently falling back to an older cached price.
+        covered_tournaments = {
+            int(value)
+            for scope in successful_scopes
+            if scope["row_count"] > 0
+            for value in scope["tournament_ids"]
+        }
+        for fixture_id, row in discovery.items():
+            if fixture_id in grouped:
+                continue
+            try:
+                tournament_id = int(row.get("tournamentId"))
+            except (TypeError, ValueError):
+                continue
+            if successful_scopes and tournament_id not in covered_tournaments:
+                continue
+            grouped[fixture_id] = []
     merged = []
     for fixture_id, rows in grouped.items():
-        base = discovery.get(fixture_id, rows[0])
+        base = discovery.get(fixture_id)
+        if base is None:
+            if not rows:
+                continue
+            base = rows[0]
         target = dict(base)
         # Compare BEFORE overwriting identity. Warm-cache conflicts hold all
         # represented books rather than selecting one version by arrival order.
@@ -363,7 +457,9 @@ def merge_oddspapi_odds_books(
         for row in rows:
             for key, value in row.items():
                 if key not in ("bookmakerOdds", "_brazzy365_request_receipts",
-                               "_brazzy365_book_receipts") and key not in identity_keys:
+                               "_brazzy365_book_receipts",
+                               "_brazzy365_requested_bookmakers",
+                               "_brazzy365_successful_requests") and key not in identity_keys:
                     target[key] = value
             books = row.get("bookmakerOdds")
             if isinstance(books, Mapping):
@@ -372,6 +468,27 @@ def merge_oddspapi_odds_books(
                     by_book.setdefault(slug, []).append(payload)
                     if tagged:
                         clocks = row.get("_brazzy365_request_receipts")
+                        receipt = None
+                        if isinstance(clocks, Mapping) and isinstance(clocks.get(slug), str):
+                            try:
+                                receipt = _parse_timestamp(clocks[slug], "invalid local receipt")
+                            except (TypeError, ValueError):
+                                pass
+                        receipts_by_book.setdefault(slug, []).append(receipt)
+            elif "bookmakerOdds" in row:
+                # A malformed bookmaker container must stay attached to the
+                # book request scope that returned it, not be dropped during
+                # merge. Without scope metadata there is no book to attribute.
+                clocks = row.get("_brazzy365_request_receipts")
+                if isinstance(clocks, Mapping):
+                    malformed_slugs = [str(value).strip() for value in clocks]
+                else:
+                    malformed_slugs = list(requested)
+                for slug in malformed_slugs:
+                    if not slug:
+                        continue
+                    by_book.setdefault(slug, []).append(books)
+                    if tagged:
                         receipt = None
                         if isinstance(clocks, Mapping) and isinstance(clocks.get(slug), str):
                             try:
@@ -394,6 +511,8 @@ def merge_oddspapi_odds_books(
                 result_books[slug] = _hold_book("IDENTITY_CONFLICT", payloads)
             elif state_bad:
                 result_books[slug] = _hold_book("FIXTURE_STATE_CONFLICT", payloads)
+            elif any(not isinstance(payload, Mapping) for payload in payloads):
+                result_books[slug] = _hold_book("MALFORMED_BOOKMAKER_PAYLOAD", payloads)
             elif any(p != payloads[0] for p in payloads[1:]):
                 result_books[slug] = _hold_book("UNORDERED_BOOK_CONFLICT", payloads)
             else:
@@ -411,6 +530,15 @@ def merge_oddspapi_odds_books(
         if tagged:
             target["_brazzy365_book_receipts"] = merged_receipts
         target["bookmakerOdds"] = result_books
+        if requested:
+            target["_brazzy365_requested_bookmakers"] = list(requested)
+            target["_brazzy365_successful_requests"] = [
+                {"bookmaker": scope["bookmaker"],
+                 "tournament_ids": list(scope["tournament_ids"]),
+                 "received_at": scope["received_at"],
+                 "row_count": scope["row_count"]}
+                for scope in successful_scopes
+            ]
         merged.append(target)
     return merged
 

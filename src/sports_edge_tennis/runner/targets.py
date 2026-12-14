@@ -202,8 +202,11 @@ def _unanimous_latest_surface(
     (venues and surfaces do change). See ``_consistent_surface`` for the stricter rule
     required by the weaker normalized cross-identity fallback.
     """
-    latest_historical_year = int(rows[0][0])
-    surfaces = {str(row[1]) for row in rows if int(row[0]) == latest_historical_year}
+    latest_year = max(int(row[0]) for row in rows)
+    latest = [row for row in rows if int(row[0]) == latest_year]
+    if any(row[1] is None for row in latest):
+        return None, False
+    surfaces = {str(row[1]) for row in latest}
     if len(surfaces) != 1:
         return None, False
     return next(iter(surfaces)), True
@@ -218,6 +221,8 @@ def _consistent_surface(
     season alone is not sufficient evidence. A single surface across every visible
     season (and every matched identity) is required; any conflict fails closed.
     """
+    if any(row[1] is None for row in rows):
+        return None, False
     surfaces = {str(row[1]) for row in rows}
     if len(surfaces) != 1:
         return None, False
@@ -234,6 +239,7 @@ def _resolve_model_surface(
     live_surface: str | None,
     edition_surface: str | None,
     as_of: datetime,
+    exclude_match_id: int | None = None,
 ) -> tuple[str | None, str]:
     """Resolve missing live surface from existing PIT-visible tournament history only.
 
@@ -253,39 +259,55 @@ def _resolve_model_surface(
     if live_surface is not None:
         return live_surface, "LIVE"
     if edition_surface is not None:
-        return edition_surface, "CURRENT_EDITION"
+        # ``tournament_editions.surface`` is mutable master data. A value whose
+        # recorded edition update occurred after ``as_of`` cannot prove what
+        # surface was knowable at a historical cutoff. When the edition row is
+        # present, require its recorded update time to be at or before the
+        # cutoff; callers that pass an explicit in-memory surface without a DB
+        # edition row retain the legacy contract used by isolated tests.
+        row = conn.execute(
+            """
+            SELECT te.updated_at
+            FROM tournament_editions te
+            WHERE te.tournament_id = %s
+              AND te.season_year = %s
+              AND te.surface::text = %s
+            ORDER BY te.updated_at DESC
+            LIMIT 1
+            """,
+            (tournament_id, season_year, edition_surface),
+        ).fetchone()
+        if row is None or row[0] is None or row[0] <= as_of:
+            return edition_surface, "CURRENT_EDITION"
 
-    rows = conn.execute(
-        """
-        SELECT
-            te_hist.season_year,
-            hist_mv.surface::text
-        FROM tournaments t_hist
-        JOIN tournament_editions te_hist
-          ON te_hist.tournament_id = t_hist.tournament_id
-        JOIN matches m_hist
-          ON m_hist.tournament_edition_id = te_hist.tournament_edition_id
-        JOIN match_versions hist_mv
-          ON hist_mv.match_id = m_hist.match_id
-        WHERE hist_mv.surface IS NOT NULL
-          AND hist_mv.source_observed_at <= %s
-          AND hist_mv.as_of <= %s
-          AND te_hist.season_year <= %s
-          AND (
-              t_hist.tournament_id = %s
-              OR (
-                  t_hist.canonical_name = %s
-                  AND t_hist.tour_scope::text = %s
-              )
-          )
-        ORDER BY te_hist.season_year DESC, hist_mv.as_of DESC, hist_mv.match_version_id DESC
-        """,
-        (as_of, as_of, season_year, tournament_id, canonical_name, tour_scope),
-    ).fetchall()
+    from sports_edge_tennis.data.surface_consensus import (
+        latest_season_consensus,
+        load_latest_historical_surfaces,
+    )
 
+    exact_ids = [
+        int(row[0])
+        for row in conn.execute(
+            """
+            SELECT t_hist.tournament_id
+            FROM tournaments t_hist
+            WHERE t_hist.tournament_id = %s
+               OR (t_hist.canonical_name = %s
+                   AND t_hist.tour_scope::text = %s)
+            """,
+            (tournament_id, canonical_name, tour_scope),
+        ).fetchall()
+    ]
+    rows = load_latest_historical_surfaces(
+        conn,
+        tournament_ids=exact_ids,
+        season_year=season_year,
+        as_of=as_of,
+        exclude_match_id=exclude_match_id,
+    )
     if rows:
-        surface, unanimous = _unanimous_latest_surface(rows)
-        if not unanimous:
+        surface, outcome = latest_season_consensus(rows)
+        if outcome != "OK":
             return None, "AMBIGUOUS_HISTORY"
         return surface, "HISTORICAL_TOURNAMENT"
 
@@ -314,23 +336,13 @@ def _resolve_model_surface(
             if normalize_tournament_identity(str(candidate[1])) == target_identity
         )
         if matched_ids:
-            history_rows = conn.execute(
-                """
-                SELECT te_hist.season_year, hist_mv.surface::text
-                FROM tournament_editions te_hist
-                JOIN matches m_hist
-                  ON m_hist.tournament_edition_id = te_hist.tournament_edition_id
-                JOIN match_versions hist_mv
-                  ON hist_mv.match_id = m_hist.match_id
-                WHERE te_hist.tournament_id = ANY(%s)
-                  AND hist_mv.surface IS NOT NULL
-                  AND hist_mv.source_observed_at <= %s
-                  AND hist_mv.as_of <= %s
-                  AND te_hist.season_year <= %s
-                ORDER BY te_hist.season_year DESC, hist_mv.as_of DESC, hist_mv.match_version_id DESC
-                """,
-                (matched_ids, as_of, as_of, season_year),
-            ).fetchall()
+            history_rows = load_latest_historical_surfaces(
+                conn,
+                tournament_ids=matched_ids,
+                season_year=season_year,
+                as_of=as_of,
+                exclude_match_id=exclude_match_id,
+            )
             if history_rows:
                 surface, consistent = _consistent_surface(history_rows)
                 if not consistent:
@@ -460,6 +472,7 @@ def resolve_target(
         live_surface=surface,
         edition_surface=edition_surface,
         as_of=as_of,
+        exclude_match_id=int(match_id),
     )
     print(
         "MODEL_SURFACE "

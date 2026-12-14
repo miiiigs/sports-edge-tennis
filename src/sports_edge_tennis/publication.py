@@ -39,7 +39,8 @@ def publish_new_bet_decision(
     conn: psycopg.Connection,
     *,
     decision_id: int,
-    published_at: datetime,
+    published_at: datetime | None = None,
+    use_database_clock: bool = False,
     pending_review_fence: Callable[..., bool] | None = None,
 ) -> datetime:
     """Stamp a newly persisted final BET as client-published exactly once.
@@ -57,6 +58,17 @@ def publish_new_bet_decision(
     This helper never converts NO_BET/VETOED rows, never rewrites an existing
     publication timestamp, and never backfills historical rows implicitly.
     """
+    # Live publication must stamp the actual database clock at the publication
+    # transaction boundary, not a Python timestamp captured before market
+    # evaluation. Explicit timestamps remain supported for historical replay
+    # and isolated tests. A caller cannot mix both silently.
+    if use_database_clock:
+        clock_row = conn.execute("SELECT clock_timestamp()").fetchone()
+        if clock_row is None or clock_row[0] is None:
+            raise PublicationError("database publication clock unavailable")
+        published_at = clock_row[0]
+    elif published_at is None:
+        raise PublicationError("published_at must be provided")
     if published_at.tzinfo is None:
         raise PublicationError("published_at must be timezone-aware")
 
@@ -96,6 +108,14 @@ def publish_new_bet_decision(
 
     if status != "BET":
         raise PublicationError("only final BET decisions can be published")
+    from sports_edge_tennis.settlement.private_review import (
+        unresolved_settlement_dispute_reason,
+    )
+    dispute = unresolved_settlement_dispute_reason(conn, match_id=int(match_id))
+    if dispute is not None:
+        raise PublicationError(
+            "unresolved settlement dispute blocks publication: " + dispute
+        )
     if existing_published_at is not None:
         # Safe no-op. The row already crossed the one-way publication boundary;
         # later market movement must not rewrite historical publication truth.

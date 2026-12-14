@@ -57,8 +57,17 @@ def daily_report(
         if (row.get("player1_id")!=fxs[mid].get("player1_id") or
             row.get("player2_id")!=fxs[mid].get("player2_id")):
             raise ValueError("point-in-time player identity drift")
-        if utc(row.get("published_at_utc",""))>as_of:
+        published=utc(row.get("published_at_utc",""))
+        captured=utc(row.get("captured_at_utc",""))
+        if published>as_of or captured>as_of:
             raise ValueError("future-issued forecast in historical report")
+        if captured<published:
+            raise ValueError("original forecast capture precedes publication")
+        frozen_start=utc(fxs[mid].get("frozen_start_utc",""))
+        if published>frozen_start-timedelta(minutes=30) or captured>frozen_start-timedelta(minutes=30):
+            raise ValueError("original forecast not issued before 30-minute cutoff")
+        if not str(row.get("model_version") or "").strip():
+            raise ValueError("missing original forecast model version")
         pcs[mid]=row
     if set(pcs)!=set(fxs):
         raise ValueError("fixture/first-issued prediction identity mismatch")
@@ -75,8 +84,6 @@ def daily_report(
     for mid,fx in fxs.items():
         selected=pcs[mid]
         match_start=utc(fx.get("frozen_start_utc",""))
-        if utc(selected.get("captured_at_utc",""))>as_of:
-            raise ValueError("capture after scoring cutoff")
         if match_start > as_of and fx.get("result_status")=="COMPLETED":
             raise ValueError("completed result before scheduled match start")
         day=match_start.astimezone(PHT).date()
@@ -148,7 +155,7 @@ def daily_report(
             "by_tour":shadow_rows,
             "warning":"Retrospective fixed threshold on original first-issued probability; fewer losses may also mean fewer winners. No deployment eligibility or prospective claim.",
         },
-        "notes":"First-issued 30-minute-cutoff originals only; completed results graded, retired/walkover/cancelled void, unknown pending. No external competitor evaluated.",
+        "notes":"First-issued 30-minute-cutoff originals only; publication and capture must both precede scheduled start minus 30 minutes, with capture not before publication. Completed results graded, retired/walkover/cancelled void, unknown pending. No external competitor evaluated.",
     }
 
 

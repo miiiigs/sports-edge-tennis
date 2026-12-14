@@ -325,7 +325,6 @@ def cache_correction_boundaries(
               ON m_hist.tournament_edition_id = te_hist.tournament_edition_id
             JOIN match_versions mv_hist
               ON mv_hist.match_id = m_hist.match_id
-             AND mv_hist.surface IS NOT NULL
             WHERE GREATEST(mv_hist.source_observed_at, mv_hist.as_of) > %s
               AND GREATEST(mv_hist.source_observed_at, mv_hist.as_of) <= %s
         )

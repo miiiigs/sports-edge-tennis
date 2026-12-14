@@ -154,7 +154,7 @@
       el(
         "p",
         null,
-        "Simulation only. Every qualifying live bet is replayed from its recorded publication-time price and stored quarter-Kelly stake. No real wager is placed."
+        "Simulation only. Every qualifying live bet from a completed production forecast run is replayed from its recorded publication-time price and stored quarter-Kelly stake. Paper settlement applies the canonical match result; it is not a bookmaker-confirmed fill. No real wager is placed."
       )
     );
     section.appendChild(heading);

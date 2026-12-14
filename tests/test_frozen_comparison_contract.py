@@ -100,3 +100,29 @@ def test_inconsistent_report_is_rejected():
     report = build(roster, issues, grades)
     report["by_tour"]["CHALLENGER"]["A1_SURFACE_ELO"]["graded"] += 1
     assert consistency_checks(report), "a wrong tour total must be detected"
+
+
+def test_disputed_fixture_original_record_is_preserved_not_dropped():
+    roster, issues, grades = _cohort()
+    report = build(roster, issues, grades, disputed_fixture_ids=[2])
+    assert consistency_checks(report) == []
+    safeguard = report["disputed_fixture_safeguards"]
+    assert safeguard["requested_ids"] == ["2"]
+    assert safeguard["missing_from_roster"] == []
+    preserved = safeguard["preserved"][0]
+    assert preserved["fixture_id"] == 2
+    assert preserved["issue"]["fixture_id"] == 2
+    assert preserved["row"]["fixture_id"] == 2
+    missing = build(roster, issues, grades, disputed_fixture_ids=[999])
+    assert consistency_checks(missing)
+
+
+def test_grade_time_cutoff_applies_to_alternate_population_too():
+    roster, issues, grades = _cohort()
+    for grade in grades:
+        grade["known_at"] = "2026-12-13T00:00:00Z"
+    report = build(roster, issues, grades, grade_at="2026-12-01T00:00:00Z")
+    assert report["cohort"]["completed_population"] == 0
+    assert report["cohort"]["outcome_bearing_population"] == 0
+    assert report["alternate_population"]["A1_SURFACE_ELO"]["graded"] == 0
+    assert consistency_checks(report) == []

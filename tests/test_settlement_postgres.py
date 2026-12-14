@@ -537,7 +537,8 @@ def test_private_settlement_review_pending_and_equivalent_control(db):
 
 
 @pytest.mark.parametrize("conflict_first", [True, False])
-def test_private_settlement_cycle_journals_dispute_and_retries(db,migrated_postgres,monkeypatch,conflict_first):
+@pytest.mark.parametrize("journal_default", [True, False])
+def test_private_settlement_cycle_journals_dispute_and_retries(db,migrated_postgres,monkeypatch,conflict_first,journal_default):
     from sports_edge_tennis.live.production_batch import _settlement_cycle
     from sports_edge_tennis.settlement.private_review import load_settlement_review,summarize_settlement_review
 
@@ -558,6 +559,8 @@ def test_private_settlement_cycle_journals_dispute_and_retries(db,migrated_postg
         def fact(mid,side,hour):
             return _seed_result(db,match_id=mid,outcome_status="COMPLETED",winner_side=side,observed_at=_dt(hour))
         def cycle(hour):
+            if journal_default:
+                return _settlement_cycle(migrated_postgres,settled_at=_dt(hour,1))
             return _settlement_cycle(migrated_postgres,settled_at=_dt(hour,1),private_dispute_journal=True)
         old=fact(match,1,14)
         assert cycle(14)

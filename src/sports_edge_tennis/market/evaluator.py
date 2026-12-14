@@ -703,7 +703,18 @@ def evaluate_and_persist_market_slate(
             )
 
         decisions: list[MarketDecisionV1] = []
+        from sports_edge_tennis.settlement.private_review import (
+            unresolved_settlement_dispute_reason,
+        )
         for manager_row in manager_rows:
+            dispute = unresolved_settlement_dispute_reason(
+                conn, match_id=int(manager_row.match_id)
+            )
+            if dispute is not None:
+                raise MarketExecutionError(
+                    "unresolved settlement dispute blocks Market decision: "
+                    f"match_id={manager_row.match_id} reason={dispute}"
+                )
             competition_tier = load_competition_tier(
                 conn, match_id=manager_row.match_id, decision_as_of=decision_as_of
             )

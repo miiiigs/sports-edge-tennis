@@ -277,6 +277,123 @@ def test_new_final_bet_is_published_at_transaction_boundary(db: psycopg.Connecti
     ).fetchone()
     assert row == ("BET", _utc(10, 46))
 
+def test_database_publication_clock_stamps_actual_db_time(db: psycopg.Connection):
+    run_id, match_id = _setup_consensus(db)
+    decision_as_of = db.execute("SELECT clock_timestamp()").fetchone()[0]
+    quote_time = decision_as_of - timedelta(seconds=20)
+    fixture_start = decision_as_of + timedelta(hours=2)
+    db.execute(
+        """
+        INSERT INTO match_versions (
+            match_id, player_1_id, player_2_id, match_start_at,
+            tour_scope, competition_tier, surface, round_code, best_of_sets,
+            qualifying_flag, match_status, source_observed_at, as_of,
+            ingested_at, created_at
+        )
+        SELECT match_id, player_1_id, player_2_id, %s, tour_scope,
+               competition_tier, surface, round_code, best_of_sets,
+               qualifying_flag, 'SCHEDULED', %s, %s, %s, %s
+        FROM match_versions WHERE match_id=%s
+        ORDER BY as_of DESC, match_version_id DESC LIMIT 1
+        """,
+        (fixture_start, quote_time, quote_time, quote_time, quote_time, match_id),
+    )
+    for source, book, selection, price, snapshot_id in (
+        ("SHARP", "PINNACLE", "PLAYER_1", "2.00", "sharp-db-clock"),
+        ("SHARP", "PINNACLE", "PLAYER_2", "2.00", "sharp-db-clock"),
+        ("SOFT", "BOOK_A", "PLAYER_1", "2.20", "offer-db-clock"),
+    ):
+        db.execute(
+            """
+            INSERT INTO odds_snapshots (
+                match_id, source_system, bookmaker_code, market_type,
+                selection_type, decimal_price, market_status,
+                source_snapshot_id, source_record_hash,
+                source_observed_at, as_of, ingested_at, created_at
+            )
+            VALUES (%s, %s, %s, 'MATCH_WINNER', %s, %s, 'OPEN', %s, %s,
+                    %s, %s, %s, %s)
+            """,
+            (match_id, source, book, selection, Decimal(price), snapshot_id,
+             f"db-clock-{snapshot_id}-{selection}", quote_time, quote_time,
+             quote_time, quote_time),
+        )
+    result = evaluate_and_persist_market_slate(
+        db, prediction_run_id=run_id,
+        market_policy_version_id=_market_policy_id(db),
+        decision_as_of=decision_as_of,
+        market_execution_now=decision_as_of,
+        sharp_reference=SHARP,
+        use_database_clock=True,
+    )
+    assert result.qualified_bet_count == 1
+    published_at = db.execute(
+        "SELECT published_at FROM decisions WHERE prediction_run_id=%s", (run_id,)
+    ).fetchone()[0]
+    database_clock = db.execute("SELECT clock_timestamp()").fetchone()[0]
+    # The supplied market clock was the earlier Python/parameter value; the
+    # publication boundary took the actual database clock at issue.
+    assert published_at > decision_as_of
+    assert abs((database_clock - published_at).total_seconds()) < 10
+
+
+def test_unresolved_settlement_dispute_blocks_market_and_publication(db, monkeypatch):
+    from sports_edge_tennis.market.contracts import MarketExecutionError
+    from sports_edge_tennis.settlement import SettlementEvidenceConflict
+    from sports_edge_tennis.settlement.private_review import settle_and_record_private_disputes
+    from sports_edge_tennis.veto import integration as veto_integration
+
+    run_id, match_id = _setup_consensus(db)
+    _seed_value_market(db, match_id)
+    monkeypatch.setattr(veto_integration, "validation_mode_enabled", lambda: True)
+    first = _run_market(db, run_id)
+    assert first.qualified_bet_count == 1
+    decision_id, published_at = db.execute(
+        "SELECT decision_id, published_at FROM decisions WHERE prediction_run_id=%s",
+        (run_id,),
+    ).fetchone()
+    assert published_at is None
+    first_result = db.execute(
+        "INSERT INTO match_result_observations "
+        "(match_id,outcome_status,winner_side,source_observed_at,as_of) "
+        "VALUES (%s,'COMPLETED',1,%s,%s) RETURNING match_result_observation_id",
+        (match_id, _utc(20), _utc(20)),
+    ).fetchone()[0]
+    settle_type_a_match_winner_decisions(db, settled_at=_utc(21))
+    db.execute(
+        "INSERT INTO match_result_observations "
+        "(match_id,outcome_status,winner_side,source_observed_at,as_of) "
+        "VALUES (%s,'COMPLETED',2,%s,%s)",
+        (match_id, _utc(22), _utc(22)),
+    )
+    assert first_result
+    with pytest.raises(SettlementEvidenceConflict):
+        settle_and_record_private_disputes(db, settled_at=_utc(23))
+    assert db.execute(
+        "SELECT count(*) FROM private_settlement_dispute_events").fetchone()[0] == 1
+
+    with pytest.raises(MarketExecutionError, match="unresolved settlement dispute"):
+        _run_market(db, run_id, execution_at=_utc(23, 10))
+    assert db.execute(
+        "SELECT count(*) FROM decisions WHERE prediction_run_id=%s", (run_id,)
+    ).fetchone()[0] == 1
+    with pytest.raises(PublicationError, match="unresolved settlement dispute"):
+        from sports_edge_tennis.publication import publish_new_bet_decision
+        publish_new_bet_decision(
+            db, decision_id=decision_id, published_at=_utc(23, 20)
+        )
+    assert db.execute(
+        "SELECT published_at FROM decisions WHERE decision_id=%s", (decision_id,)
+    ).fetchone()[0] is None
+
+
+def test_publication_requires_timestamp_or_database_clock_option(db: psycopg.Connection):
+    from sports_edge_tennis.publication import publish_new_bet_decision
+    with pytest.raises(PublicationError, match="published_at must be provided"):
+        publish_new_bet_decision(db, decision_id=1)
+
+
+
 
 def test_no_bet_evidence_is_not_marked_published(db: psycopg.Connection):
     run_id, _match_id = _setup_consensus(db)

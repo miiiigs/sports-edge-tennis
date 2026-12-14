@@ -64,6 +64,27 @@ def _iso(value: datetime) -> str:
     return value.astimezone(UTC).isoformat()
 
 
+def select_original_forecast(manager_rows: list[dict]) -> dict | None:
+    """Select the first original production forecast run, never a later rerun.
+
+    Later hourly runs may reproduce the same Manager outcome; they cannot be
+    substituted for the original first-issued forecast attribution.
+    """
+    if not manager_rows:
+        return None
+    def order(row: dict) -> tuple[datetime, int]:
+        try:
+            stamp = _aware(row.get("as_of_utc"))
+        except (TypeError, ValueError):
+            stamp = datetime.max.replace(tzinfo=UTC)
+        try:
+            run_id = int(row.get("prediction_run_id") or 0)
+        except (TypeError, ValueError):
+            run_id = 0
+        return stamp, run_id
+    return min(manager_rows, key=order)
+
+
 def load_manifest(path: Path, *, now: datetime) -> tuple[dict, str]:
     raw = path.read_bytes()
     if len(raw) > 65536:
@@ -605,6 +626,40 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
         except RuntimeError:
             report["status"] = "IDENTITY_PERSISTENCE_FAILED"
             return 2, report
+        discovery_start = next(
+            (event for event in discovery_trace
+             if event.get("stage") == "REQUEST_START" and event.get("at")),
+            None,
+        )
+        discovery_http = next(
+            (event for event in discovery_trace
+             if event.get("stage") == "HTTP_RECEIPT"), None,
+        )
+        raw_row = envelope.raw_payload
+        # The discovery endpoint returns one batch payload with a single HTTP
+        # receipt for all rows. Persist the selected row and its hash, but do
+        # not invent a per-fixture discovery receipt that did not exist.
+        discovery_row = {
+            "fixture_id": envelope.fixture_id,
+            "provider_row_sha256": hashlib.sha256(
+                json.dumps(raw_row, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+            "provider_row": raw_row,
+            "batch_request_started_at_utc": (
+                discovery_start.get("at") if discovery_start else None),
+            "batch_request_ledger_id": (
+                discovery_start.get("ledger_id") if discovery_start else None),
+            "batch_http_receipt_at_utc": (
+                discovery_http.get("at") if discovery_http else None),
+            "batch_received_at_utc": _iso(discovery_receipt),
+            "individual_fixture_receipt_available": False,
+            "batch_receipt_available": True,
+            "receipt_scope": (
+                "batch discovery response receipt shared by all discovery rows; "
+                "no individual per-fixture discovery receipt exists"
+            ),
+        }
+        report["discovery"]["individual_fixture_receipt"] = discovery_row
         report["identity_resolution"] = {
             **identity_diagnostics,
             "fixture_id": envelope.fixture_id,
@@ -618,6 +673,8 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
             "resolution_status": persisted.status,
             "resolution_reason": resolution.reason,
             "resolution_method": resolution_method,
+            "discovery_row_sha256": discovery_row["provider_row_sha256"],
+            "batch_discovery_received_at_utc": _iso(discovery_receipt),
         }
         fixture = ApprovedFixture(
             match_id=seeded["match_id"], match_version_id=seeded["match_version_id"],
@@ -727,8 +784,26 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
         report["original_forecast_evidence"] = forecast_evidence
         manager_rows = sorted(
             forecast_evidence.get("manager_consensus", []),
-            key=lambda m: m["prediction_run_id"])
-        latest_forecast = manager_rows[-1] if manager_rows else None
+            key=lambda m: (str(m.get("as_of_utc") or ""),
+                           int(m.get("prediction_run_id") or 0)))
+        original_forecast = select_original_forecast(manager_rows)
+        later_forecasts = [
+            row for row in manager_rows
+            if original_forecast is None
+            or row.get("prediction_run_id") != original_forecast.get("prediction_run_id")
+        ]
+        report["original_forecast_attribution"] = {
+            "rule": "earliest manager_consensus row by original as_of_utc then prediction_run_id",
+            "original_prediction_run_id": (
+                original_forecast.get("prediction_run_id")
+                if original_forecast else None),
+            "original_as_of_utc": (
+                original_forecast.get("as_of_utc") if original_forecast else None),
+            "later_prediction_run_ids": [
+                row.get("prediction_run_id") for row in later_forecasts],
+            "later_runs_not_substituted_for_original": True,
+            "manager_consensus_run_count": len(manager_rows),
+        }
         control_after = conn.execute(
             "SELECT action::text, count(*) FROM publication_control_events GROUP BY 1"
         ).fetchall()
@@ -743,17 +818,20 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
             "published_decisions": int(published_after),
             "delivery_events": int(deliveries_after),
         }
-        if latest_forecast is not None:
+        if original_forecast is not None:
             manager_withholding = (
-                "MANAGER_" + str(latest_forecast["manager_status"]) + ":"
-                + str(latest_forecast["reason_code"]))
+                "MANAGER_" + str(original_forecast["manager_status"]) + ":"
+                + str(original_forecast["reason_code"]))
         else:
             manager_withholding = "NO_ORIGINAL_FORECAST_EVIDENCE"
         report["eligibility_or_withholding_reason"] = {
+            "original_forecast_prediction_run_id": (
+                original_forecast.get("prediction_run_id")
+                if original_forecast else None),
             "original_forecast_manager_status": (
-                latest_forecast["manager_status"] if latest_forecast else None),
+                original_forecast["manager_status"] if original_forecast else None),
             "original_forecast_manager_reason": (
-                latest_forecast["reason_code"] if latest_forecast else None),
+                original_forecast["reason_code"] if original_forecast else None),
             "offer_status": offer.status,
             "publication_control": "HALT",
             "withholding": (
