@@ -41,9 +41,14 @@ generates a fresh local database password and writes it outside the repository.
 ## Restore
 
 ```powershell
-Expand-Archive Brazzy365_DevMigration_YZ.zip -DestinationPath C:\\Work\\brazzy-migration
-cd C:\\Work\\brazzy-migration
-powershell -ExecutionPolicy Bypass -File scripts\\restore.ps1 -Target C:\\Work\\sports-edge-tennis
+# Destination is any external SSD or scratch path; both are parameters.
+$ssd = "E:\\brazzy-migration"
+Expand-Archive <this-zip> -DestinationPath $ssd
+powershell -ExecutionPolicy Bypass -File "$ssd\\scripts\\restore.ps1" `
+  -Bundle "$ssd\\source\\<bundle-filename>" `
+  -Target "E:\\sports-edge-tennis" `
+  -ExpectedHead "21ccbe019ce35314b346ed2617f51ea095ccde3a" `
+  -ExpectedTree "ed1b445d8227cb7076beac7ebc9db3af1e7cb588"
 ```
 
 Then follow `environment/POSTGRES_SETUP.md` and run:
@@ -54,9 +59,12 @@ $env:PYTHONPATH = "C:\\Work\\sports-edge-tennis\\src"
 .\\.venv\\Scripts\\python.exe -m pytest tests -q
 ```
 
-Expected: 3 816 passed, 1 warning (the harness isolation guard), 0 failed,
-0 skipped, on `aef96bce` / tree `163a39c8`. Any other result means the checkout or
+Expected: 3 836 passed, 1 warning (the harness isolation guard), 0 failed,
+0 skipped, on `51597f69` / tree `b821092f`. Any other result means the checkout or
 the database is wrong, not that the suite is flaky.
+
+The package manifest records the exact final HEAD and tree; `restore.ps1` refuses to
+continue if either differs.
 
 ## Verify before trusting
 
@@ -68,21 +76,30 @@ git -C C:\\Work\\sports-edge-tennis rev-parse HEAD^{tree}
 `aef96bce` must resolve to tree `163a39c8e0337257e9fd4261819c96fd0bebe683`.
 """
 
-RESTORE = r"""param([Parameter(Mandatory=$true)][string]$Target)
+RESTORE = r"""param(
+  [Parameter(Mandatory=$true)][string]$Bundle,
+  [Parameter(Mandatory=$true)][string]$Target,
+  [Parameter(Mandatory=$true)][string]$ExpectedHead,
+  [Parameter(Mandatory=$true)][string]$ExpectedTree
+)
 $ErrorActionPreference = "Stop"
-$here = Split-Path -Parent $PSScriptRoot
-$bundle = Join-Path $here "source/brazzy365-recovery-accepted.bundle"
+if (-not (Test-Path $Bundle)) { throw "bundle not found: $Bundle" }
+$head = (git bundle list-heads $Bundle | Select-String "recovery/dec14-source-reconstruction").ToString().Split()[0]
+if ($head -ne $ExpectedHead) { throw "bundle head $head does not match expected $ExpectedHead" }
 if (Test-Path $Target) { throw "target already exists: $Target" }
-git clone $bundle $Target
+git clone $Bundle $Target
 git -C $Target switch recovery/dec14-source-reconstruction
-$tree = (git -C $Target rev-parse "aef96bce^{tree}").Trim()
-if ($tree -ne "163a39c8e0337257e9fd4261819c96fd0bebe683") {
-    throw "accepted tree mismatch: $tree"
-}
+$actual = (git -C $Target rev-parse HEAD).Trim()
+$tree = (git -C $Target rev-parse "HEAD^{tree}").Trim()
+if ($actual -ne $ExpectedHead) { throw "checked-out head $actual != $ExpectedHead" }
+if ($tree -ne $ExpectedTree) { throw "tree $tree != $ExpectedTree" }
 python -m venv (Join-Path $Target ".venv")
-& (Join-Path $Target ".venv/Scripts/python.exe") -m pip install --upgrade pip --quiet
-& (Join-Path $Target ".venv/Scripts/python.exe") -m pip install -e (Join-Path $Target ".[dev]") --quiet
-Write-Host "restored $Target at $((git -C $Target rev-parse HEAD).Trim())"
+$py = Join-Path $Target ".venv/Scripts/python.exe"
+& $py -m pip install --upgrade pip --quiet
+$lock = Join-Path (Split-Path -Parent $PSScriptRoot) "environment/requirements.lock.txt"
+& $py -m pip install -r $lock --quiet
+& $py -m pip install -e (Join-Path $Target ".[dev]") --quiet
+Write-Host "restored $Target at $actual (tree $tree)"
 """
 
 PG_SETUP = """# Disposable PostgreSQL 18 cluster
@@ -185,6 +202,11 @@ def main(argv=None) -> int:
             ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True,
             check=True).stdout.strip(),
         "bundle_sha256": sha256(bundle),
+        "bundle_filename": bundle.name,
+        "final_head": subprocess.run(["git", "rev-parse", "HEAD"], cwd=root,
+                                     capture_output=True, text=True, check=True).stdout.strip(),
+        "final_tree": subprocess.run(["git", "rev-parse", "HEAD^{tree}"], cwd=root,
+                                     capture_output=True, text=True, check=True).stdout.strip(),
         "contains_credentials": False,
         "contains_production_data": False,
         "files": [m.relative_to(stage).as_posix() for m in members],

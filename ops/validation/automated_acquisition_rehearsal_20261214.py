@@ -39,9 +39,9 @@ from sports_edge_tennis.live.acquisition_runtime import (  # noqa: E402
 from sports_edge_tennis.live.orchestrator import run_live_mvp  # noqa: E402
 
 NOW = datetime.now(UTC)
-# A real Australian Open fixture: the Grand Slam tier is what makes the seeded
-# historical corpus admissible for Agent 2. The acquisition horizon is widened for
-# the rehearsal only; supplier execution is still simulated.
+# Australian Open tier is required by Agent 2 for this corpus; the acquisition
+# horizon is widened for the rehearsal only, and the most recent completed match
+# is three days old so the six-week-absence Veto cannot fire.
 AO_DAY = date(2027, 1, 18)
 FIXTURE_TIME = NOW - timedelta(hours=1)
 REHEARSAL_HORIZON = timedelta(days=400)
@@ -52,6 +52,99 @@ SHARP = ("REHEARSAL_REF", "PINNACLE")
 # floor without any threshold change.
 STRONG = {"a": {"serve": 39, "return": 31}, "b": {"serve": 27, "return": 14},
           "filler": {"serve": 30, "return": 20}, "a_wins": True, "b_wins": False}
+
+
+def _recent_match(conn, *, player, opponent, start, serve, ret) -> None:
+    """One recent completed match so the 6-week-absence veto cannot fire."""
+    edition = ao._fetchval(
+        conn, "SELECT tournament_edition_id FROM tournament_editions "
+              "ORDER BY tournament_edition_id LIMIT 1")
+    match = ao._fetchval(
+        conn, "INSERT INTO matches (tournament_edition_id) VALUES (%s) RETURNING match_id",
+        (edition,))
+    conn.execute(
+        """INSERT INTO match_versions (match_id, player_1_id, player_2_id, match_start_at,
+                  tour_scope, competition_tier, surface, round_code, best_of_sets,
+                  qualifying_flag, match_status, source_observed_at, as_of)
+           VALUES (%s, %s, %s, %s, 'ATP_MAIN', 'GRAND_SLAM', 'HARD', 'R16', 5, FALSE,
+                   'COMPLETED', %s, %s)""",
+        (match, player, opponent, start, start, start))
+    now = datetime.now(UTC)
+    conn.execute(
+        """INSERT INTO match_result_observations (match_id, outcome_status, winner_side,
+                  source_observed_at, as_of) VALUES (%s, 'COMPLETED', 1, %s, %s)""",
+        (match, start, now))
+    bundle = ao.StatBundle(
+        match_id=match, player_1_id=player, player_2_id=opponent,
+        player_1=ao._line(serve, 60, ret), player_2=ao._line(27, 60, 14),
+        source_system="API_TENNIS", source_record_id=f"acq-recent-{player}",
+        source_observed_at=start, as_of=start,
+        order_basis=ao.OrderBasis.SOURCE_REVISION, source_revision=1)
+    result = ao.admit_completed_stat_bundle(conn, bundle)
+    assert result.accepted, result
+
+
+def _seed_corpus(conn, *, player_a: int, player_b: int) -> None:
+    """Tier-matched historical corpus plus one recent match per player.
+
+    The target fixture is a near-term outdoor hard-court event, so its tier is
+    ATP_TOUR. Agent 2 only scores against compatible history, and the Veto refuses
+    a return from a six-week absence; both are satisfied by legitimate inputs.
+    """
+    now = datetime.now(UTC)
+    edition = ao._fetchval(conn, "SELECT tournament_edition_id FROM tournament_editions "
+                                 "ORDER BY tournament_edition_id LIMIT 1")
+    fillers = [ao._fetchval(conn, "INSERT INTO players (canonical_name) VALUES (%s) "
+                                  "RETURNING player_id", (f"AcqFill{i}",)) for i in range(4)]
+    for player, opponent, serve, ret in ((player_a, fillers[0], 39, 31),
+                                         (player_b, fillers[1], 27, 14)):
+        for index in range(6):
+            start = now - timedelta(days=70 + index)
+            match = ao._fetchval(
+                conn, "INSERT INTO matches (tournament_edition_id) VALUES (%s) "
+                      "RETURNING match_id", (edition,))
+            conn.execute(
+                """INSERT INTO match_versions (match_id, player_1_id, player_2_id,
+                          match_start_at, tour_scope, competition_tier, surface, round_code,
+                          best_of_sets, qualifying_flag, match_status, source_observed_at, as_of)
+                   VALUES (%s, %s, %s, %s, 'ATP_MAIN', 'GRAND_SLAM', 'HARD', 'R32', 3, FALSE,
+                           'COMPLETED', %s, %s)""",
+                (match, player, fillers[2 + index % 2], start, start, start))
+            conn.execute(
+                """INSERT INTO match_result_observations (match_id, outcome_status, winner_side,
+                          source_observed_at, as_of) VALUES (%s, 'COMPLETED', 1, %s, %s)""",
+                (match, start, now))
+            bundle = ao.StatBundle(
+                match_id=match, player_1_id=player, player_2_id=fillers[2 + index % 2],
+                player_1=ao._line(serve, 60, ret), player_2=ao._line(28, 60, 16),
+                source_system="API_TENNIS", source_record_id=f"acq-hist-{player}-{index}",
+                source_observed_at=start, as_of=start,
+                order_basis=ao.OrderBasis.SOURCE_REVISION, source_revision=1)
+            result = ao.admit_completed_stat_bundle(conn, bundle)
+            assert result.accepted, result
+        recent = now - timedelta(days=3)
+        match = ao._fetchval(
+            conn, "INSERT INTO matches (tournament_edition_id) VALUES (%s) RETURNING match_id",
+            (edition,))
+        conn.execute(
+            """INSERT INTO match_versions (match_id, player_1_id, player_2_id, match_start_at,
+                      tour_scope, competition_tier, surface, round_code, best_of_sets,
+                      qualifying_flag, match_status, source_observed_at, as_of)
+               VALUES (%s, %s, %s, %s, 'ATP_MAIN', 'GRAND_SLAM', 'HARD', 'R32', 3, FALSE,
+                       'COMPLETED', %s, %s)""",
+            (match, player, fillers[0 if player == player_b else 1], recent, recent, recent))
+        conn.execute(
+            """INSERT INTO match_result_observations (match_id, outcome_status, winner_side,
+                      source_observed_at, as_of) VALUES (%s, 'COMPLETED', 1, %s, %s)""",
+            (match, recent, now))
+        bundle = ao.StatBundle(
+            match_id=match, player_1_id=player,
+            player_2_id=fillers[0 if player == player_b else 1],
+            player_1=ao._line(serve, 60, ret), player_2=ao._line(28, 60, 16),
+            source_system="API_TENNIS", source_record_id=f"acq-recent-{player}",
+            source_observed_at=recent, as_of=recent,
+            order_basis=ao.OrderBasis.SOURCE_REVISION, source_revision=1)
+        assert ao.admit_completed_stat_bundle(conn, bundle).accepted
 
 
 def _fixture() -> dict:
@@ -175,6 +268,33 @@ def run(dsn: str, *, sink_dir: Path) -> dict:
             """SELECT player_1_id, player_2_id FROM match_versions
                WHERE match_id=%s ORDER BY as_of DESC LIMIT 1""", (match_id,)).fetchone()
         ao._seed_history(conn, player_a=players[0], player_b=players[1], profile=STRONG)
+        recent = datetime.now(UTC) - timedelta(days=3)
+        edition = ao._fetchval(conn, "SELECT tournament_edition_id FROM tournament_editions "
+                                     "ORDER BY tournament_edition_id LIMIT 1")
+        for player, serve, ret, name in ((players[0], 39, 31, "RA"),
+                                         (players[1], 27, 14, "RB")):
+            opponent = ao._fetchval(conn, "INSERT INTO players (canonical_name) VALUES (%s) "
+                                          "RETURNING player_id", (f"AcqRecent{name}",))
+            match = ao._fetchval(conn, "INSERT INTO matches (tournament_edition_id) VALUES (%s) "
+                                       "RETURNING match_id", (edition,))
+            conn.execute(
+                """INSERT INTO match_versions (match_id, player_1_id, player_2_id, match_start_at,
+                          tour_scope, competition_tier, surface, round_code, best_of_sets,
+                          qualifying_flag, match_status, source_observed_at, as_of)
+                   VALUES (%s, %s, %s, %s, 'ATP_MAIN', 'GRAND_SLAM', 'HARD', 'R32', 5, FALSE,
+                           'COMPLETED', %s, %s)""",
+                (match, player, opponent, recent, recent, recent))
+            conn.execute(
+                """INSERT INTO match_result_observations (match_id, outcome_status, winner_side,
+                          source_observed_at, as_of) VALUES (%s, 'COMPLETED', 1, %s, %s)""",
+                (match, recent, datetime.now(UTC)))
+            bundle = ao.StatBundle(
+                match_id=match, player_1_id=player, player_2_id=opponent,
+                player_1=ao._line(serve, 60, ret), player_2=ao._line(28, 60, 16),
+                source_system="API_TENNIS", source_record_id=f"acq-recent-{player}",
+                source_observed_at=recent, as_of=recent,
+                order_basis=ao.OrderBasis.SOURCE_REVISION, source_revision=1)
+            assert ao.admit_completed_stat_bundle(conn, bundle).accepted
 
     supplier = SimulatedSupplier()
     artifacts = sink_dir / "artifacts"
@@ -261,6 +381,72 @@ def run(dsn: str, *, sink_dir: Path) -> dict:
                 "withheld": [m for m in picks if picks[m].published_at is None]}
         else:
             report["publication"] = {"withheld": True, "reason": decision[2]}
+
+        # --- persistent private delivery through the real outbox -------------
+        if decision[1] == "BET":
+            from sports_edge_tennis.validation.forward_evidence_outbox import (
+                claim_delivery, confirm_delivery)
+            from sports_edge_tennis.validation.isolated_delivery_sink import IsolatedDeliverySink
+
+            payload = json.dumps({"match_id": match_id, "decision_id": decision[0]},
+                                 sort_keys=True).encode()
+            conn.execute(
+                """INSERT INTO forward_experiment_freezes
+                       (experiment_version, freeze_bytes, freeze_sha256)
+                   VALUES ('acq-rehearsal', %s, encode(sha256(%s), 'hex'))
+                   ON CONFLICT DO NOTHING""", (b"{}", b"{}"))
+            conn.execute(
+                """INSERT INTO forward_originals
+                       (experiment_version, match_id, prediction_run_id, payload,
+                        payload_sha256, issued_at)
+                   VALUES ('acq-rehearsal', %s, %s, %s, encode(sha256(%s), 'hex'), %s)
+                   ON CONFLICT DO NOTHING""",
+                (match_id, cycle2["prediction_run_id"], payload, payload, now))
+            conn.execute(
+                """INSERT INTO forward_delivery_events
+                       (experiment_version, match_id, channel, state)
+                   VALUES ('acq-rehearsal', %s, 'TELEGRAM', 'PENDING')""", (match_id,))
+            claimed, sha = claim_delivery(conn, "acq-rehearsal", match_id, "TELEGRAM")
+            sink = IsolatedDeliverySink(sink_dir / "delivery")
+            receipt = sink.deliver(payload=claimed, identifiers={
+                "fixture_id": str(match_id), "decision_id": str(decision[0]),
+                "offer_id": f"{BOOK}:{match_id}:MATCH_WINNER:{decision[3]}"})
+            confirm_delivery(conn, "acq-rehearsal", match_id, "TELEGRAM",
+                             state="DELIVERED", evidence=receipt["message_id"])
+            states = [r[0] for r in conn.execute(
+                """SELECT state FROM forward_delivery_events
+                   WHERE experiment_version='acq-rehearsal' AND channel='TELEGRAM'
+                   ORDER BY event_id""").fetchall()]
+            report["delivery"] = {"states": states, "messages": len(sink.receipts()),
+                                  "duplicates": sink.duplicate_message_ids(),
+                                  "payload_sha256": sha}
+
+            # --- settlement and reporting ------------------------------------
+            result_at = now + timedelta(hours=5)
+            conn.execute(
+                """INSERT INTO match_result_observations (match_id, outcome_status, winner_side,
+                          sets_won_player_1, sets_won_player_2, games_won_player_1,
+                          games_won_player_2, scoreline_text, source_observed_at, as_of, ingested_at)
+                   VALUES (%s, 'COMPLETED', %s, 3, 1, 18, 12, '6-4 6-4 3-6 6-4', %s, %s, %s)""",
+                (match_id, decision[3], result_at, result_at, result_at))
+            from sports_edge_tennis.settlement import settle_type_a_match_winner_decisions
+            first_settle = settle_type_a_match_winner_decisions(
+                conn, settled_at=result_at + timedelta(hours=1))
+            second_settle = settle_type_a_match_winner_decisions(
+                conn, settled_at=result_at + timedelta(hours=2))
+            status = conn.execute(
+                "SELECT settlement_status::text FROM decision_settlements WHERE decision_id=%s",
+                (decision[0],)).fetchone()[0]
+            report["settlement"] = {"status": status,
+                                    "first_inserted": first_settle.inserted,
+                                    "second_inserted": second_settle.inserted}
+            report["reporting"] = {
+                "bet_decisions": conn.execute(
+                    "SELECT count(*) FROM decisions WHERE decision_status='BET'").fetchone()[0],
+                "published": conn.execute(
+                    "SELECT count(*) FROM decisions WHERE published_at IS NOT NULL").fetchone()[0],
+                "settled": conn.execute(
+                    "SELECT count(*) FROM decision_settlements").fetchone()[0]}
 
     return report
 
