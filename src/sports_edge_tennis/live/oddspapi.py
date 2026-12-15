@@ -592,31 +592,76 @@ def parse_oddspapi_tennis_fixture(
 
 
 _RATE_LIMIT_WAIT_RE = re.compile(r"wait\s+([0-9]*\.?[0-9]+)\s*second", re.IGNORECASE)
+_MAX_RATE_LIMIT_WAIT_SECONDS = 5.0
+_RATE_LIMITED = "RATE_LIMITED"
+_REQUEST_LIMIT_EXCEEDED = "REQUEST_LIMIT_EXCEEDED"
+
+
+def _rate_limit_body(response: requests.Response) -> tuple[str | None, float | None, str]:
+    """Return allowlisted 429 code, retryMs delay and wait text.
+
+    Provider payload text is parsed only to recognize the documented quota and
+    cooldown controls; it is never logged or placed in an exception.
+    """
+    try:
+        payload = response.json()
+    except (ValueError, TypeError, AttributeError):
+        payload = None
+    code: str | None = None
+    retry_ms: float | None = None
+    details = ""
+    if isinstance(payload, Mapping):
+        error = payload.get("error")
+        if isinstance(error, Mapping):
+            raw_code = error.get("code")
+            if isinstance(raw_code, str):
+                candidate = raw_code.strip().upper()
+                if candidate in (_RATE_LIMITED, _REQUEST_LIMIT_EXCEEDED):
+                    code = candidate
+            raw_retry = error.get("retryMs", error.get("retry_ms"))
+            if raw_retry is None:
+                raw_retry = payload.get("retryMs")
+            if type(raw_retry) in (int, float) and raw_retry >= 0:
+                retry_ms = float(raw_retry)
+            elif isinstance(raw_retry, str):
+                try:
+                    parsed_retry = float(raw_retry)
+                except ValueError:
+                    parsed_retry = -1.0
+                if parsed_retry >= 0:
+                    retry_ms = parsed_retry
+            details = str(error.get("details") or error.get("message") or "")
+        else:
+            details = str(error or "")
+        message = details.lower()
+        if code is None:
+            if "request limit exceeded" in message:
+                code = _REQUEST_LIMIT_EXCEEDED
+            elif "rate limited" in message or "rate limit" in message:
+                code = _RATE_LIMITED
+    return code, retry_ms, details
+
+
+def _rate_limit_response_code(response: requests.Response) -> str | None:
+    return _rate_limit_body(response)[0]
 
 
 def _rate_limit_wait(response: requests.Response) -> float:
     headers = getattr(response, "headers", None)
     retry_after = headers.get("Retry-After") if hasattr(headers, "get") else None
+    _code, retry_ms, details = _rate_limit_body(response)
+    if retry_ms is not None:
+        return max(0.0, min(_MAX_RATE_LIMIT_WAIT_SECONDS, retry_ms / 1000.0))
     if retry_after:
         try:
-            return max(0.0, min(5.0, float(retry_after)))
+            return max(0.0, min(_MAX_RATE_LIMIT_WAIT_SECONDS, float(retry_after)))
         except ValueError:
             pass
-    try:
-        payload = response.json()
-    except ValueError:
-        payload = None
-    details = ""
-    if isinstance(payload, Mapping):
-        error = payload.get("error")
-        if isinstance(error, Mapping):
-            details = str(error.get("details") or "")
-        else:
-            details = str(error or "")
     match = _RATE_LIMIT_WAIT_RE.search(details)
     if match:
         try:
-            return max(0.0, min(5.0, float(match.group(1)) + 0.1))
+            return max(0.0, min(_MAX_RATE_LIMIT_WAIT_SECONDS,
+                                float(match.group(1)) + 0.1))
         except ValueError:
             pass
     return 1.1
@@ -718,21 +763,42 @@ def _get_json(
             if receipt_sink is not None:
                 receipt_sink(receipt)
             return payload
-        if attempt < max_attempts and (
-            response.status_code == 429 or 500 <= response.status_code < 600
-        ):
-            # OddsPapi enforces a short per-endpoint cooldown; honour it rather
-            # than failing the batch, but stay bounded. Each retry is a billable
-            # attempt and is counted separately.
+        if response.status_code == 429:
+            rate_code = _rate_limit_response_code(response)
+            if rate_code == _REQUEST_LIMIT_EXCEEDED:
+                # A request/monthly quota ceiling is deterministic until the
+                # account allowance renews. Never retry it as if it were a
+                # short endpoint cooldown.
+                if ledger_id is not None:
+                    ledger.record(
+                        ledger_id, success=False, http_status=429,
+                        error_kind=_REQUEST_LIMIT_EXCEEDED,
+                        retry_sequence=attempt - 1,
+                    )
+                raise TransportError(
+                    _REQUEST_LIMIT_EXCEEDED,
+                    f"{label} request limit exceeded",
+                    category=_REQUEST_LIMIT_EXCEEDED,
+                )
+            if attempt < max_attempts:
+                # RATE_LIMITED (or legacy unlabelled 429) is a short endpoint
+                # cooldown; honour retryMs within the bounded sleep cap. Each
+                # retry is billable and is counted separately.
+                if ledger_id is not None:
+                    ledger.record(
+                        ledger_id, success=False, http_status=429,
+                        error_kind="HTTP_429", retry_sequence=attempt - 1,
+                    )
+                time.sleep(_rate_limit_wait(response))
+                continue
+        elif attempt < max_attempts and 500 <= response.status_code < 600:
             if ledger_id is not None:
                 ledger.record(
-                    ledger_id,
-                    success=False,
-                    http_status=response.status_code,
+                    ledger_id, success=False, http_status=response.status_code,
                     error_kind=f"HTTP_{response.status_code}",
                     retry_sequence=attempt - 1,
                 )
-            time.sleep(_rate_limit_wait(response) if response.status_code == 429 else 1.0)
+            time.sleep(1.0)
             continue
         if ledger_id is not None:
             ledger.record(

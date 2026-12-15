@@ -503,3 +503,80 @@ def test_attempt_trace_precedes_parsing_and_does_not_retain_payload(monkeypatch,
     assert all(e["ledger_id"]==7 and e["correlation_id"]=="synthetic-cycle" for e in trace)
     assert trace[1]["at"]==now.isoformat()
     assert "synthetic-key-not-in-evidence" not in str(trace) and "fixtureId" not in str(trace)
+
+
+def test_rate_limited_code_honors_retry_ms_within_cap(monkeypatch):
+    slept = []
+    attempts = {"n": 0}
+
+    class _R:
+        def __init__(self, status, payload):
+            self.status_code = status
+            self._payload = payload
+            self.headers = {}
+
+        def json(self):
+            return self._payload
+
+    def fake_get(url, params, timeout):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            return _R(429, {"error": {"code": "RATE_LIMITED", "retryMs": 2500,
+                                      "message": "rate limited"}})
+        return _R(200, [{"fixtureId": "f1"}])
+
+    monkeypatch.setattr(oddspapi.requests, "get", fake_get)
+    monkeypatch.setattr(oddspapi.time, "sleep", lambda seconds: slept.append(seconds))
+    _received, rows = oddspapi.fetch_oddspapi_tennis_fixtures(
+        "k", from_at=datetime(2026, 9, 21, tzinfo=UTC),
+        to_at=datetime(2026, 9, 22, tzinfo=UTC),
+    )
+    assert attempts["n"] == 2
+    assert rows == [{"fixtureId": "f1"}]
+    assert slept == [2.5]
+
+
+def test_request_limit_exceeded_stops_immediately_without_retry_or_sleep(monkeypatch):
+    class _R:
+        def __init__(self, status, payload):
+            self.status_code = status
+            self._payload = payload
+            self.headers = {}
+
+        def json(self):
+            return self._payload
+
+    calls = []
+    slept = []
+
+    def fake_get(url, params, timeout):
+        calls.append(1)
+        return _R(429, {"error": {"code": "REQUEST_LIMIT_EXCEEDED",
+                                  "retryMs": 1000,
+                                  "message": "request limit exceeded"}})
+
+    class Ledger:
+        def __init__(self):
+            self.outcomes = []
+
+        def reserve(self, **kwargs):
+            return 9
+
+        def record(self, ledger_id, **kwargs):
+            self.outcomes.append((ledger_id, kwargs))
+
+    ledger = Ledger()
+    monkeypatch.setattr(oddspapi.requests, "get", fake_get)
+    monkeypatch.setattr(oddspapi.time, "sleep", lambda seconds: slept.append(seconds))
+    with pytest.raises(TransportError) as exc:
+        oddspapi.fetch_oddspapi_tennis_fixtures(
+            "k", from_at=datetime(2026, 9, 21, tzinfo=UTC),
+            to_at=datetime(2026, 9, 22, tzinfo=UTC), ledger=ledger,
+        )
+    assert exc.value.kind == "REQUEST_LIMIT_EXCEEDED"
+    assert exc.value.category == "REQUEST_LIMIT_EXCEEDED"
+    assert len(calls) == 1 and slept == []
+    assert ledger.outcomes == [(9, {
+        "success": False, "http_status": 429,
+        "error_kind": "REQUEST_LIMIT_EXCEEDED", "retry_sequence": 0,
+    })]
