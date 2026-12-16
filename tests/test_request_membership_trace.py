@@ -254,8 +254,15 @@ def test_actual_collector_membership_precedes_outcomes_and_preserves_report(monk
     assert report["fixtures"][4]["books"]["1xbet"]["status"] == "REQUESTED_BOOK_ABSENT"
     assert report["fixtures"][4]["books"]["bet365"]["status"] == "STORED_UNQUALIFIED"
     assert report["qualified"] == 0
-    source = Path(os.environ["MEMBERSHIP_REVIEWED_SOURCE_ROOT"])
-    spec = importlib.util.spec_from_file_location("unchanged_approved_collector", source / "src/sports_edge_tennis/live/approved_preissue_collection.py")
+    reviewed_root = os.environ.get("MEMBERSHIP_REVIEWED_SOURCE_ROOT")
+    source = (
+        Path(reviewed_root)
+        / "src/sports_edge_tennis/live/approved_preissue_collection.py"
+        if reviewed_root
+        else Path(__file__).with_name("fixtures")
+        / "reviewed_pre_membership_approved_preissue_collection.py"
+    )
+    spec = importlib.util.spec_from_file_location("unchanged_approved_collector", source)
     baseline = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = baseline
     spec.loader.exec_module(baseline)
