@@ -1,0 +1,150 @@
+name: Dec16 isolated upgraded schema rollback compatibility
+
+on:
+  push:
+    branches: [review/dec16-release-boundary-reconciliation]
+    paths: ['.github/workflows/dec16-rollback-schema-review.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rollback-read-only-preflight:
+    if: github.ref == 'refs/heads/review/dec16-release-boundary-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: tennis_rollback_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d tennis_rollback_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 41ab593688671f4dab11b149f85a6a98631f24b8
+          persist-credentials: false
+          path: candidate-source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49793122372
+          github-token: ${{ github.token }}
+          name: dec16-candidate-41ab593688671f4dab11b149f85a6a98631f24b8
+          path: candidate-wheel
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49793122372
+          github-token: ${{ github.token }}
+          name: dec16-rollback-ff810f04d725fe7c98ddf246c6e847ad29778d84
+          path: rollback-wheel
+      - name: Verify transferred wheel hashes, install both wheels separately
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate-source rev-parse HEAD)" = "41ab593688671f4dab11b149f85a6a98631f24b8"
+          (cd candidate-wheel && echo "104ee7b957c95c896af2f4d419cef955cf7032756f81ef4c190ab0a8017456e4  sports_edge_tennis-0.1.0-py3-none-any.whl" | sha256sum -c -)
+          (cd rollback-wheel && echo "4dc7fd427cb2117152667fe9a4c7b7d31457f4e36ce02e1cafaa3f356dbf5a67  sports_edge_tennis-0.1.0-py3-none-any.whl" | sha256sum -c -)
+          for lane in candidate rollback; do
+            python -m venv "$RUNNER_TEMP/$lane-venv"
+            "$RUNNER_TEMP/$lane-venv/bin/python" -m pip install -c candidate-source/ops/validation/runner_release_review_constraints.txt "$lane-wheel/"*.whl
+            "$RUNNER_TEMP/$lane-venv/bin/python" -m pip check
+          done
+      - name: Compare installed candidate and rollback read-only sentinels on the same migrated database
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/candidate-venv/bin/python" -I - <<'PY'
+          import json
+          import os
+          import secrets
+          import subprocess
+          from pathlib import Path
+          from datetime import UTC, datetime, timedelta
+          import psycopg
+          from sports_edge_tennis.ops.security_roles import RolePlan, provision_roles, provision_checkpoint_table
+          from sports_edge_tennis.market.persistence import ensure_market_policy_version_v2
+          from sports_edge_tennis.live.oddspapi_bootstrap import ensure_oddspapi_bookmaker_mappings
+          from sports_edge_tennis.live import acquisition_pending
+
+          root = Path(os.environ["GITHUB_WORKSPACE"]) / "candidate-source"
+          out = Path(os.environ["GITHUB_WORKSPACE"]) / "evidence"
+          # Deliberately constant CI-only local address; no hosted DSN fallback.
+          dsn = "postgresql://postgres:postgres@127.0.0.1:5432/tennis_rollback_test"
+          migrations = json.loads((root / "db/migrations/manifest.json").read_text())["migrations"]
+          assert [m["version"] for m in migrations] == [f"{v:04d}" for v in range(1, 33)]
+          halt_at = datetime.now(UTC) - timedelta(seconds=5)
+          plan = RolePlan()
+          passwords = {role: secrets.token_urlsafe(32) for role in (plan.owner, plan.app, plan.research, plan.dashboard)}
+          with psycopg.connect(dsn, autocommit=True) as conn:
+              ident = conn.execute("SELECT current_database(), current_setting('server_version_num')::int, current_setting('server_version')").fetchone()
+              assert ident[0] == "tennis_rollback_test" and 180000 <= ident[1] < 190000
+              assert conn.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public'").fetchone()[0] == 0
+              # Same known enum-transaction workaround as the accepted isolated harness.
+              enum = "ALTER TYPE competition_tier\n    ADD VALUE IF NOT EXISTS 'ATP_TOUR' BEFORE 'ATP_500';\n"
+              for migration in migrations:
+                  conn.execute((root / migration["up"]).read_text().replace(enum, ""))
+              conn.execute("ALTER TYPE competition_tier ADD VALUE IF NOT EXISTS 'ATP_TOUR' BEFORE 'ATP_500'")
+              provision_checkpoint_table(conn)
+              provision_roles(conn, database=ident[0], plan=plan, owner_password=passwords[plan.owner],
+                              app_password=passwords[plan.app], research_password=passwords[plan.research],
+                              dashboard_password=passwords[plan.dashboard], transfer=True)
+              ensure_market_policy_version_v2(conn)
+              ensure_oddspapi_bookmaker_mappings(conn)
+              conn.execute("INSERT INTO publication_control_events (action, source, actor, reason, created_at) VALUES ('HALT','OPERATOR','ci-rollback-review','isolated synthetic only',%s)", (halt_at,))
+              tour = conn.execute("INSERT INTO tournaments(canonical_name,tour_scope,competition_tier) VALUES ('Synthetic CI', 'ATP_MAIN', 'ATP_250') RETURNING tournament_id").fetchone()[0]
+              edition = conn.execute("INSERT INTO tournament_editions(tournament_id,season_year,edition_name,surface) VALUES (%s,2026,'Synthetic CI','HARD') RETURNING tournament_edition_id", (tour,)).fetchone()[0]
+              match = conn.execute("INSERT INTO matches(tournament_edition_id) VALUES (%s) RETURNING match_id", (edition,)).fetchone()[0]
+              deadline = halt_at + timedelta(hours=2)
+              acquisition_pending.record_pending(conn, match_id=match, deadline=deadline, reason="SYNTHETIC_CI", clock=lambda: halt_at)
+              acquisition_pending.mark_captured(conn, match_id=match, deadline=deadline, evidence_sha256="a"*64, clock=lambda: halt_at)
+          params = psycopg.conninfo.conninfo_to_dict(dsn)
+          params.update(user=plan.app, password=passwords[plan.app])
+          app_dsn = psycopg.conninfo.make_conninfo(**params)
+          def snapshot():
+              with psycopg.connect(app_dsn, autocommit=True, options="-c default_transaction_read_only=on") as conn:
+                  return {
+                      "halt": dict(conn.execute("SELECT action::text,count(*) FROM publication_control_events GROUP BY 1").fetchall()),
+                      "published": conn.execute("SELECT count(*) FROM decisions WHERE published_at IS NOT NULL").fetchone()[0],
+                      "capture": list(conn.execute("SELECT state,evidence_sha256 FROM acquisition_pending WHERE match_id=%s", (match,)).fetchone()),
+                      "public_tables": conn.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public'").fetchone()[0],
+                  }
+          before = snapshot()
+          assert before["halt"] == {"HALT": 1} and before["published"] == 0 and before["capture"] == ["CAPTURED", "a"*64]
+          reports = {}
+          for lane, revision in (("candidate", "41ab593688671f4dab11b149f85a6a98631f24b8"), ("rollback", "ff810f04d725fe7c98ddf246c6e847ad29778d84")):
+              py = Path(os.environ["RUNNER_TEMP"]) / f"{lane}-venv/bin/python"
+              # Environment contains only basic process settings and the ephemeral loopback credential.
+              env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ}
+              env["TENNIS_DATABASE_URL"] = app_dsn
+              result = subprocess.run([str(py), "-I", "-m", "sports_edge_tennis.validation.runner_release_preflight", "--odds-mode", "ODDSPAPI_TENNIS", "--halt-since", halt_at.isoformat()], env=env, capture_output=True, text=True)
+              report = json.loads(result.stdout)
+              summary = {k: report.get(k) for k in ("checks", "sentinels_ready", "reference_data_ready", "runtime_role_restricted", "halt_confirmed", "read_only", "provider_calls", "halt_window", "release_authorized")}
+              reports[lane] = {"revision":revision, "returncode":result.returncode, "review":summary}
+              assert result.returncode == 0, reports[lane]
+              assert all(summary[k] is True for k in ("sentinels_ready", "reference_data_ready", "runtime_role_restricted", "halt_confirmed", "read_only")), summary
+              assert summary["provider_calls"] == 0 and summary["halt_window"]["ready"] is True and summary["release_authorized"] is False
+              assert snapshot() == before
+          receipt = {"ok":True, "postgres":ident[2], "migration_head":"0032", "before":before, "after":snapshot(), "lanes":reports, "scope":"isolated schema and read-only sentinel compatibility only, not hosted deployment or full old runner execution"}
+          (out / "rollback-schema-compatibility.json").write_text(json.dumps(receipt, indent=2, sort_keys=True)+"\n")
+          print(json.dumps(receipt, indent=2, sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dec16-rollback-schema-compatibility
+          path: evidence/rollback-schema-compatibility.json
+          if-no-files-found: error
+          retention-days: 30
