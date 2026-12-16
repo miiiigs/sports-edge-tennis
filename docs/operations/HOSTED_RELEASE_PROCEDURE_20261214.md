@@ -34,6 +34,32 @@ this run closes the previously skipped **source-only** rollback build gate.
 Build-system resolution is not fully locked; do not describe a future rebuild
 as byte-identical without comparing the bytes.
 
+### New cross-run transfer and schema fallback evidence
+
+[Review run 49793634695](https://github.com/miiiigs/sports-edge-tennis/actions/runs/49793634695)
+**SUCCESS**. Downloaded both artifacts from run 49793122372 and independently
+matched both transferred wheel SHA-256 hashes before installing them separately.
+A disposable PostgreSQL 18.7 service was migrated through 0032 (using the
+accepted harness's enum-transaction workaround). Both installed wheels ran
+their actual read-only runner preflight as the dedicated restricted role:
+
+| Check | Candidate | Rollback |
+|---|---|---|
+| Schema sentinels | 10/10 PASS | 10/10 PASS |
+| Reference data, restricted runtime role, HALT window | PASS | PASS |
+| Provider calls | 0 | 0 |
+| Exit code | 0 | 0 |
+
+Before and after both preflights: 62 public tables (61 manifest + provisioned
+checkpoint), HALT 1 / ENABLE 0, zero published decisions, one synthetic CAPTURED
+acquisition row with unchanged evidence digest. Disposable container stopped
+successfully. [JSON receipt artifact 16996631743](https://github.com/miiiigs/sports-edge-tennis/actions/runs/49793634695/artifacts/16996631743),
+ZIP SHA-256 `bc1c5738a76dc33137a794eed66178a816b5f1156bf47b80d4790c77528603ca`.
+This establishes **read-only sentinel compatibility** with additive 0032 and
+verified transfer of both wheels within CI, not full old-runner execution,
+production schema equivalence, independent backup restore or a live hosted
+rollback. Preserve the approved-host transfer and isolated deployment gate.
+
 ## 2. Exact hosted bindings (Railway read-only inventory 2026-12-16)
 
 Project `sports-edge-tennis`, ID `c8eda2f4-0b73-43e3-a9e4-186e9e2b4190`;
@@ -182,8 +208,9 @@ on a genuinely separate instance before switching canonical services.
 
 ## 6. Release disposition
 
-Source build and rollback source import: **PASS**. Exact-head engineering
-acceptance: prior PASS. Hosted artifact transfer/readback, independent
+Source build and rollback source import: **PASS**. Cross-run transfer and
+candidate/rollback read-only sentinel compatibility on 0032: **PASS**. Exact-head
+engineering acceptance: prior PASS. Hosted artifact transfer/readback, independent
 custody/second-party restore, exact hosted rollback rehearsal, migration and
 deployment authorization, live acceptance: **NOT SATISFIED**. Supplier window,
 study activation and independent original-forecast receipts are separate.
