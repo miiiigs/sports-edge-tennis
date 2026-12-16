@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 import psycopg
 
@@ -164,6 +164,13 @@ class Agent2MatchStatRow:
         return self.first_serve_points_won + self.second_serve_points_won
 
 
+def utc_history_instant(value: datetime) -> datetime:
+    """Compare instants, not local wall time (notably repeated DST hours)."""
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("timezone-aware history clock required")
+    return value.astimezone(UTC)
+
+
 @dataclass(frozen=True)
 class Agent2HistoricalMatch:
     match_id: int
@@ -190,7 +197,8 @@ class Agent2HistoricalMatch:
 
     @property
     def visibility_cohort(self) -> datetime:
-        return max(self.result_source_observed_at, self.result_as_of)
+        return max(utc_history_instant(self.result_source_observed_at),
+                   utc_history_instant(self.result_as_of))
 
 
 @dataclass(frozen=True)
@@ -337,6 +345,17 @@ def resolve_scoring_rule(
         )
 
     if alias in _AUSTRALIAN_OPEN_ALIASES:
+        # AO 2027 main-draw candidate only. Unknown rounds, qualifying,
+        # conflicting metadata and other future editions remain fail-closed.
+        # Do not promote before the edition-specific rule and fixture audit.
+        if season_year == 2027 and (
+            alias != "AUSTRALIAN OPEN"
+            or tour_scope != "ATP_MAIN"
+            or competition_tier != "GRAND_SLAM"
+            or normalized_round_code not in {"R128", "R64", "R32", "R16", "QF", "SF", "F"}
+            or qualifying_flag
+        ):
+            return _unsupported_rule(authoritative_qualifying, qualifying_flag_disagrees)
         return _resolve_grand_slam_rule(
             slam="AO",
             season_year=season_year,
@@ -507,7 +526,7 @@ def _resolve_grand_slam_main_draw_rule(
             ScoringRuleVersion.BO5_DECIDER_ADVANTAGE
             if 2016 <= season_year <= 2018
             else ScoringRuleVersion.BO5_DECIDER_TB10_AT_6_6
-            if 2019 <= season_year <= 2026
+            if 2019 <= season_year <= 2027
             else None
         )
     if slam == "RG":
@@ -639,7 +658,8 @@ def _resolve_missing_match_surfaces(
                 t.canonical_name,
                 t.tour_scope::text AS tour_scope,
                 te.season_year,
-                te.surface::text AS edition_surface
+                CASE WHEN te.updated_at <= %(cutoff)s
+                     THEN te.surface::text ELSE NULL END AS edition_surface
             FROM matches m
             JOIN tournament_editions te
                 ON te.tournament_edition_id = m.tournament_edition_id
@@ -648,7 +668,7 @@ def _resolve_missing_match_surfaces(
             WHERE m.match_id = ANY(%(match_ids)s)
         ),
         historical AS (
-            SELECT
+            SELECT DISTINCT ON (target.match_id, m_hist.match_id)
                 target.match_id,
                 te_hist.season_year,
                 mv.surface::text AS surface
@@ -665,10 +685,16 @@ def _resolve_missing_match_surfaces(
                 ON m_hist.tournament_edition_id = te_hist.tournament_edition_id
             JOIN match_versions mv
                 ON mv.match_id = m_hist.match_id
-            WHERE mv.surface IS NOT NULL
-              AND mv.source_observed_at <= %(cutoff)s
+            WHERE mv.source_observed_at <= %(cutoff)s
               AND mv.as_of <= %(cutoff)s
+              AND (mv.match_start_at IS NULL OR mv.match_start_at < %(cutoff)s)
               AND te_hist.season_year <= target.season_year
+              AND m_hist.match_id <> ALL(%(match_ids)s)
+            ORDER BY target.match_id,
+                     m_hist.match_id,
+                     mv.as_of DESC,
+                     mv.source_observed_at DESC,
+                     mv.match_version_id DESC
         ),
         latest_year AS (
             SELECT match_id, max(season_year) AS season_year
@@ -677,14 +703,17 @@ def _resolve_missing_match_surfaces(
         )
         SELECT
             target.match_id,
-            COALESCE(
-                target.edition_surface,
-                CASE
-                    WHEN count(DISTINCT historical.surface) = 1
+            CASE
+                WHEN target.edition_surface IS NOT NULL
+                    THEN target.edition_surface
+                WHEN count(historical.surface) = 0
+                    THEN NULL
+                WHEN bool_or(historical.surface IS NULL)
+                    THEN NULL
+                WHEN count(DISTINCT historical.surface) = 1
                     THEN min(historical.surface)
-                    ELSE NULL
-                END
-            ) AS resolved_surface
+                ELSE NULL
+            END AS resolved_surface
         FROM target
         LEFT JOIN latest_year
             ON latest_year.match_id = target.match_id
@@ -903,7 +932,35 @@ def load_agent2_history(
 
     rows = conn.execute(query, params).fetchall()
 
-    stat_query = """
+    # A receipt whose authoritative source order is unresolved must not feed an
+    # actionable forecast. The private writer records that state in
+    # source_stat_contest; older databases simply do not have the table.
+    contest_filter = ""
+    if conn.execute(
+        "SELECT to_regclass('public.source_stat_contest')"
+    ).fetchone()[0] is not None:
+        # Point-in-time: only decisions recorded before the history cutoff are
+        # visible, so a later contest (or its resolution) cannot rewrite what an
+        # earlier forecast could have seen. The newest recorded decision for the
+        # match decides; contest rows are written in the same transaction as the
+        # admission receipt that caused them.
+        contest_filter = """
+              AND NOT EXISTS (
+                  SELECT 1 FROM (
+                      SELECT DISTINCT ON (h.match_id, h.source_system, h.source_record_id)
+                             h.match_id, h.detail
+                      FROM source_stat_receipt_history h
+                      WHERE h.match_id = match_stat_observations.match_id
+                        AND h.created_at <= %(cutoff)s
+                        AND h.receipt_as_of <= %(cutoff)s
+                        AND h.detail ? 'contest_active'
+                      ORDER BY h.match_id, h.source_system, h.source_record_id,
+                               h.created_at DESC, h.source_stat_receipt_history_id DESC
+                  ) latest_contest
+                  WHERE latest_contest.detail->>'contest_active' = 'true'
+              )"""
+
+    stat_query = f"""
         WITH stat_cohort_candidates AS (
             SELECT
                 match_id,
@@ -922,6 +979,7 @@ def load_agent2_history(
             WHERE observation_kind = 'RAW_SOURCE'
               AND source_observed_at <= %(cutoff)s
               AND as_of <= %(cutoff)s
+              {contest_filter}
             GROUP BY
                 match_id,
                 source_system,
@@ -1372,19 +1430,20 @@ def build_history_snapshot(
     *,
     cutoff: datetime,
 ) -> Agent2HistorySnapshot:
+    cutoff = utc_history_instant(cutoff)
     players: dict[int, _MutablePlayerAccumulator] = {}
     population = _MutablePopulationAccumulator()
     for observation in sorted(
         observations,
         key=lambda item: (
-            item.result_as_of,
-            item.result_source_observed_at,
+            utc_history_instant(item.result_as_of),
+            utc_history_instant(item.result_source_observed_at),
             item.match_id,
             item.player_1_id,
             item.player_2_id,
         ),
     ):
-        if observation.result_source_observed_at >= cutoff or observation.result_as_of >= cutoff:
+        if observation.visibility_cohort >= cutoff:
             continue
         apply_historical_match_in_place(players, population, observation)
     return snapshot_history_state(players, population)
@@ -1399,7 +1458,7 @@ def replay_historical_predictions(
         observations,
         key=lambda item: (
             item.visibility_cohort,
-            item.result_source_observed_at,
+            utc_history_instant(item.result_source_observed_at),
             item.match_id,
             item.player_1_id,
             item.player_2_id,
@@ -1417,8 +1476,8 @@ def replay_historical_predictions(
         cohort = sorted(
             grouped[visibility_cohort],
             key=lambda item: (
-                item.result_as_of,
-                item.result_source_observed_at,
+                utc_history_instant(item.result_as_of),
+                utc_history_instant(item.result_source_observed_at),
                 item.match_id,
                 item.player_1_id,
                 item.player_2_id,

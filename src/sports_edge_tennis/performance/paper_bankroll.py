@@ -14,9 +14,14 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import psycopg
 
+from sports_edge_tennis.performance.regimes import PRODUCTION_RUN_PREDICATE
+
 STARTING_BANKROLL = Decimal("1000.00")
 MONEY_QUANTUM = Decimal("0.01")
 SUPPORTED_STAKING_RULE = "QUARTER_KELLY_CAP_2_V1"
+PAPER_SETTLEMENT_BASIS = (
+    "PAPER_ONLY_CANONICAL_RESULT_AT_RECORDED_PRICE_NOT_BOOKMAKER_FILL"
+)
 
 
 @dataclass(frozen=True)
@@ -33,6 +38,9 @@ class PaperBet:
     player_2: str | None
     tournament: str | None
     bookmaker: str | None
+    prediction_run_id: int | None = None
+    forecast_locked_at: datetime | None = None
+    settlement_basis: str = PAPER_SETTLEMENT_BASIS
 
 
 @dataclass(frozen=True)
@@ -63,6 +71,8 @@ class PaperBankrollSummary:
     skipped_without_staking_evidence: int
     max_drawdown: Decimal
     points: tuple[PaperBankrollPoint, ...]
+    settlement_basis: str = PAPER_SETTLEMENT_BASIS
+    forecast_attribution: str = "FIRST_PUBLISHED_PRODUCTION_BET_JOINED_TO_ORIGINAL_RUN"
 
 
 def _money(value: Decimal) -> Decimal:
@@ -72,7 +82,7 @@ def _money(value: Decimal) -> Decimal:
 def load_paper_bets(conn: psycopg.Connection) -> tuple[PaperBet, ...]:
     """Load first-published live bets with reproducible quarter-Kelly evidence."""
     rows = conn.execute(
-        """
+        f"""
         WITH publication_boundary AS (
             SELECT min(published_at) AS first_published_at
             FROM decisions
@@ -82,17 +92,23 @@ def load_paper_bets(conn: psycopg.Connection) -> tuple[PaperBet, ...]:
             SELECT DISTINCT ON (d.match_id)
                 d.decision_id,
                 d.match_id,
+                d.prediction_run_id,
                 COALESCE(d.published_at, d.as_of) AS as_of,
                 d.selection_side,
                 d.market_decimal_price,
                 d.price_bookmaker_code,
                 d.staking_rule_version,
-                d.suggested_stake_fraction
+                d.suggested_stake_fraction,
+                pr.prediction_finalized_at
             FROM decisions d
             CROSS JOIN publication_boundary pb
+            JOIN prediction_runs pr
+              ON pr.prediction_run_id = d.prediction_run_id
             WHERE d.signal_type = 'TYPE_A_MODEL_EDGE'
               AND d.decision_status = 'BET'
               AND d.market_type = 'MATCH_WINNER'
+              AND d.experiment_id IS NULL
+              AND {PRODUCTION_RUN_PREDICATE}
               AND (
                   d.published_at IS NOT NULL
                   OR pb.first_published_at IS NULL
@@ -117,7 +133,9 @@ def load_paper_bets(conn: psycopg.Connection) -> tuple[PaperBet, ...]:
             p2.canonical_name,
             t.canonical_name,
             fb.price_bookmaker_code,
-            fb.staking_rule_version
+            fb.staking_rule_version,
+            fb.prediction_run_id,
+            fb.prediction_finalized_at
         FROM first_bet fb
         JOIN matches m ON m.match_id = fb.match_id
         JOIN tournament_editions te ON te.tournament_edition_id = m.tournament_edition_id
@@ -155,6 +173,8 @@ def load_paper_bets(conn: psycopg.Connection) -> tuple[PaperBet, ...]:
             player_2=str(row[9]) if row[9] is not None else None,
             tournament=str(row[10]) if row[10] is not None else None,
             bookmaker=str(row[11]) if row[11] is not None else None,
+            prediction_run_id=int(row[13]) if row[13] is not None else None,
+            forecast_locked_at=row[14],
         )
         for row in rows
     )
@@ -163,7 +183,7 @@ def load_paper_bets(conn: psycopg.Connection) -> tuple[PaperBet, ...]:
 def count_legacy_bets_without_staking_evidence(conn: psycopg.Connection) -> int:
     """Count first-published bets that predate reproducible staking evidence."""
     row = conn.execute(
-        """
+        f"""
         WITH publication_boundary AS (
             SELECT min(published_at) AS first_published_at
             FROM decisions
@@ -176,9 +196,13 @@ def count_legacy_bets_without_staking_evidence(conn: psycopg.Connection) -> int:
                 d.suggested_stake_fraction
             FROM decisions d
             CROSS JOIN publication_boundary pb
+            JOIN prediction_runs pr
+              ON pr.prediction_run_id = d.prediction_run_id
             WHERE d.signal_type = 'TYPE_A_MODEL_EDGE'
               AND d.decision_status = 'BET'
               AND d.market_type = 'MATCH_WINNER'
+              AND d.experiment_id IS NULL
+              AND {PRODUCTION_RUN_PREDICATE}
               AND (
                   d.published_at IS NOT NULL
                   OR pb.first_published_at IS NULL
@@ -314,6 +338,8 @@ def simulate_paper_bankroll(
         skipped_without_staking_evidence=skipped_without_staking_evidence,
         max_drawdown=max_drawdown,
         points=tuple(points),
+        settlement_basis=PAPER_SETTLEMENT_BASIS,
+        forecast_attribution="FIRST_PUBLISHED_PRODUCTION_BET_JOINED_TO_ORIGINAL_RUN",
     )
 
 
@@ -335,6 +361,7 @@ __all__ = [
     "PaperBet",
     "PaperBankrollPoint",
     "PaperBankrollSummary",
+    "PAPER_SETTLEMENT_BASIS",
     "STARTING_BANKROLL",
     "SUPPORTED_STAKING_RULE",
     "load_paper_bets",

@@ -22,6 +22,8 @@ from fastapi.testclient import TestClient
 
 from sports_edge_tennis.dashboard.production_app import app
 
+from sports_edge_tennis.live.oddspapi import ODDSPAPI_PLAN_BOOKMAKERS
+assert ODDSPAPI_PLAN_BOOKMAKERS == ("pinnacle+30", "1xbet", "bet365")
 assert "sports_edge_tennis.dashboard.basic_access" in sys.modules
 assert "sports_edge_tennis.dashboard.owner_access" not in sys.modules
 
@@ -115,7 +117,19 @@ with TestClient(app, follow_redirects=False) as client:
     assert client.get("/today", auth=("other", "test-only-not-for-production-secret-1234567")).status_code == 401
 
     good = ("brian", "test-only-not-for-production-secret-1234567")
-    assert client.get("/today", auth=good).status_code == 200
+    # Production status cannot be established without a DSN: fail closed.
+    unavailable = client.get("/today", auth=good)
+    assert unavailable.status_code == 503
+    assert "no-store" in unavailable.headers["cache-control"]
+    for path in ("/", "/today", "/value", "/api/dashboard/today", "/api/dashboard/value",
+                 "/api/dashboard/pick-lifecycle", "/api/dashboard/opportunity-evidence"):
+        blocked = client.get(path, auth=good)
+        assert blocked.status_code == 503, (path, blocked.status_code)
+        assert "no-store" in blocked.headers["cache-control"]
+        if path.startswith("/api/"):
+            assert blocked.json()["actionable"] is False
+    assert client.get("/model-pick-results", auth=good).status_code == 200
+    assert client.get("/bet-history", auth=good).status_code == 200
     assert client.get("/login", auth=good).status_code == 404
     assert client.get("/signup", auth=good).status_code == 404
     assert client.get("/api/unknown", auth=good).status_code == 404
@@ -129,7 +143,9 @@ def test_production_browser_basic_accepts_minimum_length_with_named_user():
         script="""
 with TestClient(app) as client:
     assert client.get("/today").status_code == 401
-    assert client.get("/today", auth=("brian", "FifteenCharPwd!")).status_code == 200
+    good = ("brian", "FifteenCharPwd!")
+    assert client.get("/today", auth=good).status_code == 503
+    assert client.get("/model-pick-results", auth=good).status_code == 200
     assert client.get("/today", auth=("", "FifteenCharPwd!")).status_code == 401
     assert client.get("/today", auth=("brian", "WrongPassword!")).status_code == 401
 """,

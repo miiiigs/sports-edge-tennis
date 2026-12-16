@@ -148,6 +148,9 @@ def _install(monkeypatch, table, run_fn):
         production_batch, "load_provider_authority", lambda env: PRIMARY
     )
     monkeypatch.setattr(production_batch.psycopg, "connect", lambda *a, **k: _CircuitConn(table))
+    monkeypatch.setattr(production_batch, "_verify_existing_runner_schema",
+                        lambda conn, **kwargs: {"checks":{"required":True},
+                        "sentinels_ready":True,"publication_control":"HALT"})
     monkeypatch.setattr(production_batch, "_ensure_quarter_kelly_schema", lambda conn: "EXISTING")
     monkeypatch.setattr(production_batch, "_ensure_publication_control_schema", lambda conn: "EXISTING")
     monkeypatch.setattr(production_batch, "ensure_model_identity_bridge_schema", lambda conn: "EXISTING")

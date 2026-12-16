@@ -860,17 +860,8 @@ class HistoricalRepository:
         source_observed_at: datetime,
         as_of: datetime,
     ) -> bool:
-        existing = self.conn.execute(
-            """
-            SELECT 1
-            FROM match_result_observations
-            WHERE match_id = %s AND source_observed_at = %s AND as_of = %s
-            """,
-            (match_id, source_observed_at, as_of),
-        ).fetchone()
-        if existing is not None:
-            return False
-        self.conn.execute(
+        # The unique observation key arbitrates competing writers.
+        inserted = self.conn.execute(
             """
             INSERT INTO match_result_observations (
                 match_id,
@@ -887,6 +878,8 @@ class HistoricalRepository:
                 ingest_run_id
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (match_id, as_of, source_observed_at) DO NOTHING
+            RETURNING match_result_observation_id
             """,
             (
                 match_id,
@@ -902,8 +895,25 @@ class HistoricalRepository:
                 as_of,
                 self.ingest_run_id,
             ),
-        )
-        return True
+        ).fetchone()
+        if inserted is not None:
+            return True
+        prior = self.conn.execute(
+            """
+            SELECT outcome_status::text, winner_side, retired_side,
+                   sets_won_player_1, sets_won_player_2, games_won_player_1,
+                   games_won_player_2, scoreline_text
+            FROM match_result_observations
+            WHERE match_id = %s AND source_observed_at = %s AND as_of = %s
+            """,
+            (match_id, source_observed_at, as_of),
+        ).fetchone()
+        incoming = (outcome_status, winner_side, retired_side,
+                    sets_won_player_1, sets_won_player_2, games_won_player_1,
+                    games_won_player_2, scoreline_text)
+        if prior is None or tuple(prior) != incoming:
+            raise ValueError(f"conflicting result for match {match_id} at identical clocks")
+        return False
 
     def insert_match_stat(
         self,

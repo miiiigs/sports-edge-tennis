@@ -15,6 +15,13 @@ contents.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
+from contextlib import contextmanager
+import hashlib
+import json
+
+import psycopg
+from psycopg.pq import TransactionStatus
 
 LEDGER_LOCK_KEY = "oddspapi_request_ledger_v1"
 LEDGER_TABLE = "oddspapi_request_ledger"
@@ -60,21 +67,30 @@ def would_exceed_monthly(*, used: int, config: OddspapiLedgerConfig) -> bool:
 
 
 def month_to_date_count(conn, *, month: str) -> int:
-    # OddsPapi bills every request it receives, including diagnostic probes. A
-    # DIAGNOSTIC row is skipped only while it is still RESERVED with no recorded
-    # provider outcome (synthetic ledger tests); once it records SUCCESS/FAILURE
-    # it was a real provider attempt and draws from the allowance.
+    # Every durable reservation consumes allowance, including a diagnostic
+    # whose worker crashes before recording an outcome. A missing outcome is
+    # not proof that no billable request occurred. Synthetic tests belong in
+    # isolated databases, never as exemptions from the production budget.
     row = conn.execute(
         f"""
         SELECT count(*) FROM {LEDGER_TABLE}
         WHERE billing_month = %s
-          AND (classification <> 'DIAGNOSTIC' OR attempt_status <> 'RESERVED')
         """,
         (month,),
     ).fetchone()
     if row is None or row[0] is None:
         return 0
     return int(row[0])
+
+
+def _require_durable_connection(conn) -> None:
+    # Real PostgreSQL connections must commit the reservation before transport.
+    # A nested transaction is only a savepoint and could erase billable usage.
+    # Lightweight unit-test doubles do not represent real database sessions.
+    if isinstance(conn, psycopg.Connection) and (
+        not conn.autocommit or conn.info.transaction_status != TransactionStatus.IDLE
+    ):
+        raise RuntimeError("OddsPapi ledger requires an idle autocommit connection")
 
 
 def reserve_attempt(
@@ -97,8 +113,12 @@ def reserve_attempt(
         raise ValueError(f"unsupported classification {classification!r}")
     if retry_sequence < 0:
         raise ValueError("retry_sequence must be >= 0")
+    _require_durable_connection(conn)
     month = billing_month(now)
     with conn.transaction():
+        # A fresh READ COMMITTED snapshot after the advisory lock is essential:
+        # a repeatable-read snapshot could miss another worker's reservation.
+        conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (LEDGER_LOCK_KEY,))
         used = month_to_date_count(conn, month=month)
         if would_exceed_monthly(used=used, config=config):
@@ -147,14 +167,16 @@ def record_outcome(
     error_kind: str | None = None,
     retry_sequence: int | None = None,
 ) -> None:
-    conn.execute(
+    _require_durable_connection(conn)
+    row = conn.execute(
         f"""
         UPDATE {LEDGER_TABLE}
         SET attempt_status = %s,
             http_status = %s,
             error_kind = %s,
             retry_sequence = COALESCE(%s, retry_sequence)
-        WHERE oddspapi_request_ledger_id = %s
+        WHERE oddspapi_request_ledger_id = %s AND attempt_status = 'RESERVED'
+        RETURNING oddspapi_request_ledger_id
         """,
         (
             "SUCCESS" if success else "FAILURE",
@@ -163,7 +185,9 @@ def record_outcome(
             retry_sequence,
             ledger_id,
         ),
-    )
+    ).fetchone()
+    if row is None:
+        raise RuntimeError("OddsPapi attempt missing or already finalized")
 
 
 def projected_monthly(*, requests_per_cycle: int, cycles_per_month: int) -> int:
@@ -209,6 +233,8 @@ class OddspapiLedgerBinding:
         classification: str,
         correlation_id: str,
         attempt_cap: OddspapiAttemptCap | None = None,
+        before_attempt: Callable[[], None] | None = None,
+        trace_sink: Callable[[dict], None] | None = None,
     ) -> None:
         if request_purpose not in REQUEST_PURPOSES:
             raise ValueError(f"unsupported request_purpose {request_purpose!r}")
@@ -220,6 +246,55 @@ class OddspapiLedgerBinding:
         self.classification = classification
         self.correlation_id = correlation_id
         self.attempt_cap = attempt_cap
+        self.before_attempt = before_attempt
+        self.trace_sink = trace_sink
+        self._request_membership_json: str | None = None
+
+    @contextmanager
+    def request_membership(self, context: dict):
+        """Freeze optional approved-member diagnostics for one synchronous fetch.
+
+        No credential, price or outcome belongs in this caller-owned context.
+        Every physical retry emits its own existing ledger id. Restoring context
+        in finally prevents the next request from inheriting stale membership.
+        """
+        frozen = json.dumps(context, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        previous = self._request_membership_json
+        self._request_membership_json = frozen
+        try:
+            yield
+        finally:
+            self._request_membership_json = previous
+
+    def trace_attempt(self, **fields):
+        if self.trace_sink is not None:
+            event = {"correlation_id": self.correlation_id,
+                     "request_purpose": self.request_purpose, **fields}
+            if fields.get("stage") == "REQUEST_START" and self._request_membership_json is not None:
+                context = json.loads(self._request_membership_json)
+                scope = fields.get("scope") or {}
+                try:
+                    emitted_ids = tuple(int(value) for value in scope["tournamentIds"].split(","))
+                    members = context["request_members"]
+                    matches = (
+                        fields.get("endpoint") == "oddspapi tournament odds"
+                        and context["schema"] == "APPROVED_PREISSUE_REQUEST_MEMBERS_V1"
+                        and scope.get("bookmaker") == context["bookmaker"]
+                        and emitted_ids == tuple(context["oddspapi_tournament_ids"])
+                        and bool(members)
+                        and all(m["oddspapi_tournament_id"] in emitted_ids for m in members)
+                    )
+                except (KeyError, TypeError, ValueError, AttributeError):
+                    matches = False
+                if matches:
+                    event["request_membership"] = context
+                    event["request_membership_sha256"] = hashlib.sha256(
+                        self._request_membership_json.encode()).hexdigest()
+                else:
+                    # Preserve provider/budget behavior. An inconsistent optional
+                    # diagnostic cannot assert membership of the emitted request.
+                    event["request_membership_unavailable_reason"] = "EMITTED_REQUEST_SCOPE_MISMATCH"
+            self.trace_sink(event)
 
     def reserve(
         self,
@@ -230,6 +305,9 @@ class OddspapiLedgerBinding:
         retry_sequence: int = 0,
         now: datetime | None = None,
     ) -> int:
+        # Optional explicit review guard; a failure prevents even reservation.
+        if self.before_attempt is not None:
+            self.before_attempt()
         if self.attempt_cap is not None:
             self.attempt_cap.take()
         return reserve_attempt(

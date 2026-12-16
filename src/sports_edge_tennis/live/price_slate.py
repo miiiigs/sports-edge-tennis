@@ -80,4 +80,11 @@ def load_price_scanner_candidate_match_ids(
             list(source_systems),
         ),
     ).fetchall()
-    return tuple(int(row[0]) for row in rows)
+    from sports_edge_tennis.data.fixture_identity_hold import (
+        load_fixture_identity_holds, log_fixture_identity_holds,
+    )
+    candidate_ids = tuple(int(row[0]) for row in rows)
+    holds = load_fixture_identity_holds(conn, match_ids=candidate_ids, as_of=as_of)
+    log_fixture_identity_holds(holds, boundary="PRICE_SLATE")
+    blocked = {row["match_id"] for row in holds}
+    return tuple(match_id for match_id in candidate_ids if match_id not in blocked)

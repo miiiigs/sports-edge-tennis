@@ -21,6 +21,7 @@ from sports_edge_tennis.agents.agent3_intransitivity import (
     residual_for_match,
     summarize_player_bucket,
 )
+from sports_edge_tennis.data.agent2_history import utc_history_instant
 from sports_edge_tennis.data.model_identity import resolve_model_player_ids
 
 
@@ -42,7 +43,7 @@ class Agent3HistoricalMatch:
 
     @property
     def visibility_cohort(self) -> datetime:
-        return max(self.result_source_observed_at, self.result_as_of)
+        return max(utc_history_instant(self.result_source_observed_at), utc_history_instant(self.result_as_of))
 
     @property
     def recency_anchor(self) -> datetime:
@@ -55,9 +56,10 @@ class Agent3HistoricalMatch:
         """
         start = self.match_start_at
         visibility = self.visibility_cohort
-        if start is None or start.tzinfo is None or start > visibility:
+        if start is None or start.tzinfo is None or start.utcoffset() is None:
             return visibility
-        return start
+        start = utc_history_instant(start)
+        return visibility if start > visibility else start
 
 
 @dataclass(frozen=True)
@@ -107,7 +109,7 @@ def _history_sort_key(
 ) -> tuple[datetime, datetime, int, int, int]:
     return (
         observation.visibility_cohort,
-        observation.result_source_observed_at,
+        utc_history_instant(observation.result_source_observed_at),
         observation.match_id,
         observation.player_1_id,
         observation.player_2_id,
@@ -119,8 +121,8 @@ def _cohort_sort_key(
 ) -> tuple[datetime, datetime, datetime, int, int, int]:
     return (
         observation.recency_anchor,
-        observation.result_as_of,
-        observation.result_source_observed_at,
+        utc_history_instant(observation.result_as_of),
+        utc_history_instant(observation.result_source_observed_at),
         observation.match_id,
         observation.player_1_id,
         observation.player_2_id,
@@ -484,12 +486,16 @@ def _apply_prepared_update(
 
 
 def _expiration_threshold(cutoff: datetime, config: Agent3Config) -> datetime:
-    return cutoff - timedelta(days=config.lookback_days)
+    return utc_history_instant(cutoff) - timedelta(days=config.lookback_days)
 
 
 def _expire_deque(observations: deque[OutcomeObservation] | deque[ResidualObservation], threshold: datetime) -> None:
-    while observations and observations[0].observed_at < threshold:
-        observations.popleft()
+    # Visibility order is not occurrence order after a late backfill.
+    # A stale row behind a fresh row must also be removed.
+    retained = [row for row in observations if utc_history_instant(row.observed_at) >= threshold]
+    if len(retained) != len(observations):
+        observations.clear()
+        observations.extend(retained)
 
 
 def expire_history_state(
@@ -572,6 +578,7 @@ def _replay_updates(
     include_predictions: bool,
     config: Agent3Config = DEFAULT_CONFIG,
 ) -> HistoricalReplayResult:
+    cutoff = utc_history_instant(cutoff) if cutoff is not None else None
     grouped = _group_observations(observations)
     players: dict[int, _MutablePlayerAccumulator] = {}
     pairs: dict[tuple[int, int], _MutablePairAccumulator] = {}

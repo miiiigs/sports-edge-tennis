@@ -24,10 +24,14 @@ from typing import Any, Callable, Iterable, Mapping
 
 import psycopg
 
-from sports_edge_tennis.data.normalize import normalize_tournament_identity
+from sports_edge_tennis.data.normalize import mentions_australian_open, normalize_tournament_identity
 from sports_edge_tennis.data.sources.api_tennis_live import (
     ApiTennisIngestOutcome,
     ingest_api_tennis_source_a_fixtures,
+)
+from sports_edge_tennis.data.sources.api_tennis_round import (
+    canonical_tournament_round,
+    explicit_qualifying_round_code,
 )
 from sports_edge_tennis.live.credentials import load_secret
 from sports_edge_tennis.live.transport import TransportError, fetch_api_tennis_draw
@@ -37,38 +41,11 @@ _BLANK_FINAL_RESULTS = {"", "-"}
 _NON_LIVE_VALUES = {"0", "false", "no"}
 _SUPPORTED_SURFACES = {
     "hard": "Hard",
+    "indoor hard": "Hard",
+    "hard (indoor)": "Hard",
     "clay": "Clay",
     "grass": "Grass",
     "carpet": "Carpet",
-}
-_ROUND_SUFFIX_MAP = {
-    "final": "F",
-    "semi-finals": "SF",
-    "quarter-finals": "QF",
-    "1/8-finals": "R16",
-    "1/16-finals": "R32",
-    "1/32-finals": "R64",
-    "1/64-finals": "R128",
-}
-#: Reviewed provider round-word suffixes for explicit qualification stages.
-_QUALIFYING_ROUND_SUFFIX_TOKENS = {
-    "q1": "Q1",
-    "qualifying 1": "Q1",
-    "qualifying round 1": "Q1",
-    "1st qualifying round": "Q1",
-    "first qualifying round": "Q1",
-    "q2": "Q2",
-    "qualifying 2": "Q2",
-    "qualifying round 2": "Q2",
-    "2nd qualifying round": "Q2",
-    "second qualifying round": "Q2",
-    "q3": "Q3",
-    "qualifying 3": "Q3",
-    "qualifying round 3": "Q3",
-    "3rd qualifying round": "Q3",
-    "third qualifying round": "Q3",
-    "qual": "QUAL",
-    "qualifying": "QUAL",
 }
 #: Bracket depth of a main-draw round label measured from the final (final == 1).
 _MAIN_DRAW_ROUND_DEPTH = {
@@ -155,28 +132,6 @@ def normalize_api_tennis_upcoming_status(
     return normalized
 
 
-def _round_suffix(value: Any) -> str | None:
-    raw = _text(value)
-    if not raw:
-        return None
-    return raw.rsplit(" - ", 1)[-1].strip().casefold()
-
-
-def _canonical_tournament_round(value: Any) -> str | None:
-    suffix = _round_suffix(value)
-    if suffix is None:
-        return None
-    return _ROUND_SUFFIX_MAP.get(suffix)
-
-
-def _explicit_qualifying_round_code(value: Any) -> str | None:
-    """Return a canonical qualifying code when the raw round names one exactly."""
-    suffix = _round_suffix(value)
-    if suffix is None:
-        return None
-    return _QUALIFYING_ROUND_SUFFIX_TOKENS.get(suffix)
-
-
 def _provider_bool(value: Any) -> bool | None:
     if isinstance(value, bool):
         return value
@@ -231,7 +186,8 @@ def normalize_api_tennis_fixture_rounds(
     the provider only supplies main-draw-style labels for a qualifying bracket,
     the code is derived from the bracket depth relative to the final, so a
     two-round qualifying yields ``Q1`` (first round) and ``Q2`` (final round)
-    instead of ``SF``/``F``.
+    instead of ``SF``/``F``. The 2027 Australian Open requires an explicit
+    qualifying stage because a daily batch can contain a partial bracket.
     """
     rows = [dict(fixture) for fixture in fixtures]
 
@@ -246,9 +202,9 @@ def normalize_api_tennis_fixture_rounds(
         base_code: str | None = None
         explicit_code: str | None = None
         if not has_explicit_round:
-            explicit_code = _explicit_qualifying_round_code(row.get("tournament_round"))
+            explicit_code = explicit_qualifying_round_code(row.get("tournament_round"))
             if explicit_code is None:
-                base_code = _canonical_tournament_round(row.get("tournament_round"))
+                base_code = canonical_tournament_round(row.get("tournament_round"))
         planned.append((row, has_explicit_round, qualifying, base_code, explicit_code))
         if (
             not has_explicit_round
@@ -283,6 +239,13 @@ def normalize_api_tennis_fixture_rounds(
             continue
         if not qualifying:
             row["round_code"] = base_code
+            continue
+        if _text(row.get("event_date")).startswith("2027-") and any(
+            mentions_australian_open(_text(row.get(field)))
+            for field in ("tournament_name", "event_tournament_name", "tournament_round")
+        ):
+            # Neighbours in an incomplete daily batch cannot establish the stage.
+            # Leave it unresolved for Source A to quarantine.
             continue
         depth = _MAIN_DRAW_ROUND_DEPTH.get(base_code)
         total = group_depth.get(_qualifying_group_key(row), 0)
@@ -402,7 +365,11 @@ def _stored_api_tennis_prior_surface(
     ).fetchall()
     surfaces = {_normalize_surface(row[0]) for row in rows}
     surfaces.discard(None)
-    if len(surfaces) != 1:
+    # Conflicting stronger evidence must never be replaced by weaker
+    # name-based evidence. Only absence permits a cross-source fallback.
+    if len(surfaces) > 1:
+        return None
+    if not surfaces:
         return _stored_canonical_prior_surface(
             conn, tournament_key=tournament_key, season_year=season_year
         )
@@ -425,21 +392,23 @@ def _stored_canonical_prior_surface(
     """
     if not tournament_key:
         return None
-    anchor = conn.execute(
+    anchors = conn.execute(
         """
-        SELECT t.canonical_name, t.tour_scope::text
+        SELECT DISTINCT t.tournament_id, t.canonical_name, t.tour_scope::text
         FROM tournament_source_ids tsi
         JOIN tournaments t ON t.tournament_id = tsi.tournament_id
         WHERE tsi.source_system = 'API_TENNIS'
           AND tsi.source_tournament_id = %s
-        LIMIT 1
         """,
         (tournament_key,),
-    ).fetchone()
-    if anchor is None:
+    ).fetchall()
+    if len(anchors) != 1:
         return None
-    normalized_anchor = normalize_tournament_identity(str(anchor[0]))
-    scope = str(anchor[1])
+    _, name, scope = anchors[0]
+    normalized_anchor = normalize_tournament_identity(str(name))
+    if not normalized_anchor:
+        return None
+    scope = str(scope)
     rows = conn.execute(
         """
         SELECT DISTINCT t.canonical_name, te.surface::text
@@ -485,7 +454,10 @@ def enrich_api_tennis_fixture_surfaces(
     id agree on a single supported surface. Transport failures remain fail-closed.
     """
     rows = [dict(fixture) for fixture in fixtures]
+    # Cache only edition-level evidence here. Whether weaker prior evidence
+    # may be used is a fixture-level policy, not a property of the first row.
     cache: dict[tuple[str, int], tuple[str | None, str]] = {}
+    prior_cache: dict[tuple[str, int], str | None] = {}
 
     for row in rows:
         existing = _normalize_surface(row.get("surface") or row.get("event_surface"))
@@ -500,9 +472,7 @@ def enrich_api_tennis_fixture_surfaces(
 
         if cache_key not in cache:
             stored = _stored_api_tennis_surface(
-                conn,
-                tournament_key=tournament_key,
-                season_year=season_year,
+                conn, tournament_key=tournament_key, season_year=season_year,
             )
             if stored is not None:
                 cache[cache_key] = (stored, "DB")
@@ -510,31 +480,7 @@ def enrich_api_tennis_fixture_surfaces(
                 try:
                     _received_at, payload = fetch_draw(api_key, tournament_key, season_year)
                     draw_surface = _draw_surface(payload)
-                    if draw_surface is not None:
-                        cache[cache_key] = (draw_surface, "DRAW")
-                    else:
-                        prior = None
-                        if _allows_prior_season_surface_fallback(row):
-                            prior = _stored_api_tennis_prior_surface(
-                                conn,
-                                tournament_key=tournament_key,
-                                season_year=season_year,
-                            )
-                        if prior is not None:
-                            cache[cache_key] = (prior, "DB_PRIOR_SEASON")
-                        else:
-                            kind = (
-                                "DRAW_NO_SURFACE"
-                                if _allows_prior_season_surface_fallback(row)
-                                else "DRAW_NO_SURFACE_TEAM_EVENT"
-                            )
-                            print(
-                                "API_TENNIS_SURFACE_UNAVAILABLE "
-                                f"tournament_key={tournament_key} season={season_year} "
-                                f"kind={kind}",
-                                flush=True,
-                            )
-                            cache[cache_key] = (None, kind)
+                    cache[cache_key] = (draw_surface, "DRAW" if draw_surface else "DRAW_NO_SURFACE")
                 except TransportError as exc:
                     print(
                         "API_TENNIS_SURFACE_UNAVAILABLE "
@@ -543,35 +489,33 @@ def enrich_api_tennis_fixture_surfaces(
                     )
                     cache[cache_key] = (None, "DRAW_FAILED")
             else:
-                prior = None
-                if _allows_prior_season_surface_fallback(row):
-                    prior = _stored_api_tennis_prior_surface(
-                        conn,
-                        tournament_key=tournament_key,
-                        season_year=season_year,
-                    )
-                if prior is not None:
-                    cache[cache_key] = (prior, "DB_PRIOR_SEASON")
-                else:
-                    cache[cache_key] = (
-                        None,
-                        "NO_API_KEY"
-                        if _allows_prior_season_surface_fallback(row)
-                        else "NO_API_KEY_TEAM_EVENT",
-                    )
+                cache[cache_key] = (None, "NO_API_KEY")
 
-            surface, source = cache[cache_key]
-            if surface is not None:
-                print(
-                    "API_TENNIS_SURFACE "
-                    f"tournament_key={tournament_key} season={season_year} "
-                    f"surface={surface.upper()} source={source}",
-                    flush=True,
-                )
-
-        surface, _source = cache[cache_key]
+        surface, source = cache[cache_key]
+        if surface is None and source in ("DRAW_NO_SURFACE", "NO_API_KEY"):
+            if _allows_prior_season_surface_fallback(row):
+                if cache_key not in prior_cache:
+                    prior_cache[cache_key] = _stored_api_tennis_prior_surface(
+                        conn, tournament_key=tournament_key, season_year=season_year,
+                    )
+                if prior_cache[cache_key] is not None:
+                    surface, source = prior_cache[cache_key], "DB_PRIOR_SEASON"
+            else:
+                source += "_TEAM_EVENT"
         if surface is not None:
             row["surface"] = surface
+            print(
+                "API_TENNIS_SURFACE "
+                f"tournament_key={tournament_key} season={season_year} "
+                f"surface={surface.upper()} source={source}",
+                flush=True,
+            )
+        elif source != "DRAW_FAILED":
+            print(
+                "API_TENNIS_SURFACE_UNAVAILABLE "
+                f"tournament_key={tournament_key} season={season_year} kind={source}",
+                flush=True,
+            )
 
     return rows
 

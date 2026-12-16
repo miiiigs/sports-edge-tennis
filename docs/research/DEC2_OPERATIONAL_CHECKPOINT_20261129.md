@@ -1,0 +1,7 @@
+# Nov 29 operational checkpoint — 15:30 UTC evidence window
+
+Existing production runner (a28af39) observed 16 hourly starts and completions, 48 slate attempts, zero unavailable, 72 offered requests, 326 offered quotes and 122 exact OddsPapi matches across repeated batch observations. Observer: 16 heartbeats, 36 attempts/36 successful, 43 logged records, zero verified durable storage. Do not count these as independently qualified forecasts or original-time bookmaker pairs. Earlier 74 failed slate attempts remain historically unreconciled. No new deployment.
+
+Integration exact head 05b7c9a passed 3,080 tests (https://github.com/miiiigs/sports-edge-tennis/actions/runs/46277429030). Independent historical diagnostic implemented, no authenticated execution. Separate operational PR395 (https://github.com/miiiigs/sports-edge-tennis/pull/395) changes only missing-vs-null fixture diagnostics and tests, no policy or migration. Await CI and review. No blanket merge of PR394. Database through 0022 last verified, staged Railway patch must be reconciled. No extra costs.
+
+Trello master and 13 other existing workstream cards updated, four missing workstream cards created. https://trello.com/b/xIwisDHM/brian-sports-edge-tennis. Secure operator access and rights remain RED; owner tasks tracked on https://trello.com/c/HBmKOOLY. Technical handoff indexed, not sent; private access on https://trello.com/c/Xqcwa9Io.

@@ -1,0 +1,165 @@
+{
+  "counts": {
+    "api_tennis_mapped": 1,
+    "complete_edition_window": 0,
+    "oddspapi_mapped": 0,
+    "original_a1_issued": 0,
+    "persisted_valid_pair": 0,
+    "raw_observation_present": 0,
+    "tournament_crosswalk_present": 0
+  },
+  "cutoff": "2026-12-10T00:00:00+00:00",
+  "database_writes": 0,
+  "day_utc": "2026-12-09",
+  "denominator": "INTERNAL_CANONICAL_SCHEDULED_MAIN_DRAW_AS_OF_CUTOFF",
+  "eligible": 1,
+  "fixtures": [
+    {
+      "api_tennis_mapped": true,
+      "complete_edition_window": false,
+      "match_id": 1,
+      "oddspapi_mapped": false,
+      "original_a1_issued": false,
+      "persisted_valid_pair": false,
+      "raw_observation_present": false,
+      "scheduled_start_at": "2026-12-09 10:00:00+00:00",
+      "tour": "ATP_MAIN",
+      "tournament_crosswalk_present": false
+    }
+  ],
+  "generated_at": "2026-12-10T16:48:05.124763+00:00",
+  "independent_tournament_verification": null,
+  "limitations": [
+    "Stored mapping presence is not independent verification.",
+    "Current stored pair is not proof of availability at first issue.",
+    "Missing attempt ledger evidence is unknown, not zero.",
+    "Original A1 issued means a completed non-experiment prediction exists; not publication proof.",
+    "No external official fixture denominator or independent orientation proof."
+  ],
+  "missing_match_ids": {
+    "api_tennis_mapped": [],
+    "complete_edition_window": [
+      1
+    ],
+    "oddspapi_mapped": [
+      1
+    ],
+    "original_a1_issued": [
+      1
+    ],
+    "persisted_valid_pair": [
+      1
+    ],
+    "raw_observation_present": [
+      1
+    ],
+    "tournament_crosswalk_present": [
+      1
+    ]
+  },
+  "official_coverage": null,
+  "official_eligible": null,
+  "operational_acceptance": false,
+  "original_time_qualified": null,
+  "provider_attempt_coverage": null,
+  "provider_calls": 0,
+  "rates": {
+    "api_tennis_mapped": 1.0,
+    "complete_edition_window": 0.0,
+    "oddspapi_mapped": 0.0,
+    "original_a1_issued": 0.0,
+    "persisted_valid_pair": 0.0,
+    "raw_observation_present": 0.0,
+    "tournament_crosswalk_present": 0.0
+  },
+  "status": "INTERNAL_EVIDENCE_ONLY",
+  "tours": {
+    "ATP_MAIN": {
+      "counts": {
+        "api_tennis_mapped": 1,
+        "complete_edition_window": 0,
+        "oddspapi_mapped": 0,
+        "original_a1_issued": 0,
+        "persisted_valid_pair": 0,
+        "raw_observation_present": 0,
+        "tournament_crosswalk_present": 0
+      },
+      "eligible": 1,
+      "missing_match_ids": {
+        "api_tennis_mapped": [],
+        "complete_edition_window": [
+          1
+        ],
+        "oddspapi_mapped": [
+          1
+        ],
+        "original_a1_issued": [
+          1
+        ],
+        "persisted_valid_pair": [
+          1
+        ],
+        "raw_observation_present": [
+          1
+        ],
+        "tournament_crosswalk_present": [
+          1
+        ]
+      },
+      "rates": {
+        "api_tennis_mapped": 1.0,
+        "complete_edition_window": 0.0,
+        "oddspapi_mapped": 0.0,
+        "original_a1_issued": 0.0,
+        "persisted_valid_pair": 0.0,
+        "raw_observation_present": 0.0,
+        "tournament_crosswalk_present": 0.0
+      },
+      "status": "INTERNAL_EVIDENCE_ONLY",
+      "tour": "ATP_MAIN",
+      "unissued_match_ids": [
+        1
+      ]
+    },
+    "CHALLENGER": {
+      "counts": {
+        "api_tennis_mapped": 0,
+        "complete_edition_window": 0,
+        "oddspapi_mapped": 0,
+        "original_a1_issued": 0,
+        "persisted_valid_pair": 0,
+        "raw_observation_present": 0,
+        "tournament_crosswalk_present": 0
+      },
+      "eligible": 0,
+      "missing_match_ids": {
+        "api_tennis_mapped": [],
+        "complete_edition_window": [],
+        "oddspapi_mapped": [],
+        "original_a1_issued": [],
+        "persisted_valid_pair": [],
+        "raw_observation_present": [],
+        "tournament_crosswalk_present": []
+      },
+      "rates": {
+        "api_tennis_mapped": null,
+        "complete_edition_window": null,
+        "oddspapi_mapped": null,
+        "original_a1_issued": null,
+        "persisted_valid_pair": null,
+        "raw_observation_present": null,
+        "tournament_crosswalk_present": null
+      },
+      "status": "EMPTY_INTERNAL_CENSUS",
+      "tour": "CHALLENGER",
+      "unissued_match_ids": []
+    }
+  },
+  "unissued_match_ids": [
+    1
+  ],
+  "verified_orientation": null,
+  "version": "INDEPENDENT_DAILY_COMPLETENESS_EXPORT_V1",
+  "window_end": "2026-12-10T00:00:00+00:00",
+  "window_start": "2026-12-09T00:00:00+00:00"
+}

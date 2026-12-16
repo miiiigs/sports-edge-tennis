@@ -1,0 +1,176 @@
+{
+  "document": "Sports Edge Tennis production acceptance phase 2 — identity cache, credentials, rotation",
+  "executed_at_utc": "2026-12-08T07:30:00Z",
+  "continuation_of": "docs/research/evidence/production_cutover_20261208.json",
+  "heads": {
+    "pr456": {"sha": "f2931878090c6256a5144930a966c557dff526ef", "ci": "all checks pass"},
+    "pr456_followup": {"sha": "b757777ae90a96455a92f8531e3639ce811f386d", "ci": "all checks pass"},
+    "pr451": {
+      "sha": "e11fe035ecefee7a9b948c5d0dfc648af8f9cb89",
+      "ci": {
+        "postgres-foundation": "SUCCESS",
+        "postgres-chromium": "SUCCESS",
+        "runner-rollback-build-review": "SKIPPED",
+        "GitGuardian Security Checks": "FAILURE"
+      },
+      "decision": "NO-GO: failing security gate"
+    }
+  },
+  "deployed_runner": {
+    "service": "tennis-live-runner",
+    "deployment": "2a11fb05-6d41-47f9-837b-2d4f82e34d7a",
+    "image_commit": "f5226889ec20a4fdd5d57893052cb629e8145241",
+    "note": "f293187 and b757777 changed only ops/security, credential_store and tests, so Railway skipped the rebuild; the runner code path is unchanged and the permission fix is a database grant"
+  },
+  "restricted_login_regression": {
+    "test": "tests/test_security_acceptance_postgres.py::test_restricted_oddspapi_cache_expiry_and_recovery",
+    "lab": "isolated PostgreSQL 18.7 container (tennis_pg18_lab)",
+    "result": "passed",
+    "module_total": "4 passed (security acceptance) + 7 passed (runtime schema guard)",
+    "covers": "expired cache invalidation deletes only the derived row, fresh upsert recovers, protected history DELETE denied"
+  },
+  "identity_cache_grant": {
+    "statement": "GRANT DELETE ON public.oddspapi_event_identity_cache TO tennis_app",
+    "scope": "single table, no other privilege changed",
+    "app_delete_tables_after": ["live_model_state_checkpoints", "oddspapi_event_identity_cache"],
+    "append_only_trigger_on_table": false,
+    "canonical_history_table_present": false,
+    "reason": "oddspapi_event_identity_history is not provisioned in production; canonical identity history remains in append-only identity_resolution_events"
+  },
+  "identity_invalidation_verification": {
+    "role": "tennis_app (real authenticated login, production)",
+    "probe_match_id": 134966,
+    "upsert_ok": true,
+    "expired_invalidated": true,
+    "expired_row_removed": true,
+    "recovery_warm": true,
+    "recovered_mapping_roundtrip": true,
+    "transaction_rolled_back": true,
+    "protected_delete_probe": {
+      "predictions": "denied 42501",
+      "decisions": "denied 42501",
+      "decision_settlements": "denied 42501",
+      "match_source_ids": "denied 42501",
+      "identity_resolution_events": "denied 42501",
+      "oddspapi_request_ledger": "denied 42501",
+      "publication_control_events": "denied 42501",
+      "match_stat_observations": "denied 42501"
+    }
+  },
+  "gitguardian_finding": {
+    "check": "PR451 GitGuardian Security Checks",
+    "incident": 36533543,
+    "occurrence": 322024179,
+    "detector": "Generic Password",
+    "commit": "e9704ca15d71218f603810d3df3ce7e50a85b40e",
+    "file": ".github/workflows/integrated-pricing-browser.yml",
+    "line": 27,
+    "classification": "ephemeral GitHub Actions service-container password; the literal is the conventional CI placeholder (sha256 a942b37ccfaf...)",
+    "matches_production_credentials": false,
+    "matches_checked": ["postgres superuser", "tennis_owner", "tennis_app", "tennis_research", "tennis_dashboard", "ODDSPAPI_API_KEY", "API_TENNIS_API_KEY", "PINNAPI_KEY", "SPORTRADAR_TENNIS_API_KEY"],
+    "reused_elsewhere": "identical placeholder exists repo-wide on origin/main in postgres-foundation.yml, tests/conftest.py and validation scripts (outside the PR commit range, not flagged)",
+    "revocation_target": "none (not a live credential)",
+    "head_fix_prepared": "docs/research/evidence/pr451_ci_password_head_fix.patch",
+    "head_fix_pushed": false,
+    "history_remediation": "GitGuardian dashboard resolution (recommended) or branch rewrite with force-push; both require owner approval, not executed",
+    "plan_document": "docs/research/evidence/pr451_gitguardian_remediation_20261208.md"
+  },
+  "credential_persistence_and_sql_logging": {
+    "problem": "database logs failed statements (log_min_error_statement=error), so a plaintext ALTER ROLE ... PASSWORD could be captured",
+    "server_logging": {"log_statement": "none", "log_min_error_statement": "error", "log_connections": "off"},
+    "fix": "role passwords are applied as client-computed SCRAM-SHA-256 verifiers (RFC 5802); the catalog stores the verifier and plaintext never reaches the statement, statement log or error context",
+    "verifier_proof": {
+      "stored_prefix": "SCRAM-SHA-256$4096:",
+      "plaintext_absent_from_catalog": true,
+      "authentication_with_rotated_password": true,
+      "wrong_password_rejected": true
+    },
+    "persistence": {
+      "protection": "DPAPI (current Windows user)",
+      "acl_verified_before_write": true,
+      "acl_reverified_after_write": true,
+      "plaintext_json_at_rest": false,
+      "default_acl_rejected": true,
+      "production_secret_file_migrated": "C:\\dev\\backups\\keys\\tennis_roles_20261208.json"
+    }
+  },
+  "shared_postgres_rotation": {
+    "rotated_role": "postgres",
+    "mechanism": "SCRAM verifier via ALTER ROLE (no plaintext in SQL)",
+    "verifier_fingerprint_prefix": "122afe787f5a",
+    "old_credential_archived": "C:\\dev\\backups\\rollback\\20261208\\postgres_rotation_old.dpapi (DPAPI, private ACL)",
+    "verification_path": "Railway public TCP proxy (enforced password auth)",
+    "rotated_credential_authenticates": true,
+    "previous_credential_rejected": true,
+    "retired_bindings_removed": [
+      "tennis-0021-migration-check-20261030:MIGRATION_DB_URL",
+      "tennis-a2-backfill-once:TENNIS_DATABASE_URL",
+      "tennis-a2-backfill-run-20260918:TENNIS_DATABASE_URL",
+      "tennis-live-failover-once:TENNIS_DATABASE_URL",
+      "tennis-oddspapi-shadow-once:TENNIS_DATABASE_URL",
+      "tennis-replay-once:TENNIS_DATABASE_URL",
+      "tennis-replay-once:DATABASE_URL",
+      "tennis-results-test:DATABASE_URL",
+      "tennis-replay-v2-once:DATABASE_URL"
+    ],
+    "active_dependencies_updated": [
+      "Postgres-Sdqz:POSTGRES_PASSWORD",
+      "Postgres-Sdqz:PGPASSWORD",
+      "Postgres-Sdqz:DATABASE_URL",
+      "tennis-dashboard:TENNIS_DATABASE_URL",
+      "tennis-replay-v2-final:TENNIS_DATABASE_URL",
+      "tennis-replay-v2-final:DATABASE_URL"
+    ],
+    "services_woken": 0,
+    "dashboard": {
+      "deployment": "5bd18cc8-1b3b-4c65-a027-a6f69fb6cc7d",
+      "commit": "3ca20c2f853c1d8c4f42b932cdb6efb0484b33c0",
+      "status": "SUCCESS",
+      "healthz": 200,
+      "startup_errors": 0
+    },
+    "remaining_shared_postgres_consumers": ["Postgres-Sdqz (self)", "tennis-dashboard", "tennis-replay-v2-final"],
+    "replay_v2_final_note": "variable updated; resident evidence server not restarted, so it keeps its existing process and picks up the new credential on its next start"
+  },
+  "environment_findings": [
+    "Railway SSH tunnel into the database container uses a trust path: passwords are not enforced there (access is gated by the Railway SSH key and project membership). Credential checks must use an enforcing TCP path.",
+    "Postgres-Sdqz exposes a public TCP proxy (RAILWAY_TCP_PROXY_DOMAIN/PORT). It was used for the rotation proof; recommend disabling it unless an external consumer depends on it.",
+    "The database container still holds the pre-rotation PGPASSWORD in its own environment; the server password is already rotated, and the container only refreshes on restart."
+  ],
+  "scheduled_acquisition": {
+    "tick_utc": "2026-12-08T07:01:04Z",
+    "run": "c1f24dde",
+    "status": "EXITED",
+    "exit_code": 0,
+    "duration_s": 77,
+    "health": "WARNING/FRESH completed_runs=1 targets=65 errors=0",
+    "permission_errors": 0,
+    "budget": "ODDSPAPI_BUDGET_BLOCKED oddspapi_cycle_budget_exceeded planned=7 worst_case=7 limit=5",
+    "ledger": [
+      {"hour": "07:00", "purpose": "DISCOVERY", "status": "SUCCESS", "http": 200, "count": 1}
+    ],
+    "stranded_reserved_rows_in_bucket": 0,
+    "previous_cycles": {
+      "05:00": "failed bookmaker acquisition (identity-cache DELETE denied), zero ledger rows",
+      "06:00": "failed bookmaker acquisition (identity-cache DELETE denied), zero ledger rows"
+    },
+    "month_to_date_requests": 445,
+    "today_requests": 20
+  },
+  "halt": {
+    "control_events": 1,
+    "enable_events": 0,
+    "published": 610,
+    "max_published_at": "2026-12-01T16:02:09.540899+00:00",
+    "publications_during_phase": 0,
+    "public_tables": 56
+  },
+  "unresolved": [
+    "PR451 remains blocked by GitGuardian until the incident is resolved or its history rewritten under approval.",
+    "OddsPapi plan size (7) exceeds the per-cycle limit (5), so qualification requests are refused and no BET candidates are produced. Fixing the plan needs a reviewed change; raising the limit would increase spend and was not done.",
+    "Dashboard still consumes the shared superuser credential because dashboard/auth.py creates and writes the sports_edge_auth schema at runtime; it needs an owner-provisioned auth schema plus a dedicated auth-writer role.",
+    "Validation runner and history-refresh dispatcher still perform runtime DDL.",
+    "Public TCP proxy on Postgres-Sdqz should be reviewed for removal.",
+    "The database container's stale PGPASSWORD environment refreshes only on restart."
+  ]
+}

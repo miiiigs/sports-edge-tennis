@@ -8,10 +8,11 @@ manager consensus, real persisted BET decisions, and a later degraded run.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import psycopg
+import pytest
 
 from sports_edge_tennis.agents.contracts import AGENT_PROBABILITY_REPRESENTATIONS
 from sports_edge_tennis.dashboard.picks import MODEL_PICK, VALUE_BET, build_today_picks
@@ -33,6 +34,19 @@ A1 = "AGENT_1_SURFACE_ELO"
 A2 = "AGENT_2_HIERARCHICAL_MARKOV"
 A3 = "AGENT_3_INTRANSITIVITY"
 SHARP = SharpReferenceSpec(source_system="SHARP", bookmaker_code="PINNACLE")
+
+
+@pytest.fixture(autouse=True)
+def _publication_enabled_for_isolated_tests(db):
+    """Publication is fail-closed; authorise these isolated dashboard tests."""
+    from sports_edge_tennis.publication_control import enable_publication
+
+    enable_publication(
+        db,
+        actor="test-harness",
+        reason="isolated dashboard acceptance",
+        created_at=datetime(2000, 1, 1, tzinfo=UTC),
+    )
 
 
 def _fv(conn, sql, params=()):
@@ -129,11 +143,11 @@ def test_issued_daily_ledger_preserves_run_a_across_degraded_run_b(db: psycopg.C
     t0 = datetime(2026, 9, 25, 9, 0, tzinfo=UTC)
     t1 = datetime(2026, 9, 25, 11, 0, tzinfo=UTC)
 
-    m1 = _seed_match(db, "Match One", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
-    m2 = _seed_match(db, "Match Two", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
-    m3 = _seed_match(db, "Match Three", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
-    m4 = _seed_match(db, "Match Four", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
-    m5 = _seed_match(db, "Match Five", datetime(2026, 9, 25, 1, 0, tzinfo=UTC))
+    m1 = _seed_match(db, "Match One", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
+    m2 = _seed_match(db, "Match Two", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
+    m3 = _seed_match(db, "Match Three", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
+    m4 = _seed_match(db, "Match Four", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
+    m5 = _seed_match(db, "Match Five", datetime(2026, 9, 25, 13, 0, tzinfo=UTC))
 
     # RUN A: m1..m4 Manager CONSENSUS; m1,m3 also a real Value Bet.
     run_a = _seed_run(
@@ -157,7 +171,8 @@ def test_issued_daily_ledger_preserves_run_a_across_degraded_run_b(db: psycopg.C
         prediction_run_id=run_a,
         market_policy_version_id=market_policy,
         decision_as_of=t0,
-        market_execution_now=datetime(2026, 9, 25, 9, 45, tzinfo=UTC),
+        # First issue must occur within the existing quote lifetime.
+        market_execution_now=t0 + timedelta(minutes=5),
         sharp_reference=SHARP,
     )
 

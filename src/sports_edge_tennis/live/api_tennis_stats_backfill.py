@@ -21,18 +21,20 @@ from __future__ import annotations
 import argparse
 import os
 import time
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any
 
 import psycopg
 
+from sports_edge_tennis.data.source_revision_authority import OrderBasis
 from sports_edge_tennis.data.sources.api_tennis_live import ApiTennisIngestedMatch
 from sports_edge_tennis.live.api_tennis_match_stats import (
     StatsPersistOutcome,
-    _parse_api_tennis_match_point_stats_with_reason,
     persist_api_tennis_match_stats,
+    prepare_stat_receipts,
 )
 from sports_edge_tennis.live.credentials import MissingCredentialError, load_secret
 from sports_edge_tennis.live.history_refresh import (
@@ -40,7 +42,6 @@ from sports_edge_tennis.live.history_refresh import (
     fetch_api_tennis_fixture_window,
 )
 from sports_edge_tennis.runner.live_model_cache import AGENT2_CACHE_KEY
-
 
 DEFAULT_CHUNK_DAYS = 7
 MAX_CHUNK_DAYS = 31
@@ -405,37 +406,13 @@ def _load_existing_ingested_matches(
 
 
 def _preview_stat_outcome(
+    conn: psycopg.Connection,
     fixtures: list[dict[str, Any]],
     existing_matches: tuple[ApiTennisIngestedMatch, ...],
 ) -> StatsPersistOutcome:
-    by_event = {
-        _text(fixture.get("event_key")): fixture
-        for fixture in fixtures
-        if _text(fixture.get("event_key"))
-    }
-    eligible = 0
-    skipped = 0
-    reasons: dict[str, int] = {}
-    for existing in existing_matches:
-        fixture = by_event.get(existing.source_match_id)
-        if fixture is None:
-            skipped += 1
-            reasons["MISSING_INGESTED_FIXTURE"] = reasons.get("MISSING_INGESTED_FIXTURE", 0) + 1
-            continue
-        parsed, reason = _parse_api_tennis_match_point_stats_with_reason(fixture)
-        if parsed is None:
-            skipped += 1
-            key = reason or "UNKNOWN_PARSE_GAP"
-            reasons[key] = reasons.get(key, 0) + 1
-            continue
-        eligible += 1
-    frozen = tuple(sorted((reason, count) for reason, count in reasons.items() if count > 0))
+    eligible, reasons = prepare_stat_receipts(conn, fixtures, existing_matches)
     return StatsPersistOutcome(
-        eligible_matches=eligible,
-        inserted_rows=0,
-        existing_rows=0,
-        skipped_matches=skipped,
-        skip_reason_counts=frozen,
+        len(eligible), 0, 0, sum(reasons.values()), tuple(sorted(reasons.items()))
     )
 
 
@@ -509,13 +486,14 @@ def backfill_stats_chunk(
         flush=True,
     )
     if dry_run:
-        stat_outcome = _preview_stat_outcome(fixtures, existing_matches)
+        stat_outcome = _preview_stat_outcome(conn, fixtures, existing_matches)
     else:
         stat_outcome = persist_api_tennis_match_stats(
             conn,
             fixtures=fixtures,
             ingested_matches=existing_matches,
             received_at=received_at,
+            order_basis=OrderBasis.SOURCE_EFFECTIVE_TIME,
         )
         if stat_outcome.inserted_rows:
             _invalidate_agent2_cache(conn)

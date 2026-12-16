@@ -96,3 +96,53 @@ def test_live_snapshot_materializes_full_graph_only_once(monkeypatch):
     build_live_agent3_history_snapshot(observations, cutoff=cutoff)
 
     assert calls == 1
+
+
+def test_dec10_agent3_madrid_fold_strict_boundary_and_incremental_parity():
+    from dataclasses import replace
+    from zoneinfo import ZoneInfo
+    from sports_edge_tennis.runner.agent3_live_snapshot import advance_live_agent3_history_snapshot
+    from sports_edge_tennis.agents.agent3_intransitivity import temporal_weight
+
+    madrid=ZoneInfo("Europe/Madrid")
+    receipt=datetime(2026,10,25,2,45,tzinfo=madrid,fold=0)
+    cutoff=datetime(2026,10,25,2,10,tzinfo=madrid,fold=1)
+    prior=datetime(2026,10,25,0,30,tzinfo=UTC)
+    earlier=[_match(11,1,2,observed_at=_utc(2026,9,1)),
+             _match(12,1,2,observed_at=_utc(2026,10,1))]
+    late=_match(13,1,2,observed_at=receipt,winner_side=2)
+    at_boundary=_match(14,1,2,observed_at=cutoff)
+    history=earlier+[late,at_boundary]
+    expected=build_history_snapshot(
+        earlier+[replace(late,match_start_at=receipt.astimezone(UTC),
+                         result_source_observed_at=receipt.astimezone(UTC),
+                         result_as_of=receipt.astimezone(UTC))],
+        cutoff=cutoff.astimezone(UTC),
+    )
+    assert len(expected.pairs[(1,2)].all_observations)==3
+    assert build_history_snapshot(history,cutoff=cutoff)==expected
+    assert build_live_agent3_history_snapshot(history,cutoff=cutoff)==expected
+    before=build_live_agent3_history_snapshot(earlier,cutoff=prior)
+    assert len(before.pairs[(1,2)].all_observations)==2
+    assert advance_live_agent3_history_snapshot(
+        before,[late,at_boundary],previous_cutoff=prior,cutoff=cutoff,
+    )==expected
+    weight=temporal_weight(receipt,cutoff)
+    assert weight==temporal_weight(receipt.astimezone(UTC),cutoff.astimezone(UTC))
+    assert 0 < weight < 1
+
+
+def test_dec10_agent3_expired_late_backfill_cannot_remain_behind_fresh_row():
+    from dataclasses import replace
+    from sports_edge_tennis.runner.agent3_live_snapshot import advance_live_agent3_history_snapshot
+    fresh=_match(21,1,2,observed_at=_utc(2026,9,1))
+    late=replace(_match(22,1,2,observed_at=_utc(2026,9,2)),
+                 match_start_at=_utc(2020,1,1))
+    prior=_utc(2026,9,2)
+    cutoff=_utc(2026,9,3)
+    expected=build_history_snapshot([fresh],cutoff=cutoff)
+    assert len(expected.players[1].all_observations)==1
+    assert build_history_snapshot([fresh,late],cutoff=cutoff)==expected
+    assert build_live_agent3_history_snapshot([fresh,late],cutoff=cutoff)==expected
+    before=build_live_agent3_history_snapshot([fresh],cutoff=prior)
+    assert advance_live_agent3_history_snapshot(before,[late],previous_cutoff=prior,cutoff=cutoff)==expected

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal, localcontext
 from enum import Enum
 from typing import Literal
@@ -530,7 +530,9 @@ def shrink(n: Decimal | int | str, k: Decimal | int | str) -> Decimal:
 
 
 def _timedelta_to_days_decimal(observed_at: datetime, target_as_of: datetime) -> Decimal:
-    delta = target_as_of - observed_at
+    if any(t.tzinfo is None or t.utcoffset() is None for t in (observed_at, target_as_of)):
+        raise Agent3ValidationError("timezone-aware decay clocks required")
+    delta = target_as_of.astimezone(UTC) - observed_at.astimezone(UTC)
     total_seconds = delta.days * 86400 + delta.seconds
     with localcontext() as ctx:
         ctx.prec = 50

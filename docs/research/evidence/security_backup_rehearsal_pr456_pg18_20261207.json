@@ -1,0 +1,49 @@
+{
+  "checkpoint_rows": 1,
+  "checks": {
+    "app_select_restored": true,
+    "checkpoints_equal": true,
+    "constraints_equal": true,
+    "dashboard_reads": true,
+    "functions_equal": true,
+    "halt_continuity": true,
+    "immutability_enforced": true,
+    "indexes_equal": true,
+    "preflight_ready": true,
+    "research_reads": true,
+    "row_counts_equal": true,
+    "schema_columns_equal": true,
+    "triggers_equal": true
+  },
+  "control_events": 1,
+  "dump_bytes": 289026,
+  "dump_seconds": 0.371,
+  "dump_sha256": "e7b3ad32be3ab814aa8b6a677ff6d9f9b91849c6176d25d7f6e5b1333a42ff75",
+  "immutable": {
+    "control_event_update": "ENFORCED",
+    "decisions_delete": "ENFORCED",
+    "identity_history_delete": "ABSENT",
+    "predictions_update": "ENFORCED"
+  },
+  "ok": true,
+  "preflight": {
+    "halt_window_ready": true,
+    "reference_data_ready": true,
+    "release_authorized": false,
+    "runtime_role_restricted": true,
+    "sentinels_ready": true,
+    "startup_ddl_free_verified": false
+  },
+  "production_data_used": false,
+  "restore_db": "tennis_backup_dst",
+  "restore_seconds": 0.984,
+  "row_total": 33,
+  "source_db": "tennis_backup_src",
+  "synthetic_ids": {
+    "decision": 1,
+    "match": 1,
+    "prediction_run": 1
+  },
+  "tables": 43,
+  "total_seconds": 3.174
+}

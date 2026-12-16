@@ -135,10 +135,16 @@ def test_backfill_writes_only_stats_for_existing_exact_identity(db: psycopg.Conn
         ORDER BY p.canonical_name
         """
     ).fetchall()
-    assert rows == [
-        ("Player One", 68, 29, BACKFILL_AT, BACKFILL_AT),
-        ("Player Two", 65, 27, BACKFILL_AT, BACKFILL_AT),
+    assert [row[:3] for row in rows] == [
+        ("Player One", 68, 29),
+        ("Player Two", 65, 27),
     ]
+    for row in rows:
+        observed, known = row[3], row[4]
+        assert observed == BACKFILL_AT
+        # Knowledge time is the actual admission clock, never backdated to the
+        # provider observation; a historical backfill is recorded when written.
+        assert known >= BACKFILL_AT
     assert db.execute(
         "SELECT count(*) FROM live_model_state_checkpoints WHERE checkpoint_key = %s",
         (AGENT2_CACHE_KEY,),

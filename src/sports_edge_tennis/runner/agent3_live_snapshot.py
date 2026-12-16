@@ -15,6 +15,7 @@ from sports_edge_tennis.agents.agent3_intransitivity import (
     temporal_weight,
     weighted_mean,
 )
+from sports_edge_tennis.data.agent2_history import utc_history_instant
 from sports_edge_tennis.data.agent3_history import (
     Agent3HistoricalMatch,
     _MutablePairAccumulator,
@@ -45,7 +46,7 @@ class _TemporalWeightCache:
         self.misses = 0
 
     def __call__(self, observed_at, target_as_of) -> Decimal:
-        delta = target_as_of - observed_at
+        delta = utc_history_instant(target_as_of) - utc_history_instant(observed_at)
         key = (delta.days, delta.seconds, delta.microseconds)
         cached = self._cache.get(key)
         if cached is not None:
@@ -69,7 +70,7 @@ def _history_sort_key(
 ) -> tuple[object, object, int, int, int]:
     return (
         observation.visibility_cohort,
-        observation.result_source_observed_at,
+        utc_history_instant(observation.result_source_observed_at),
         observation.match_id,
         observation.player_1_id,
         observation.player_2_id,
@@ -81,8 +82,8 @@ def _cohort_sort_key(
 ) -> tuple[object, object, object, int, int, int]:
     return (
         observation.recency_anchor,
-        observation.result_as_of,
-        observation.result_source_observed_at,
+        utc_history_instant(observation.result_as_of),
+        utc_history_instant(observation.result_source_observed_at),
         observation.match_id,
         observation.player_1_id,
         observation.player_2_id,
@@ -271,6 +272,9 @@ def _apply_grouped_history(
     minimum_visibility=None,
     config: Agent3Config = DEFAULT_CONFIG,
 ) -> tuple[int, int]:
+    cutoff = utc_history_instant(cutoff)
+    minimum_visibility = (utc_history_instant(minimum_visibility)
+                          if minimum_visibility is not None else None)
     grouped: dict[object, list[Agent3HistoricalMatch]] = {}
     for observation in sorted(observations, key=_history_sort_key):
         if minimum_visibility is not None and observation.visibility_cohort < minimum_visibility:

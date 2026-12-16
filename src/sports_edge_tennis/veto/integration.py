@@ -32,11 +32,17 @@ def publish_bet_decision_if_allowed(
     conn: psycopg.Connection,
     *,
     decision_id: int,
-    published_at: datetime,
+    published_at: datetime | None,
+    use_database_clock: bool = False,
 ) -> datetime | None:
     """Publish a BET decision unless validation mode suppresses side effects."""
     if validation_mode_enabled():
         return None
+    if use_database_clock:
+        return publish_new_bet_decision(
+            conn, decision_id=decision_id, published_at=None,
+            use_database_clock=True,
+        )
     return publish_new_bet_decision(conn, decision_id=decision_id, published_at=published_at)
 
 
@@ -72,6 +78,7 @@ def evaluate_and_persist_market_slate_with_veto(
     decision_as_of: datetime,
     market_execution_now: datetime,
     sharp_reference: SharpReferenceSpec,
+    use_database_clock: bool = False,
 ) -> MarketSlateOutcome:
     """Run Market V1, apply kill-only Veto, then publish surviving new BETs.
 
@@ -127,7 +134,18 @@ def evaluate_and_persist_market_slate_with_veto(
 
         decisions = []
         veto_evaluations: dict[tuple[int, int, datetime, str], object] = {}
+        from sports_edge_tennis.settlement.private_review import (
+            unresolved_settlement_dispute_reason,
+        )
         for manager_row in manager_rows:
+            dispute = unresolved_settlement_dispute_reason(
+                conn, match_id=int(manager_row.match_id)
+            )
+            if dispute is not None:
+                raise MarketExecutionError(
+                    "unresolved settlement dispute blocks Market decision: "
+                    f"match_id={manager_row.match_id} reason={dispute}"
+                )
             competition_tier = load_competition_tier(
                 conn,
                 match_id=manager_row.match_id,
@@ -206,6 +224,7 @@ def evaluate_and_persist_market_slate_with_veto(
                     conn,
                     decision_id=decision_id,
                     published_at=market_execution_now,
+                    use_database_clock=use_database_clock,
                 )
 
         after_count = market_evaluator._count_market_decisions(

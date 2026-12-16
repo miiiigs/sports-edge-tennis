@@ -16,6 +16,8 @@ import os
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 
+from sports_edge_tennis.dashboard.pricing_containment import offer_routes_allowed, blocked_offer_response
+
 ENABLED_VAR = "TENNIS_DASHBOARD_BASIC_AUTH_ENABLED"
 USERNAME_VAR = "TENNIS_DASHBOARD_BASIC_AUTH_USERNAME"
 PASSWORD_VAR = "TENNIS_DASHBOARD_BASIC_AUTH_PASSWORD"
@@ -83,7 +85,17 @@ def install_production_basic_auth(app: FastAPI) -> None:
                 headers={"WWW-Authenticate": _CHALLENGE, "Cache-Control": "no-store"},
             )
 
-        return await call_next(request)
+        production = _is_railway()
+        if production and not offer_routes_allowed(request.url.path):
+            return blocked_offer_response(request.url.path)
+        response = await call_next(request)
+        # Recheck after the route has constructed its response, before the
+        # middleware returns it to the server. HALT can change during rendering.
+        # This is not a guarantee against a change after this check or data
+        # already in transit; retain the separate client withdrawal controls.
+        if production and not offer_routes_allowed(request.url.path):
+            return blocked_offer_response(request.url.path)
+        return response
 
 
 __all__ = ["install_production_basic_auth"]

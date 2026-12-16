@@ -342,6 +342,32 @@ def test_current_edition_surface_is_never_overridden_by_historical_fallback(
     assert (surface, status) == ("GRASS", "CURRENT_EDITION")
 
 
+def test_later_edition_surface_update_cannot_prove_historical_surface(db: psycopg.Connection):
+    live_id = _tournament(db, name="Future Edition", corpus_source_id=None)
+    edition_id = db.execute(
+        """
+        INSERT INTO tournament_editions
+            (tournament_id, season_year, edition_name, surface, created_at, updated_at)
+        VALUES (%s, 2026, 'Future Edition 2026', 'GRASS', %s, %s)
+        RETURNING tournament_edition_id
+        """,
+        (live_id, PREDICTION_AS_OF + timedelta(days=5), PREDICTION_AS_OF + timedelta(days=5)),
+    ).fetchone()[0]
+    assert edition_id
+    surface, status = _resolve_model_surface(
+        db,
+        tournament_id=live_id,
+        canonical_name="Future Edition",
+        tour_scope="CHALLENGER",
+        season_year=2026,
+        live_surface=None,
+        edition_surface="GRASS",
+        as_of=PREDICTION_AS_OF,
+    )
+    assert surface is None
+    assert status == "UNRESOLVED"
+
+
 def test_replay_surface_pit_fails_closed_on_cross_season_change(db: psycopg.Connection):
     _tournament(db, name="Turin", corpus_source_id=None)
     historical_id = _tournament(db, name="Turin CH")

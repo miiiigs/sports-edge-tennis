@@ -213,7 +213,18 @@ def activation_from_env() -> datetime | None:
 
 
 def ensure_close_ledger(conn: psycopg.Connection) -> None:
-    conn.execute(_CLOSE_LEDGER_DDL)
+    from sports_edge_tennis.ops.runtime_schema_guard import require_objects, verify_existing
+
+    if not verify_existing():
+        conn.execute(_CLOSE_LEDGER_DDL)
+        return
+    require_objects(
+        conn,
+        lane="CLV close-evidence ledger",
+        tables=("decision_close_evidence",),
+        indexes=("idx_decision_close_evidence_captured_at",
+                 "idx_decision_close_evidence_status"),
+    )
 
 
 def _row_to_point(row) -> SnapshotPoint:

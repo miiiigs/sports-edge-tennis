@@ -10,6 +10,7 @@ from __future__ import annotations
 
 A2_STATS_SKIP_REASONS = frozenset(
     {
+        "POINT_RECEIPT_NOT_COMPLETED",
         "MISSING_PLAYER_KEYS",
         "NO_MATCH_PERIOD_STATS",
         "FIRST_PLAYER_INCOMPLETE",
@@ -17,6 +18,9 @@ A2_STATS_SKIP_REASONS = frozenset(
         "BOTH_PLAYERS_INCOMPLETE",
         "MISSING_INGESTED_FIXTURE",
         "UNKNOWN_PARSE_GAP",
+        "CONFLICTING_STAT_RECEIPTS",
+        "CONFLICTING_PLAYER_STATS",
+        "STAT_SOURCE_ID_MISMATCH",
     }
 )
 

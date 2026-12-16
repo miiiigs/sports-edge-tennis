@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace as NS
 
@@ -11,6 +11,7 @@ from sports_edge_tennis.live.orchestrator import (
     BlockedPinnapiBookmakerMapping,
     LivePilotApiTennisFailed,
     LivePilotPinnapiFailed,
+    LivePilotPredictionRunFailed,
     LivePilotSportradarFailed,
     _client_state,
     _final_status,
@@ -21,8 +22,7 @@ from sports_edge_tennis.live.orchestrator import (
 from sports_edge_tennis.live.transport import TransportError
 from sports_edge_tennis.odds.persistence import insert_bookmaker_mapping
 
-
-FIXED = datetime(2026, 9, 4, 12, 0, 0, tzinfo=timezone.utc)
+FIXED = datetime(2026, 9, 4, 12, 0, 0, tzinfo=UTC)
 SLATE = date(2026, 9, 5)
 
 
@@ -32,13 +32,27 @@ def _ingest_outcome(match_ids, *, rejected_rows=()):
         rows_ingested=len(match_ids),
         rows_rejected=len(rejected_rows),
         status="COMPLETED",
-        matches=tuple(NS(match_id=m, match_status="SCHEDULED") for m in match_ids),
+        matches=tuple(
+            NS(
+                match_id=m,
+                match_status="SCHEDULED",
+                match_start_at=FIXED + timedelta(days=1),
+            )
+            for m in match_ids
+        ),
         rejected_rows=tuple(rejected_rows),
     )
 
 
-def _run_outcome(prediction_run_id=777):
-    return NS(prediction_run_id=prediction_run_id)
+def _run_outcome(prediction_run_id=777, **overrides):
+    values = {
+        "prediction_run_id": prediction_run_id,
+        "runner_status": "COMPLETED",
+        "failure_stage": None,
+        "failure_reason": None,
+    }
+    values.update(overrides)
+    return NS(**values)
 
 
 class Recorder:
@@ -58,7 +72,8 @@ class Recorder:
         return result
 
 
-def _run(*, consensus_ids, board_payload=None, recorder=None, pinnapi_key="K", build_entries=None):
+def _run(*, consensus_ids, board_payload=None, recorder=None, pinnapi_key="K", build_entries=None,
+         ingest_fixtures=None):
     fetch_calls = []
 
     def fetch_fixtures(key, slate):
@@ -95,7 +110,7 @@ def _run(*, consensus_ids, board_payload=None, recorder=None, pinnapi_key="K", b
         pinnapi_key=pinnapi_key,
         preflight=lambda conn: None,
         fetch_fixtures=fetch_fixtures,
-        ingest_fixtures=lambda conn, fixtures, received_at: _ingest_outcome([1001]),
+        ingest_fixtures=ingest_fixtures or (lambda conn, fixtures, received_at: _ingest_outcome([1001])),
         run_slate=lambda conn, ids, as_of: _run_outcome(),
         load_consensus=load_consensus,
         fetch_board=fetch_board,
@@ -109,6 +124,52 @@ def _run(*, consensus_ids, board_payload=None, recorder=None, pinnapi_key="K", b
     )
     return result, fetch_calls, recorder
 
+
+
+
+@pytest.mark.parametrize(
+    ("runner_status", "stage"),
+    [("PREDICTION_FAILED", "AGENT_EXECUTION"), ("MANAGER_FAILED", "MANAGER")],
+)
+def test_failed_full_slate_never_reaches_consensus_or_odds(runner_status, stage):
+    calls = {"consensus": 0, "board": 0, "summary": 0}
+
+    def forbidden_consensus(*args):
+        calls["consensus"] += 1
+        raise AssertionError("failed run must never reach Manager consensus read")
+
+    def forbidden_board(*args):
+        calls["board"] += 1
+        raise AssertionError("failed run must never request odds")
+
+    def forbidden_summary(*args, **kwargs):
+        calls["summary"] += 1
+        raise AssertionError("failed run must not publish a healthy summary")
+
+    with pytest.raises(LivePilotPredictionRunFailed) as exc:
+        run_live_mvp(
+            None,
+            slate_date=SLATE,
+            api_tennis_key="APIKEY",
+            pinnapi_key="K",
+            preflight=lambda conn: None,
+            fetch_fixtures=lambda key, slate: (FIXED, [{"event_key": "e1"}]),
+            ingest_fixtures=lambda conn, fixtures, received_at: _ingest_outcome([1001]),
+            run_slate=lambda conn, ids, as_of: _run_outcome(
+                runner_status=runner_status,
+                failure_stage=stage,
+                failure_reason="synthetic agent failure",
+            ),
+            load_consensus=forbidden_consensus,
+            fetch_board=forbidden_board,
+            write_summary=forbidden_summary,
+            clock=lambda: FIXED,
+        )
+
+    assert f"runner_status={runner_status}" in str(exc.value)
+    assert f"failure_stage={stage}" in str(exc.value)
+    assert "prediction_run_id=777" in str(exc.value)
+    assert calls == {"consensus": 0, "board": 0, "summary": 0}
 
 def test_fixture_fetched_once():
     calls = []
@@ -360,6 +421,40 @@ def test_empty_slate_makes_zero_pinnapi_requests():
     assert result2.pinnapi_requests == 0
 
 
+def test_retrospective_scheduled_fixture_is_not_a_new_target(capsys):
+    retrospective = NS(
+        match_id=4101,
+        match_status="SCHEDULED",
+        match_start_at=FIXED - timedelta(hours=2),
+    )
+    outcome = NS(
+        rows_seen=1,
+        rows_ingested=1,
+        rows_rejected=0,
+        status="COMPLETED",
+        matches=(retrospective,),
+        rejected_rows=(),
+    )
+    calls = []
+    result = run_live_mvp(
+        None,
+        slate_date=SLATE,
+        api_tennis_key="APIKEY",
+        pinnapi_key="K",
+        preflight=lambda conn: None,
+        fetch_fixtures=lambda key, slate: (FIXED, [{"event_key": "e1"}]),
+        ingest_fixtures=lambda conn, fixtures, received_at: outcome,
+        run_slate=lambda conn, ids, as_of: calls.append(tuple(ids)) or _run_outcome(),
+        load_consensus=lambda conn, rid: [],
+        build_match_entries=lambda *a, **k: [],
+        write_summary=lambda summary, **k: "p",
+        clock=lambda: FIXED,
+    )
+    assert calls == []
+    assert result.status == "LIVE_MVP_SUCCESS_EMPTY_SLATE"
+    assert "LIVE_TARGET_EXCLUDED match_id=4101" in capsys.readouterr().out
+
+
 # --- database integration (real reconcile + normalize) ----------------------
 
 
@@ -380,8 +475,8 @@ def _insert_match(conn):
         (tid,),
     )
     mid = _fetchval(conn, "INSERT INTO matches (tournament_edition_id) VALUES (%s) RETURNING match_id", (eid,))
-    start = datetime(2026, 9, 5, 13, 10, 0, tzinfo=timezone.utc)
-    observed = datetime(2026, 9, 4, 10, 0, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 9, 5, 13, 10, 0, tzinfo=UTC)
+    observed = datetime(2026, 9, 4, 10, 0, 0, tzinfo=UTC)
     _fetchval(
         conn,
         """
@@ -430,7 +525,7 @@ def test_end_to_end_sharp_persists_and_no_player_lineage(db: psycopg.Connection)
         mapping_version=1,
         bookmaker_code="PINNACLE",
         normalization_class="SHARP",
-        effective_from=datetime(2026, 9, 1, 0, 0, 0, tzinfo=timezone.utc),
+        effective_from=datetime(2026, 9, 1, 0, 0, 0, tzinfo=UTC),
     )
 
     def fetch_fixtures(key, slate):
@@ -534,3 +629,152 @@ def test_pinnapi_failure_surfaces_only_allowlisted_category(category, expected_s
             clock=lambda: FIXED,
         )
     assert str(captured.value) == f"pinnapi transport failed kind=HTTP_403{expected_suffix}"
+
+
+@pytest.mark.parametrize("collector_fails", [False, True])
+def test_preissue_collection_precedes_forecast_and_consensus(collector_fails):
+    events = []
+    now = [FIXED]
+    def collect(conn, ids, cutoff):
+        assert ids == (1001, 1002)
+        assert cutoff == FIXED
+        events.append("acquisition")
+        now[0] += timedelta(seconds=20)
+        if collector_fails:
+            raise RuntimeError("sensitive provider details")
+    def forecast(conn, ids, cutoff):
+        events.append("forecast")
+        assert ids == (1001, 1002)
+        assert cutoff == FIXED + timedelta(seconds=20)
+        return _run_outcome()
+    def consensus(conn, rid):
+        events.append("consensus")
+        return []
+    result = run_live_mvp(
+        None, slate_date=SLATE, api_tennis_key="test", pinnapi_key=None,
+        preflight=lambda conn: None,
+        fetch_fixtures=lambda key, slate: (FIXED, []),
+        ingest_fixtures=lambda *args: _ingest_outcome([1001, 1002]),
+        preissue_collect=collect, run_slate=forecast, load_consensus=consensus,
+        build_match_entries=lambda *a, **k: [],
+        write_summary=lambda *a, **k: "p", clock=lambda: now[0],
+    )
+    assert events == ["acquisition", "forecast", "consensus"]
+    assert result.manager_consensus_count == 0
+    assert ("PREISSUE_CALLBACK_FAILED" if collector_fails else
+            "PREISSUE_CALLBACK_RETURNED_NOT_QUALIFICATION_PROOF") in result.notes
+    assert "sensitive provider details" not in str(result)
+
+
+def test_preissue_collection_cannot_make_expired_target_forecastable():
+    now = [FIXED]
+    def collect(conn, ids, cutoff):
+        now[0] += timedelta(minutes=2)
+    outcome = _ingest_outcome([1001])
+    outcome.matches[0].match_start_at = FIXED + timedelta(minutes=31)
+    def forbidden(*args):
+        raise AssertionError("expired target must not be forecast")
+    result = run_live_mvp(
+        None, slate_date=SLATE, api_tennis_key="test", pinnapi_key=None,
+        preflight=lambda conn: None,
+        fetch_fixtures=lambda key, slate: (FIXED, []),
+        ingest_fixtures=lambda *args: outcome, preissue_collect=collect,
+        run_slate=forbidden, load_consensus=forbidden,
+        build_match_entries=lambda *a, **k: [],
+        write_summary=lambda *a, **k: "p", clock=lambda: now[0],
+    )
+    assert result.target_count == 0
+    assert result.prediction_run_id is None
+
+
+@pytest.mark.parametrize("accepted,excluded,unknown,expected", [
+    (0,37,21,"LIVE_MVP_INCOMPLETE_EMPTY_SLATE"),
+    (0,0,2,"LIVE_MVP_INCOMPLETE_EMPTY_SLATE"),
+    (0,37,0,"LIVE_MVP_SUCCESS_EMPTY_SLATE"),
+    (0,0,0,"LIVE_MVP_SUCCESS_EMPTY_SLATE"),
+    (21,0,0,"LIVE_MVP_SUCCESS_NO_CONSENSUS"),
+    (2,0,0,"LIVE_MVP_SUCCESS_NO_CONSENSUS"),
+    (1,37,21,"LIVE_MVP_PARTIAL_FIXTURE_INGEST"),
+])
+def test_dec10_rejected_fixture_slates_do_not_claim_complete_coverage(
+    accepted, excluded, unknown, expected,
+):
+    # Synthetic row counts mirror the reported Dec9 rejection and later
+    # recovery, without inventing missing original provider payloads.
+    rejected = tuple(
+        {"reason":"out_of_scope_event_type","event_key":f"excluded-{i}"}
+        for i in range(excluded)
+    ) + tuple(
+        {"reason":"unsupported_event_status","event_key":f"unknown-{i}",
+         "raw_event_status":"1"}
+        for i in range(unknown)
+    )
+    ids=list(range(1001,1001+accepted))
+    calls=[]
+    def run_slate(conn, match_ids, as_of):
+        calls.extend(match_ids)
+        return _run_outcome()
+    result=run_live_mvp(
+        None,slate_date=SLATE,api_tennis_key="unused",pinnapi_key=None,
+        preflight=lambda conn:None,
+        fetch_fixtures=lambda *a:(FIXED,[{}]*(accepted+excluded+unknown)),
+        ingest_fixtures=lambda *a:_ingest_outcome(ids,rejected_rows=rejected),
+        run_slate=run_slate,load_consensus=lambda *a:[],
+        build_match_entries=lambda *a:[],write_summary=lambda *a,**k:"private",
+        clock=lambda:FIXED,
+    )
+    assert result.status==expected
+    assert result.fixture_count==accepted+excluded+unknown
+    assert result.fixture_rows_rejected==excluded+unknown
+    assert result.target_count==accepted
+    assert calls==ids
+    assert result.pinnapi_requests==0
+    assert result.fixture_unsupported_statuses==((("1",unknown),) if unknown else ())
+
+
+def test_failed_ingest_is_isolated_and_continues_on_existing_fixtures(monkeypatch):
+    from sports_edge_tennis.live import orchestrator
+
+    monkeypatch.setattr(
+        orchestrator,
+        "_existing_prematch_targets",
+        lambda conn, *, as_of: [
+            NS(
+                match_id=1001,
+                match_status="SCHEDULED",
+                match_start_at=FIXED + timedelta(hours=2),
+            )
+        ],
+    )
+
+    def failed_ingest(conn, fixtures, received_at):
+        raise ValueError("whole acquisition batch rejected")
+
+    result, fetch_calls, _ = _run(
+        consensus_ids=(), ingest_fixtures=failed_ingest, build_entries=lambda *a, **k: []
+    )
+    assert result.status == "LIVE_MVP_DEGRADED_INGEST_CONTINUITY"
+    assert result.target_count == 1
+    assert "degraded_ingest_continuity=ValueError" in result.notes
+    assert result.fixture_rows_seen == 0
+    assert fetch_calls == []
+
+
+def test_failed_ingest_without_existing_fixtures_is_typed_and_empty(monkeypatch):
+    from sports_edge_tennis.live import orchestrator
+
+    monkeypatch.setattr(orchestrator, "_existing_prematch_targets", lambda conn, *, as_of: [])
+
+    def failed_ingest(conn, fixtures, received_at):
+        raise RuntimeError("provider returned only rejected rows")
+
+    result, _, _ = _run(
+        consensus_ids=(), ingest_fixtures=failed_ingest, build_entries=lambda *a, **k: []
+    )
+    assert result.status == "LIVE_MVP_INGEST_FAILED_NO_TARGETS"
+    assert result.target_count == 0
+    assert result.prediction_run_id is None
+
+
+def test_unsupported_event_status_counts_accepts_an_absent_outcome():
+    assert unsupported_event_status_counts(None) == ()

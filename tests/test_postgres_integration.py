@@ -53,6 +53,21 @@ def _reset_public_schema(dsn: str) -> None:
         conn.execute("CREATE SCHEMA public")
 
 
+def _restore_runtime_test_schema(dsn: str) -> None:
+    """Restore the shared disposable DB after migration-specific tests.
+
+    The checkpoint table is derived runtime state, not a manifest migration.
+    Re-provision explicitly at test setup/restoration boundaries, never from
+    runner preflight or ordinary checkpoint access.
+    """
+    from sports_edge_tennis.runner.live_model_cache import ensure_live_model_checkpoint_table
+
+    _reset_public_schema(dsn)
+    _run_manifest_migrations(dsn, "up")
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        ensure_live_model_checkpoint_table(conn)
+
+
 def _table_exists(conn: psycopg.Connection, table_name: str) -> bool:
     return (
         conn.execute("SELECT to_regclass(%s)", (f"public.{table_name}",)).fetchone()[0]
@@ -803,8 +818,7 @@ def postgres_dsn() -> str:
 
 @pytest.fixture(scope="session")
 def migrated_postgres(postgres_dsn: str) -> str:
-    _reset_public_schema(postgres_dsn)
-    _run_manifest_migrations(postgres_dsn, "up")
+    _restore_runtime_test_schema(postgres_dsn)
     try:
         yield postgres_dsn
     finally:
@@ -944,8 +958,7 @@ def test_forward_migration_lifecycle_reapplies_cleanly(postgres_dsn: str):
             assert _table_exists(conn, "decision_policy_versions")
             assert _table_exists(conn, "agent_config_versions")
     finally:
-        _reset_public_schema(postgres_dsn)
-        _run_manifest_migrations(postgres_dsn, "up")
+        _restore_runtime_test_schema(postgres_dsn)
 
 
 def test_identity_resolution_constraints_are_fail_closed(db: psycopg.Connection):
@@ -2311,8 +2324,7 @@ def test_0004_legacy_fail_fast_rolls_back_transactionally(postgres_dsn: str):
             assert not _column_exists(conn, "decisions", "decision_policy_version_id")
             assert not _column_exists(conn, "decision_agents", "prediction_id")
     finally:
-        _reset_public_schema(postgres_dsn)
-        _run_manifest_migrations(postgres_dsn, "up")
+        _restore_runtime_test_schema(postgres_dsn)
 
 
 def test_prediction_runs_enforce_lifecycle_and_origin_constraints(db: psycopg.Connection):
@@ -3703,8 +3715,7 @@ def test_0004_down_migration_rejects_populated_ted1_state(postgres_dsn: str):
             assert _table_exists(conn, "prediction_runs")
             assert conn.execute("SELECT count(*) FROM prediction_runs").fetchone()[0] == 1
     finally:
-        _reset_public_schema(postgres_dsn)
-        _run_manifest_migrations(postgres_dsn, "up")
+        _restore_runtime_test_schema(postgres_dsn)
 
 
 def test_0005_upgrade_from_populated_0004_and_reapplies_cleanly(postgres_dsn: str):
@@ -3830,8 +3841,7 @@ def test_0005_upgrade_from_populated_0004_and_reapplies_cleanly(postgres_dsn: st
                 """
             ).fetchone() == (True, False)
     finally:
-        _reset_public_schema(postgres_dsn)
-        _run_manifest_migrations(postgres_dsn, "up")
+        _restore_runtime_test_schema(postgres_dsn)
 
 
 def test_0005_prediction_runs_enforce_controlled_lifecycle(db: psycopg.Connection):
@@ -4722,8 +4732,7 @@ def test_0005_prediction_insert_protocol_and_lock_serialization(postgres_dsn: st
             conn2.close()
             conn3.close()
     finally:
-        _reset_public_schema(postgres_dsn)
-        _run_manifest_migrations(postgres_dsn, "up")
+        _restore_runtime_test_schema(postgres_dsn)
 
 def test_0006_prediction_run_contract_and_probability_precision(db: psycopg.Connection):
     fixture = _insert_match_fixture(db)

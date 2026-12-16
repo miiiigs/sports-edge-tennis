@@ -771,6 +771,13 @@ def _run_offered_market_history_audit(
 
 
 def ensure_checkpoint_table(conn: psycopg.Connection) -> None:
+    from sports_edge_tennis.ops.runtime_schema_guard import require_objects, verify_existing
+
+    if verify_existing():
+        require_objects(conn, lane="History refresh checkpoint",
+                        tables=("history_refresh_checkpoints",),
+                        indexes=("history_refresh_checkpoints_pkey",))
+        return
     conn.execute(_CHECKPOINT_DDL)
 
 
@@ -1175,8 +1182,10 @@ def main(argv: list[str] | None = None) -> int:
         f"settle_lag_days={args.settle_lag_days}",
         flush=True,
     )
+    from sports_edge_tennis.ops.runtime_schema_guard import existing_schema_only
+
     try:
-        with psycopg.connect(args.dsn, autocommit=True) as conn:
+        with psycopg.connect(args.dsn, autocommit=True) as conn, existing_schema_only():
             totals = run_resilient_history_refresh(
                 conn, api_key=api_key, start_date=start_date, end_date=args.end_date,
                 chunk_days=args.chunk_days, checkpoint_key=args.checkpoint_key,

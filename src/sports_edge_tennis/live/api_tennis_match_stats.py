@@ -12,20 +12,47 @@ service points played and return points won to be derived without inventing valu
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 import psycopg
 
 from sports_edge_tennis.data.contracts import MatchStatLine
-from sports_edge_tennis.data.hashing import source_hash
-from sports_edge_tennis.data.repository import HistoricalRepository
-from sports_edge_tennis.data.sources.api_tennis_live import SOURCE_SYSTEM, ApiTennisIngestedMatch
-
+from sports_edge_tennis.data.source_revision_authority import (
+    AdmissionClassification,
+    OrderBasis,
+    StatBundle,
+    admit_completed_stat_bundle,
+    ensure_source_integrity_tables,
+)
+from sports_edge_tennis.data.sources.api_tennis_live import (
+    SOURCE_SYSTEM,
+    ApiTennisIngestedMatch,
+)
 
 STAT_DATASET = "api_tennis_completed_match_stats"
 STAT_ADAPTER_VERSION = "API_TENNIS_MATCH_STATS_V1"
+
+# The material identity fields of one API-Tennis receipt. A receipt that differs
+# only in an incidental top-level presentation string is a duplicate; a receipt
+# that differs in any field here is a competing claim for the same event.
+_EVENT_FIELDS = (
+    "first_player_key",
+    "second_player_key",
+    "event_first_player",
+    "event_second_player",
+    "tournament_key",
+    "event_type_type",
+    "event_round",
+    "event_surface",
+    "event_date",
+    "event_time",
+    "event_status",
+    "event_winner",
+    "event_final_result",
+)
 
 
 @dataclass(frozen=True)
@@ -149,12 +176,13 @@ def _parse_player(
 
 def _parse_api_tennis_match_point_stats_with_reason(
     fixture: Mapping[str, Any],
+    *,
+    completed_only: bool = True,
 ) -> tuple[ParsedMatchPointStats | None, str | None]:
-    """Parse one fixture and classify why a fail-closed match was skipped.
+    """Classify a receipt before admitting it to the completed-match point bridge."""
+    if completed_only and _name(fixture.get("event_status")) not in {"finished", "completed"}:
+        return None, "POINT_RECEIPT_NOT_COMPLETED"
 
-    Reasons are intentionally coarse and stable. They distinguish provider coverage
-    gaps from asymmetric/incomplete player statistics without changing eligibility.
-    """
     first_key = _text(fixture.get("first_player_key"))
     second_key = _text(fixture.get("second_player_key"))
     if first_key is None or second_key is None or first_key == second_key:
@@ -163,6 +191,34 @@ def _parse_api_tennis_match_point_stats_with_reason(
     rows = _stat_rows(fixture)
     if not rows:
         return None, "NO_MATCH_PERIOD_STATS"
+
+    # Repeated identical recognized stats are harmless. Two different values for
+    # the same player, match period and statistic have no ordering in this feed.
+    checked: dict[tuple[str, str], tuple[int | None, ...]] = {}
+    for row in rows:
+        key = _text(row.get("player_key"))
+        if key not in (first_key, second_key):
+            continue
+        stat = _name(row.get("stat_name"))
+        if stat == "break point saved":
+            stat = "break points saved"
+        if stat in (
+            "1st serve points won",
+            "2nd serve points won",
+            "break points saved",
+        ):
+            value: tuple[int | None, ...] = (
+                _int(row.get("stat_won")),
+                _int(row.get("stat_total")),
+            )
+        elif stat in ("aces", "double faults"):
+            value = (_int(row.get("stat_value")),)
+        else:
+            continue
+        signature = (key, stat)
+        if signature in checked and checked[signature] != value:
+            return None, "CONFLICTING_PLAYER_STATS"
+        checked[signature] = value
 
     first = _parse_player(rows, first_key)
     second = _parse_player(rows, second_key)
@@ -178,7 +234,7 @@ def _parse_api_tennis_match_point_stats_with_reason(
 def parse_api_tennis_match_point_stats(
     fixture: Mapping[str, Any],
 ) -> ParsedMatchPointStats | None:
-    parsed, _reason = _parse_api_tennis_match_point_stats_with_reason(fixture)
+    parsed, _reason = _parse_api_tennis_match_point_stats_with_reason(fixture, completed_only=False)
     return parsed
 
 
@@ -198,13 +254,130 @@ def _line(player: ParsedPlayerPointStats, opponent: ParsedPlayerPointStats) -> M
     )
 
 
-def _fixture_map(fixtures: Iterable[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
-    mapped: dict[str, Mapping[str, Any]] = {}
+def _fixture_map(
+    fixtures: Iterable[Mapping[str, Any]],
+) -> tuple[dict[str, tuple[Mapping[str, Any], tuple[Any, ...]]], set[str]]:
+    """Index receipts by event key and detect competing claims per event.
+
+    Two receipts for one event are ambiguous when they differ in any material
+    field (identity, status, players, result) or in the parsed statistics. An
+    ambiguous event is withheld as a whole in either submission order; it never
+    contributes partial statistics from the first row seen.
+    """
+    by_event: dict[str, tuple[Mapping[str, Any], tuple[Any, ...]]] = {}
+    ambiguous: set[str] = set()
     for fixture in fixtures:
         event_key = _text(fixture.get("event_key"))
-        if event_key is not None:
-            mapped[event_key] = fixture
-    return mapped
+        if event_key is None:
+            continue
+        parsed, reason = _parse_api_tennis_match_point_stats_with_reason(fixture)
+        value = (tuple(fixture.get(k) for k in _EVENT_FIELDS), parsed, reason)
+        if event_key in by_event and by_event[event_key][1] != value:
+            ambiguous.add(event_key)
+        else:
+            by_event.setdefault(event_key, (fixture, value))
+    return by_event, ambiguous
+
+
+def prepare_stat_receipts(
+    conn: psycopg.Connection,
+    fixtures: Iterable[Mapping[str, Any]],
+    ingested_matches: tuple[ApiTennisIngestedMatch, ...],
+) -> tuple[
+    list[tuple[ApiTennisIngestedMatch, ParsedMatchPointStats, Mapping[str, Any]]],
+    dict[str, int],
+]:
+    """Withhold ambiguous events and unbound ordered identities before admission.
+
+    A same-event conflict is refused in either order, so a batch cannot leak the
+    first-seen row when the provider sent two competing claims. The ordered player
+    identities must also agree with the persisted source-player mapping.
+    """
+    by_event, ambiguous = _fixture_map(fixtures)
+    eligible: list[tuple[ApiTennisIngestedMatch, ParsedMatchPointStats, Mapping[str, Any]]] = []
+    reasons: dict[str, int] = {}
+    seen: set[tuple[str, int, int, int]] = set()
+    for accepted in ingested_matches:
+        event = accepted.source_match_id
+        key = (event, accepted.match_id, accepted.player_1_id, accepted.player_2_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        found = by_event.get(event)
+        if event in ambiguous:
+            reason = "CONFLICTING_STAT_RECEIPTS"
+        elif found is None:
+            reason = "MISSING_INGESTED_FIXTURE"
+        else:
+            fixture, (_, parsed, reason) = found
+            if parsed is not None:
+                eligible.append((accepted, parsed, fixture))
+                continue
+        _increment_reason(reasons, reason or "UNKNOWN_PARSE_GAP")
+    if not eligible:
+        return [], reasons
+
+    keys = sorted(
+        {
+            player.player_key
+            for _, stats, _ in eligible
+            for player in (stats.first, stats.second)
+        }
+    )
+    mappings = dict(
+        conn.execute(
+            """
+            SELECT source_player_id, player_id FROM player_source_ids
+            WHERE source_system = %s AND source_player_id = ANY(%s)
+            """,
+            (SOURCE_SYSTEM, keys),
+        ).fetchall()
+    )
+    bound: list[tuple[ApiTennisIngestedMatch, ParsedMatchPointStats, Mapping[str, Any]]] = []
+    for match, stats, fixture in eligible:
+        player_ids = (
+            mappings.get(stats.first.player_key),
+            mappings.get(stats.second.player_key),
+        )
+        if (
+            player_ids == (match.player_1_id, match.player_2_id)
+            and player_ids[0] != player_ids[1]
+        ):
+            bound.append((match, stats, fixture))
+        else:
+            _increment_reason(reasons, "STAT_SOURCE_ID_MISMATCH")
+    return bound, reasons
+
+
+def _canonical_orientation(
+    conn: psycopg.Connection,
+    ingested: ApiTennisIngestedMatch,
+    parsed: ParsedMatchPointStats,
+    at: datetime,
+) -> tuple[int, int, ParsedPlayerPointStats, ParsedPlayerPointStats]:
+    """Return the pair in canonical match order, swapping a mirrored provider order.
+
+    The authority rejects a swapped identity rather than guessing. A provider that
+    sends the same fixture with its participants reversed is still the same match;
+    the adapter is the layer that knows this and normalises it. Unrelated identities
+    are left untouched and remain rejected downstream.
+    """
+    row = conn.execute(
+        """
+        SELECT player_1_id, player_2_id
+        FROM match_versions
+        WHERE match_id = %s AND as_of <= %s AND source_observed_at <= %s
+        ORDER BY as_of DESC, match_version_id DESC
+        LIMIT 1
+        """,
+        (ingested.match_id, at, at),
+    ).fetchone()
+    if row is not None and (int(row[0]), int(row[1])) == (
+        ingested.player_2_id,
+        ingested.player_1_id,
+    ):
+        return ingested.player_2_id, ingested.player_1_id, parsed.second, parsed.first
+    return ingested.player_1_id, ingested.player_2_id, parsed.first, parsed.second
 
 
 def _start_ingest_run(conn: psycopg.Connection, received_at: datetime) -> int:
@@ -219,48 +392,6 @@ def _start_ingest_run(conn: psycopg.Connection, received_at: datetime) -> int:
             (SOURCE_SYSTEM, STAT_DATASET, received_at, STAT_ADAPTER_VERSION),
         ).fetchone()[0]
     )
-
-
-def _existing_semantic_stat(
-    conn: psycopg.Connection,
-    *,
-    match_id: int,
-    player_id: int,
-    line: MatchStatLine,
-) -> bool:
-    row = conn.execute(
-        """
-        SELECT 1
-        FROM match_stat_observations
-        WHERE match_id = %s
-          AND player_id = %s
-          AND source_system = %s
-          AND observation_kind = 'RAW_SOURCE'
-          AND first_serve_points_won IS NOT DISTINCT FROM %s
-          AND second_serve_points_won IS NOT DISTINCT FROM %s
-          AND service_points_played IS NOT DISTINCT FROM %s
-          AND return_points_won IS NOT DISTINCT FROM %s
-          AND aces IS NOT DISTINCT FROM %s
-          AND double_faults IS NOT DISTINCT FROM %s
-          AND break_points_saved IS NOT DISTINCT FROM %s
-          AND break_points_faced IS NOT DISTINCT FROM %s
-        LIMIT 1
-        """,
-        (
-            match_id,
-            player_id,
-            SOURCE_SYSTEM,
-            line.first_serve_points_won,
-            line.second_serve_points_won,
-            line.service_points_played,
-            line.return_points_won,
-            line.aces,
-            line.double_faults,
-            line.break_points_saved,
-            line.break_points_faced,
-        ),
-    ).fetchone()
-    return row is not None
 
 
 def _increment_reason(counts: dict[str, int], reason: str) -> None:
@@ -289,76 +420,65 @@ def persist_api_tennis_match_stats(
     fixtures: Iterable[Mapping[str, Any]],
     ingested_matches: tuple[ApiTennisIngestedMatch, ...],
     received_at: datetime,
+    order_basis: OrderBasis = OrderBasis.LOCAL_RECEIPT,
 ) -> StatsPersistOutcome:
-    by_event = _fixture_map(fixtures)
-    eligible: list[tuple[ApiTennisIngestedMatch, ParsedMatchPointStats]] = []
-    skipped = 0
-    skip_reasons: dict[str, int] = {}
-    for ingested in ingested_matches:
-        fixture = by_event.get(ingested.source_match_id)
-        if fixture is None:
-            skipped += 1
-            _increment_reason(skip_reasons, "MISSING_INGESTED_FIXTURE")
-            continue
-        parsed, reason = _parse_api_tennis_match_point_stats_with_reason(fixture)
-        if parsed is None:
-            skipped += 1
-            _increment_reason(skip_reasons, reason or "UNKNOWN_PARSE_GAP")
-            continue
-        eligible.append((ingested, parsed))
-
+    prepared, skip_reasons = prepare_stat_receipts(conn, fixtures, ingested_matches)
+    eligible: list[tuple[ApiTennisIngestedMatch, ParsedMatchPointStats]] = [
+        (ingested, parsed) for ingested, parsed, _fixture in prepared
+    ]
+    skipped = sum(skip_reasons.values())
     frozen_reasons = _reason_counts(skip_reasons)
     if not eligible:
         outcome = StatsPersistOutcome(0, 0, 0, skipped, frozen_reasons)
         _emit_stats_telemetry(outcome)
         return outcome
 
+    ensure_source_integrity_tables(conn)
     ingest_run_id = _start_ingest_run(conn, received_at)
-    repository = HistoricalRepository(conn, ingest_run_id)
     inserted = 0
     existing = 0
     for ingested, parsed in eligible:
-        pairs = (
-            (ingested.player_1_id, parsed.first, parsed.second),
-            (ingested.player_2_id, parsed.second, parsed.first),
+        p1_id, p2_id, first, second = _canonical_orientation(
+            conn, ingested, parsed, received_at
         )
-        for player_id, player_stats, opponent_stats in pairs:
-            line = _line(player_stats, opponent_stats)
-            if _existing_semantic_stat(
-                conn,
-                match_id=ingested.match_id,
-                player_id=player_id,
-                line=line,
-            ):
-                existing += 1
-                continue
-            event_key = ingested.source_match_id
-            normalized_payload = {
-                "event_key": event_key,
-                "player_key": player_stats.player_key,
-                "first_serve_points_won": line.first_serve_points_won,
-                "second_serve_points_won": line.second_serve_points_won,
-                "service_points_played": line.service_points_played,
-                "return_points_won": line.return_points_won,
-                "aces": line.aces,
-                "double_faults": line.double_faults,
-                "break_points_saved": line.break_points_saved,
-                "break_points_faced": line.break_points_faced,
-            }
-            record_hash = source_hash(SOURCE_SYSTEM, normalized_payload)
-            did_insert = repository.insert_match_stat(
-                match_id=ingested.match_id,
-                player_id=player_id,
-                source_system=SOURCE_SYSTEM,
-                source_record_id=f"{event_key}:{player_stats.player_key}:match_stats",
-                source_record_hash=record_hash,
-                line=line,
-                source_observed_at=received_at,
-                as_of=received_at,
-            )
-            inserted += int(did_insert)
-            existing += int(not did_insert)
+        line_1 = _line(first, second)
+        line_2 = _line(second, first)
+        bundle = StatBundle(
+            match_id=ingested.match_id,
+            player_1_id=p1_id,
+            player_2_id=p2_id,
+            player_1=line_1,
+            player_2=line_2,
+            source_system=SOURCE_SYSTEM,
+            source_record_id=f"{ingested.source_match_id}:match_stats",
+            source_observed_at=received_at,
+            as_of=received_at,
+            # The legacy backfill has no source revision. When it explicitly opts
+            # into the effective-clock basis, a strictly later receipt is an
+            # ordered correction and an equal clock stays ambiguous. The daily
+            # history refresh keeps the strict LOCAL_RECEIPT default, which
+            # contests any differing later local receipt.
+            order_basis=order_basis,
+            ingest_run_id=ingest_run_id,
+            observation_record_ids=(
+                f"{ingested.source_match_id}:{first.player_key}:match_stats",
+                f"{ingested.source_match_id}:{second.player_key}:match_stats",
+            ),
+        )
+        admission = admit_completed_stat_bundle(conn, bundle)
+        if admission.accepted:
+            inserted += admission.inserted_rows
+        elif admission.classification in {
+            AdmissionClassification.REDUNDANT_RECEIPT,
+            AdmissionClassification.IDENTICAL_DUPLICATE,
+            AdmissionClassification.DELAYED_DUPLICATE,
+        }:
+            existing += 2
+        else:
+            skipped += 1
+            _increment_reason(skip_reasons, admission.classification.value)
 
+    frozen_reasons = _reason_counts(skip_reasons)
     conn.execute(
         """
         UPDATE ingest_runs

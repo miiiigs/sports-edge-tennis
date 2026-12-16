@@ -1,0 +1,274 @@
+{
+  "classification": "ORIGINAL_MEMBERSHIP_RE_DERIVED_AND_CONTROL_VERIFIED__ORIGINAL_A2_DIAGNOSTICS_AND_INPUT_DIGESTS_IRRECOVERABLE__NO_MOVEMENT_CERTIFIED",
+  "control_verification": {
+    "adjustment_applied": false,
+    "full_466": {
+      "a1": {
+        "accuracy": 0.6266094420600858,
+        "brier": 0.22245348663378325,
+        "n": 466
+      },
+      "a2_stored_control": {
+        "accuracy": 0.6030042918454935,
+        "brier": 0.2342402607153691,
+        "n": 466
+      }
+    },
+    "minimum_257": {
+      "a1": {
+        "accuracy": 0.5875486381322957,
+        "brier": 0.23449474923431904,
+        "n": 257
+      },
+      "a2_stored_control": {
+        "accuracy": 0.5992217898832685,
+        "brier": 0.2361128626809222,
+        "n": 257
+      }
+    },
+    "published_a2_brier_reproduced": true,
+    "strong_82": {
+      "a1": {
+        "accuracy": 0.5853658536585366,
+        "brier": 0.24399903863169514,
+        "n": 82
+      },
+      "a2_stored_control": {
+        "accuracy": 0.6585365853658537,
+        "brier": 0.23412136132750003,
+        "n": 82
+      }
+    }
+  },
+  "decision_clocks": {
+    "cutoff_before_lock_before_start": 466
+  },
+  "diagnostic_storage_probe": {
+    "prediction_diagnostic_columns": 0,
+    "prediction_feature_snapshots_table": null
+  },
+  "environment": {
+    "database": "railway",
+    "restricted_role_gap": "tennis_research is SELECT-only on predictions but lacks SELECT on agent_config_versions and match_version_sources, so the frozen evidence join ran as the authorised owner inside a read-only repeatable-read transaction.",
+    "restricted_role_sentinel": {
+      "insert_predictions": false,
+      "role": "tennis_research",
+      "select_agent_config_versions": false,
+      "select_match_version_sources": false,
+      "select_predictions": true
+    },
+    "restricted_role_used_for_read": false,
+    "server_version": "PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu",
+    "transaction_read_only": "on",
+    "user": "postgres"
+  },
+  "executed_at_utc": "2026-12-09T17:05:58.132109+00:00",
+  "execution_script": {
+    "path": "ops/validation/a2_original_support_reconciliation_exec_20261210.py",
+    "sha256": "e18ccaab64d7d8ca89b4e368adefc3339e3b58f9b175fdeba402257fb7ea4997"
+  },
+  "experiment_attempts": [
+    {
+      "coverage": {
+        "common_forecast_fraction": 0.0,
+        "common_forecast_support": 0,
+        "denominator": 466,
+        "denominator_scope": "FROZEN_REGISTER",
+        "incomplete_common_support": 0,
+        "known_fixture_rows": 466,
+        "missing_fixture_rows": 0,
+        "paired_settled": 0,
+        "paired_settled_fraction": 0.0,
+        "stratum_denominators_complete": true,
+        "supported_unsettled_or_void": 0,
+        "unverified_rows": 466
+      },
+      "eligible": 466,
+      "exclusions": {
+        "ORIGINAL_A2_DIAGNOSTICS_AND_REVIEWED_INPUTS_MISSING": 466
+      },
+      "paired_settled": 0,
+      "result_available": false,
+      "set": "FULL_466"
+    },
+    {
+      "coverage": {
+        "common_forecast_fraction": 0.0,
+        "common_forecast_support": 0,
+        "denominator": 257,
+        "denominator_scope": "FROZEN_REGISTER",
+        "incomplete_common_support": 0,
+        "known_fixture_rows": 257,
+        "missing_fixture_rows": 0,
+        "paired_settled": 0,
+        "paired_settled_fraction": 0.0,
+        "stratum_denominators_complete": true,
+        "supported_unsettled_or_void": 0,
+        "unverified_rows": 257
+      },
+      "eligible": 257,
+      "exclusions": {
+        "ORIGINAL_A2_DIAGNOSTICS_AND_REVIEWED_INPUTS_MISSING": 257
+      },
+      "paired_settled": 0,
+      "result_available": false,
+      "set": "REDUCED_MINIMUM_257"
+    }
+  ],
+  "halt_state_observed": {
+    "action": "HALT",
+    "actor": "Migs Leysa",
+    "created_at": "2026-12-02T12:51:06.838234+00:00",
+    "preserved": true,
+    "reason": "Brian-approved reversible pricing containment pending pricing-only release",
+    "source": "OPERATOR"
+  },
+  "irrecoverable": {
+    "lawful_original_opponent_context_records": 466,
+    "original_a2_diagnostic_payloads": 466,
+    "original_membership_manifest": 1,
+    "original_model_input_digests": 466,
+    "reviewed_input_visibility_records": 466
+  },
+  "limitations": [
+    "Membership is re-derived from stored original first-issue rows, not from an independently attested original ID manifest. Every published count and all four category Brier scores reproduce to 1e-5, but counts are not membership proof.",
+    "No original Agent 2 diagnostic payload is persisted in the database or in the repository archives. The 257/209 and 82/35 labels are the published labels, re-derived with the archived support rules; they are not independently re-verified from original model diagnostics.",
+    "No original model-input digest is stored. The strict reconciliation therefore marks all 466 anchors incomplete before the diagnostic gate.",
+    "The archived 257/209 labels used sum(return_points_won) as the return-count proxy. That proxy was not substituted into the strict module; doing so would violate its contract.",
+    "The restricted tennis_research role is SELECT-only on predictions but lacks SELECT on agent_config_versions and match_version_sources. The frozen evidence join ran as the authorised owner inside a repeatable-read read-only transaction.",
+    "The full and reduced evaluator attempts return no result because no adjusted arm, reviewed input visibility or lawful original opponent context exists. No synthetic or reconstructed inputs were substituted.",
+    "No production deployment, database mutation, supplier spend, provider call, migration, model promotion or HALT change was made."
+  ],
+  "membership": {
+    "independent_membership_manifest_available": false,
+    "match_ids_sha256": "d08d2c81a6627fe06a02b5bb0b60038fa588701bf7d352fefa2e167fc98d8f5c",
+    "match_version_ids_sha256": "950d6e28845861439515cd810ce37759bc335f607223caae5305e35a14fb7c43",
+    "prediction_ids_sha256": "e993eff5c3489300c2c3418e14ee8a4d91578c5d602ac9808634915991a951b3",
+    "roster_sha256": "70839b5f8362901cbe0fb92938b85333972bd3eba779b980a59a045b87a02388"
+  },
+  "module_execution": {
+    "diagnostics_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "exit_code": 0,
+    "module": "sports_edge_tennis.validation.agent2_original_support_reconciliation",
+    "original_strong": {
+      "expected": 82,
+      "located_true": 82,
+      "unknown_flags": 0
+    },
+    "original_strong_disagreement": {
+      "expected": 35,
+      "located_true": 35,
+      "unknown_flags": 0
+    },
+    "private_output_sha256": "131d5c10880a7e4ea71133427f0e69e9a9bb56117c5b995026cbd83c5794c9ba",
+    "reason_counts": {
+      "ORIGINAL_ANCHOR_INCOMPLETE": 466
+    },
+    "rules_sha256": "050dcb11c4b6af03bb02c1f7588be0dffe6c91c1639f26edb5d3339299845e20",
+    "stdout": {
+      "expected_total": 466,
+      "independent_provenance_verified": false,
+      "located": 466,
+      "matrix": {
+        "MET_OLD_MINIMUM": {
+          "FAIL": 0,
+          "PASS": 0,
+          "UNKNOWN": 257
+        },
+        "OTHER": {
+          "FAIL": 0,
+          "PASS": 0,
+          "UNKNOWN": 209
+        },
+        "UNKNOWN": {
+          "FAIL": 0,
+          "PASS": 0,
+          "UNKNOWN": 0
+        }
+      },
+      "original_membership_counts_complete": true,
+      "unlocated": 0
+    }
+  },
+  "published_comparison": {
+    "MINIMUM_SUPPORTED": {
+      "a1_brier": 0.23449474923431915,
+      "a1_brier_matches_1e5": true,
+      "a2_brier": 0.23611286268092227,
+      "a2_brier_matches_1e5": true,
+      "n": 257,
+      "n_matches": true,
+      "published": {
+        "a1_brier": 0.23449,
+        "a2_brier": 0.23611,
+        "n": 257
+      }
+    },
+    "SUBSTANTIAL_DISAGREEMENT": {
+      "a1_brier": 0.22018216539177088,
+      "a1_brier_matches_1e5": true,
+      "a2_brier": 0.23590293360071538,
+      "a2_brier_matches_1e5": true,
+      "n": 253,
+      "n_matches": true,
+      "published": {
+        "a1_brier": 0.22018,
+        "a2_brier": 0.2359,
+        "n": 253
+      }
+    },
+    "WELL_SUPPORTED_AND_DISAGREEMENT": {
+      "a1_brier": 0.25562835333397144,
+      "a1_brier_matches_1e5": true,
+      "a2_brier": 0.23212895137551434,
+      "a2_brier_matches_1e5": true,
+      "n": 35,
+      "n_matches": true,
+      "published": {
+        "a1_brier": 0.25563,
+        "a2_brier": 0.23213,
+        "n": 35
+      }
+    },
+    "WELL_SUPPORTED_BOTH": {
+      "a1_brier": 0.243999038631695,
+      "a1_brier_matches_1e5": true,
+      "a2_brier": 0.23412136132749994,
+      "a2_brier_matches_1e5": true,
+      "n": 82,
+      "n_matches": true,
+      "published": {
+        "a1_brier": 0.244,
+        "a2_brier": 0.23412,
+        "n": 82
+      }
+    }
+  },
+  "recovered_cohort": {
+    "a2_absent": 133,
+    "a2_present": 466,
+    "disagreement_all": 253,
+    "met_old_minimum": 257,
+    "other": 209,
+    "settled": 599,
+    "strong": 82,
+    "strong_disagreement": 35
+  },
+  "safety": {
+    "database": false,
+    "deployment": false,
+    "halt_change": false,
+    "migrations": false,
+    "model_promotion": false,
+    "production": false,
+    "provider_calls": false,
+    "spending": false
+  },
+  "source_revision_at_execution": "f8fb0e1a7b926a7514426c4e3df6b546571f9a59",
+  "version": "A2_ORIGINAL_SUPPORT_RECONCILIATION_20261210",
+  "window": {
+    "as_of": "2026-11-21T03:30:00+00:00",
+    "end": "2026-11-21T00:00:00+00:00",
+    "start": "2026-10-15T00:00:00+00:00"
+  }
+}

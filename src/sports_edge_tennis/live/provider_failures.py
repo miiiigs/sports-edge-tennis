@@ -89,6 +89,10 @@ def _map_kind(normalized: str) -> ProviderFailureClass:
         # unsupported-response-semantics / contract condition, not recognized
         # temporary downtime, so it fails closed.
         return ProviderFailureClass.CONTRACT
+    if normalized == "REQUEST_LIMIT_EXCEEDED":
+        # Deterministic account/request-quota ceiling, not a short cooldown.
+        # Do not retry or open an availability circuit for it.
+        return ProviderFailureClass.CLIENT_ERROR
     if normalized.startswith("HTTP_"):
         remainder = normalized[len("HTTP_") :]
         if remainder.isdigit():

@@ -360,7 +360,12 @@ def evaluate_veto_for_decision(
 
 
 def ensure_veto_audit_ledger(conn: psycopg.Connection) -> None:
-    conn.execute(_AUDIT_DDL)
+    from sports_edge_tennis.ops.runtime_schema_guard import require_objects, verify_existing
+
+    if not verify_existing():
+        conn.execute(_AUDIT_DDL)
+        return
+    require_objects(conn, lane="Veto audit ledger", tables=("decision_veto_audits",))
 
 
 def persist_veto_audit(

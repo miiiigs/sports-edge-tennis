@@ -47,3 +47,9 @@ def test_non_availability_failures_fail_closed(
 def test_http_5xx_is_matched_only_for_real_status_codes() -> None:
     assert pf.classify_provider_failure("HTTP_5XX").failover_eligible is False
     assert pf.classify_provider_failure("HTTP_50").failover_eligible is False
+
+
+def test_request_limit_exceeded_is_not_rate_limit_failover():
+    classified = pf.classify_provider_failure("REQUEST_LIMIT_EXCEEDED")
+    assert classified.failure_class is pf.ProviderFailureClass.CLIENT_ERROR
+    assert classified.failover_eligible is False

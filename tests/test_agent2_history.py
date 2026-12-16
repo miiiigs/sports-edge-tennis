@@ -29,6 +29,9 @@ def _utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0, second
     return datetime(year, month, day, hour, minute, second, tzinfo=UTC)
 
 
+_EARLY = _utc(2024, 1, 1)
+
+
 def _insert_player(conn: psycopg.Connection, name: str) -> int:
     return conn.execute(
         "INSERT INTO players (canonical_name, status) VALUES (%s, 'ACTIVE') RETURNING player_id",
@@ -45,10 +48,11 @@ def _insert_source_id(
 ) -> None:
     conn.execute(
         """
-        INSERT INTO player_source_ids (player_id, source_system, source_player_id)
-        VALUES (%s, %s, %s)
+        INSERT INTO player_source_ids
+            (player_id, source_system, source_player_id, created_at)
+        VALUES (%s, %s, %s, %s)
         """,
-        (player_id, source_system, source_player_id),
+        (player_id, source_system, source_player_id, _EARLY),
     )
 
 
@@ -61,10 +65,21 @@ def _insert_alias(
 ) -> None:
     conn.execute(
         """
-        INSERT INTO player_aliases (player_id, source_system, alias, normalized_alias)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO player_aliases (
+            player_id, source_system, alias, normalized_alias,
+            first_observed_at, created_at, updated_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         """,
-        (player_id, source_system, alias, normalize_person_lookup(alias)),
+        (
+            player_id,
+            source_system,
+            alias,
+            normalize_person_lookup(alias),
+            _EARLY,
+            _EARLY,
+            _EARLY,
+        ),
     )
 
 
@@ -548,7 +563,7 @@ def test_resolver_covers_reviewed_2026_grand_slam_matrix_and_fails_closed_after(
 
     # Unsupported future seasons still fail closed.
     for name, round_code, best_of, qualifying in (
-        ("Australian Open", "R32", 5, False),
+        ("Australian Open", "Q1", 3, True),
         ("Roland Garros", "Q1", 3, True),
         ("Wimbledon", "SF", 5, False),
         ("US Open", "Q1", 3, True),
@@ -2270,3 +2285,150 @@ def test_same_cohort_adversarial_replay_freezes_player_and_population_state():
 
     assert original_match_two.result == altered_match_two.result
     assert original_later.result != altered_later.result
+
+
+# Brian December acceptance review, page 2: real loader + persisted checkpoint.
+# The companion pack's full four-match point history is not available here.
+# This is a structurally equivalent synthetic fixture, not a claim of exact
+# reproduction of his numeric probabilities.
+def _brian_cache_fixture(db, *, initial_pair):
+    from datetime import timedelta
+    p1 = _insert_player(db, "Brian Cache One")
+    p2 = _insert_player(db, "Brian Cache Two")
+    _insert_source_id(db, player_id=p1, source_system="SACKMANN", source_player_id="brian-cache-1")
+    _insert_source_id(db, player_id=p2, source_system="SACKMANN", source_player_id="brian-cache-2")
+    cutoff = _utc(2025, 6, 20, 12)
+    ids = []
+    for index in range(5):
+        observed = cutoff - timedelta(days=6-index)
+        match, _ = _insert_match_shell(
+            db, tournament_name=f"ATP 250 Cache {index}", season_year=2025,
+            tour_scope="ATP_MAIN", competition_tier="ATP_250", surface="HARD",
+            start_date="2025-06-01", end_date="2025-06-30",
+        )
+        ids.append(match)
+        _insert_match_version(
+            db, match_id=match, player_1_id=p1, player_2_id=p2,
+            tour_scope="ATP_MAIN", competition_tier="ATP_250", surface="HARD",
+            round_code="R32", best_of_sets=3, qualifying_flag=False,
+            match_status="COMPLETED", match_start_at=observed-timedelta(hours=3),
+            source_observed_at=observed, as_of=observed,
+        )
+        _insert_result(db, match_id=match, outcome_status="COMPLETED",
+                       winner_side=1, source_observed_at=observed, as_of=observed)
+        if index < 4 or initial_pair:
+            _brian_stat_pair(db, match, p1, p2, observed, (39,36) if index == 4 else (38,38))
+    return cutoff, ids[-1], p1, p2
+
+
+def _brian_stat_pair(db, match, p1, p2, clock, wins):
+    for player, own, opposing in ((p1, wins[0], wins[1]), (p2, wins[1], wins[0])):
+        _insert_stat(db, match_id=match, player_id=player,
+                     source_record_id=f"brian-{match}-{player}-{clock.isoformat()}",
+                     source_observed_at=clock, as_of=clock,
+                     service_points_played=60, first_serve_points_won=own-15,
+                     second_serve_points_won=15, return_points_won=60-opposing)
+
+
+def test_brian_late_points_checkpoint_matches_clean_reference(db, migrated_postgres):
+    _check_brian_checkpoint_change(db, migrated_postgres, "late")
+
+
+def test_brian_revised_points_checkpoint_matches_clean_reference(db, migrated_postgres):
+    _check_brian_checkpoint_change(db, migrated_postgres, "revision")
+
+
+def test_brian_withdrawn_result_checkpoint_matches_clean_reference(db, migrated_postgres):
+    _check_brian_checkpoint_change(db, migrated_postgres, "withdrawal")
+
+
+def _check_brian_checkpoint_change(db, migrated_postgres, change):
+    from datetime import timedelta
+    from sports_edge_tennis.agents.agent2_hierarchical_markov import DEFAULT_CONFIG, predict
+    from sports_edge_tennis.runner.inputs import build_agent2_history_snapshot
+    from sports_edge_tennis.runner.live_model_cache import (
+        AGENT2_CACHE_KEY, decode_agent2_snapshot, load_checkpoint,
+    )
+
+    # db is the disposable migrated test database. Its shared reset fixture
+    # does not clear this derived checkpoint table.
+    db.execute("DELETE FROM live_model_state_checkpoints WHERE checkpoint_key = %s", (AGENT2_CACHE_KEY,))
+    cutoff, match, p1, p2 = _brian_cache_fixture(db, initial_pair=change != "late")
+    before = build_agent2_history_snapshot(db, cutoff)
+    saved = load_checkpoint(db, checkpoint_key=AGENT2_CACHE_KEY,
+                            model_version=DEFAULT_CONFIG.model_version,
+                            feature_version=DEFAULT_CONFIG.feature_version)
+    assert saved is not None and saved.checkpoint_cutoff == cutoff
+    assert decode_agent2_snapshot(saved.payload) == before
+    for player in (p1,p2):
+        state = before.players[player]
+        n = 4 if change == "late" else 5
+        assert state.prior_usable_matches == n
+        assert state.overall_serve_points_played == state.overall_return_points_played == n*60
+    target = _historical_match(match_id=99999, player_1_id=p1, player_2_id=p2)
+    earlier = predict(build_prediction_request_from_snapshot(target, before, prediction_as_of=cutoff))
+    assert earlier.prediction_status == ("ABSTAINED" if change == "late" else "PREDICTED")
+
+    effective = cutoff + timedelta(minutes=15)
+    if change == "withdrawal":
+        _insert_result(db, match_id=match, outcome_status="CANCELLED", winner_side=None,
+                       source_observed_at=effective, as_of=effective)
+    else:
+        _brian_stat_pair(db, match, p1, p2, effective, (39,36) if change == "late" else (33,45))
+    later = cutoff + timedelta(minutes=30)
+    clean = build_history_snapshot(load_agent2_history(db, cutoff=later), cutoff=later)
+    expected = predict(build_prediction_request_from_snapshot(target, clean, prediction_as_of=later))
+    n = 4 if change == "withdrawal" else 5
+    assert expected.prediction_status == ("ABSTAINED" if change == "withdrawal" else "PREDICTED")
+    assert clean.players[p1].prior_usable_matches == clean.players[p2].prior_usable_matches == n
+    assert clean.players[p1].overall_serve_points_played == clean.players[p2].overall_return_points_played == n*60
+    if change == "revision":
+        assert expected.selection_side != earlier.selection_side
+    # Reconnect before using persisted cache; no process-local state is shared.
+    with psycopg.connect(migrated_postgres, autocommit=True) as reopened:
+        saved = load_checkpoint(reopened, checkpoint_key=AGENT2_CACHE_KEY,
+                                model_version=DEFAULT_CONFIG.model_version,
+                                feature_version=DEFAULT_CONFIG.feature_version)
+        assert saved is not None and saved.checkpoint_cutoff == cutoff
+        cached = build_agent2_history_snapshot(reopened, later)
+        saved = load_checkpoint(reopened, checkpoint_key=AGENT2_CACHE_KEY,
+                                model_version=DEFAULT_CONFIG.model_version,
+                                feature_version=DEFAULT_CONFIG.feature_version)
+        assert saved is not None and saved.checkpoint_cutoff == later
+        assert decode_agent2_snapshot(saved.payload) == cached
+    actual = predict(build_prediction_request_from_snapshot(target, cached, prediction_as_of=later))
+    print(f"BRIAN_A2 {change}: before={earlier.player_1_probability} cached={actual.player_1_probability} clean={expected.player_1_probability} cached_counts={[cached.players[p].prior_usable_matches for p in (p1,p2)]}", flush=True)
+    assert cached == clean
+    assert actual == expected
+    restarted_cutoff = later + timedelta(minutes=1)
+    with psycopg.connect(migrated_postgres, autocommit=True) as reopened:
+        restarted = build_agent2_history_snapshot(reopened, restarted_cutoff)
+        reference = build_history_snapshot(load_agent2_history(reopened, cutoff=restarted_cutoff), cutoff=restarted_cutoff)
+    assert restarted == reference == clean
+
+
+def test_brian_madrid_repeated_hour_uses_absolute_instants():
+    from zoneinfo import ZoneInfo
+    from sports_edge_tennis.runner.agent2_live_snapshot import advance_agent2_history_snapshot
+    madrid = ZoneInfo("Europe/Madrid")
+    observed = datetime(2026,10,25,2,45,tzinfo=madrid,fold=0)
+    cutoff = datetime(2026,10,25,2,10,tzinfo=madrid,fold=1)
+    rows = tuple(_stat_row(
+        match_stat_observation_id=i, player_id=i,
+        source_observed_at=observed, as_of=observed,
+        service_points_played=60, first_serve_points_won=24,
+        second_serve_points_won=15,
+    ) for i in (1,2))
+    observation = _historical_match(
+        match_id=1, player_1_id=1, player_2_id=2,
+        result_source_observed_at=observed, result_as_of=observed,
+        stat_rows=rows,
+    )
+    assert observation.visibility_cohort == _utc(2026,10,25,0,45)
+    madrid_full = build_history_snapshot([observation], cutoff=cutoff)
+    utc_full = build_history_snapshot([observation], cutoff=_utc(2026,10,25,1,10))
+    assert madrid_full == utc_full
+    assert utc_full.players[1].prior_usable_matches == 1
+    assert not build_history_snapshot([observation], cutoff=observed).players
+    empty = build_history_snapshot([], cutoff=observed)
+    assert advance_agent2_history_snapshot(empty,[observation],cutoff=cutoff) == utc_full

@@ -1,0 +1,210 @@
+{
+  "document": "Tennis production security acceptance and controlled runner cutover",
+  "executed_at_utc": "2026-12-08T03:55:00Z",
+  "repository": "https://github.com/miiiigs/sports-edge-tennis",
+  "roadmap": "https://trello.com/c/wDK0Jshu",
+  "operator": {
+    "railway_account": "Migs Leysa (jmh.leysa@gmail.com)",
+    "github_account": "miiiigs",
+    "delegation": "Brian -> Miguel (release ownership and controlled production acceptance)"
+  },
+  "binding": {
+    "railway_project": "c8eda2f4-0b73-43e3-a9e4-186e9e2b4190",
+    "railway_environment": "6b70ae97-9b39-45c8-91d0-3ff0d8657ce4",
+    "database_service": "Postgres-Sdqz",
+    "database_service_id": "51139141-be90-4811-9726-54529f506c31",
+    "database_name": "railway",
+    "server_version": "18.6 (Debian 18.6-1.pgdg13+2)",
+    "system_identifier": 7682725502941614145,
+    "database_size_bytes_at_start": 925898431,
+    "public_tables_at_start": 56,
+    "public_tables_after_cutover": 56,
+    "deployed_runner_before": {
+      "service": "tennis-live-runner",
+      "service_id": "4bf96d81-43e4-4a25-b162-cf20d86ce63b",
+      "commit": "ad65894f553d550d647341bf601e1ef92851b95a",
+      "branch": "fix/tennis-aligned-five-day-rolling-20261028",
+      "deployment_status": "CRASHED",
+      "cron": "0 * * * *",
+      "crash_cause": "IMPLEMENTATION_FAILED: PublicationError: publication halted by control state"
+    }
+  },
+  "halt": {
+    "events_total": 1,
+    "halt_events": 1,
+    "enable_events": 0,
+    "halt_event": {
+      "id": 1,
+      "action": "HALT",
+      "source": "OPERATOR",
+      "reason": "Brian-approved reversible pricing containment pending pricing-only release",
+      "actor": "Migs Leysa",
+      "created_at": "2026-12-02T12:51:06.838234+00:00"
+    },
+    "decisions_published": 610,
+    "max_published_at": "2026-12-01T16:02:09.540899+00:00",
+    "publications_at_or_after_halt": 0,
+    "preserved_through_cutover": true
+  },
+  "candidates": [
+    {
+      "pr": 456,
+      "head": "64239aca62b35f2cd87a7c5fceb08c0594139fa8",
+      "base": "review/dec03-fixture-integrity-base",
+      "ci": {"postgres-foundation": "SUCCESS", "runner-rollback-build-review": "SUCCESS", "gitguardian": "SUCCESS"},
+      "decision": "ACCEPTED"
+    },
+    {
+      "pr": 451,
+      "head": "b7decde11f8ddbd13e28f45f73409a2a6330008b",
+      "base": "review/dec04-surface-alias-integrated",
+      "ci": {"postgres-chromium": "SUCCESS", "postgres-foundation": "SUCCESS", "runner-rollback-build-review": "SKIPPED", "gitguardian": "FAILURE"},
+      "contains_pr456_head": true,
+      "decision": "BLOCKED - failing security (secret scanning) gate; not merged or deployed"
+    }
+  ],
+  "backup": {
+    "method": "pg_dump 18.6 custom format (-Fc -Z 6) executed inside the Postgres-Sdqz container over the unix socket with default_transaction_read_only=on",
+    "plaintext_bytes": 126217551,
+    "plaintext_sha256": "f5263aac32b8a533ff57cfe74d2ec23df216b6cef118e77886118942f3e8b77d",
+    "container_to_local_checksum_match": true,
+    "encryption": "AES-256-GCM (12-byte IV, 16-byte tag, 1 MiB chunks)",
+    "encrypted_bytes": 126217587,
+    "encrypted_sha256": "cf8e616f3e4b44c1fdc55564c7b17f5cc633d1993151fa8632a6384d4b869965",
+    "key_fingerprint_sha256": "41d3c248a5dfd86715169f2f40b4a85f9899513508d9d6357464191f10004345",
+    "decrypt_roundtrip_matches_plaintext": true,
+    "off_host_custody": {
+      "store": "Railway private object bucket tennis-prod-backup-custody",
+      "bucket_id": "b873918e-47a9-46bf-949d-2a0a569a3cf3",
+      "region": "ams",
+      "object_key": "production/2026-12-08/tennis_prod_railway_20261208.dump.aes256gcm",
+      "readback_sha256_matches_local": true
+    },
+    "plaintext_removed_from_database_host": true,
+    "credentials_on_command_line": false,
+    "production_restore_performed": false
+  },
+  "restore_rehearsal": {
+    "target": "isolated container tennis_pg18_lab (PostgreSQL 18.7), database tennis_restore",
+    "source_dump_sha256": "f5263aac32b8a533ff57cfe74d2ec23df216b6cef118e77886118942f3e8b77d",
+    "tables": 56,
+    "structural_objects_compared": 1218,
+    "structural_objects_identical": 1218,
+    "columns_fingerprint_match": true,
+    "constraints_fingerprint_match": true,
+    "triggers_fingerprint_match": true,
+    "indexes_fingerprint_match": true,
+    "functions_fingerprint_match": true,
+    "views_fingerprint_match": true,
+    "rows_production_snapshot": 2170940,
+    "rows_restored": 2170167,
+    "row_drift_tables": 17,
+    "row_drift_all_equals_post_dump_inserts": true,
+    "row_drift_examples": {
+      "predictions": {"delta": 279, "rows_created_after_dump": 279},
+      "odds_snapshots": {"delta": 112, "rows_created_after_dump": 112},
+      "match_versions": {"delta": 101, "rows_created_after_dump": 101},
+      "ingest_runs": {"delta": 63, "rows_created_after_dump": 63}
+    },
+    "halt_continuity": {"exact_halt_events": 1, "enable_events": 0, "identical_to_production": true},
+    "checkpoints_restored": 2,
+    "append_only_guards_present": 51,
+    "immutability_rejections_verified": [
+      "predictions.update", "predictions.delete", "decisions.update", "decisions.delete",
+      "odds_snapshots.update/delete", "raw_odds_observations.update/delete",
+      "publication_control_events.update/delete", "match_stat_observations.update/delete",
+      "model_identity_bridge_events.update/delete"
+    ],
+    "note": "decision_settlements has no append-only trigger; mutation is blocked by the role grants (verified as tennis_app: 42501)"
+  },
+  "roles": {
+    "created": ["tennis_owner", "tennis_app", "tennis_research", "tennis_dashboard"],
+    "ownership_statements": 72,
+    "app_table_grants": {"SELECT": 57, "INSERT": 52, "UPDATE": 8, "DELETE": 1},
+    "app_session": {"default_transaction_read_only": "off", "statement_timeout": "1min", "idle_in_transaction_session_timeout": "2min"},
+    "research_grants": {"SELECT": 26},
+    "research_session": {"default_transaction_read_only": "on", "statement_timeout": "30s"},
+    "dashboard_grants": {"SELECT": 25},
+    "dashboard_session": {"default_transaction_read_only": "on", "statement_timeout": "15s"},
+    "app_column_level": {
+      "publication_control_events": ["action", "source", "reason", "created_at"],
+      "oddspapi_request_ledger_update": ["attempt_status", "http_status", "error_kind", "retry_sequence"]
+    },
+    "app_lock_only_tables": ["manager_consensus_results"],
+    "authenticated_connection_assertions": 33,
+    "all_assertions_pass": true
+  },
+  "role_corrections_found_in_production": [
+    "decisions insert trigger locks manager_consensus_results FOR UPDATE (needs lock privilege, not mutation)",
+    "Type B ledger (type_b_scan_runs, type_b_value_signals) was absent from the INSERT matrix",
+    "decision_close_evidence and decision_veto_audits were absent from the INSERT matrix",
+    "oddspapi_request_ledger finalisation needs a four-column UPDATE",
+    "runtime DDL remained in the Type B, CLV close-evidence and Veto audit lanes"
+  ],
+  "zero_ddl_runtime": {
+    "guarded_lanes": ["type_b", "decision_close_evidence", "decision_veto_audits", "shadow_strategy", "live_model_state_checkpoints"],
+    "verified_against_production_as_tennis_app": true,
+    "new_tables_during_cycles": 0,
+    "public_tables_unchanged": true
+  },
+  "preflight": {
+    "revision": "64239aca62b35f2cd87a7c5fceb08c0594139fa8",
+    "role": "tennis_app",
+    "sentinels": {
+      "quarter_kelly": true, "publication_control": true, "model_identity_bridge": true,
+      "strict_manager_v2": true, "prediction_abstention": true,
+      "tournament_identity_corrections": true, "provider_fixture_metadata": true,
+      "a3_support_diagnostics": true, "model_checkpoint": true, "oddspapi_ledger": true
+    },
+    "sentinels_ready": true,
+    "reference_data_ready": true,
+    "runtime_role_restricted": true,
+    "halt_confirmed": true,
+    "halt_window_ready": true,
+    "publications_at_or_after_halt": 0,
+    "provider_calls": 0,
+    "review_prerequisites_ready": true,
+    "startup_ddl_free_verified": false,
+    "full_schema_equivalence_verified": false,
+    "release_authorized": false
+  },
+  "deployments": [
+    {"id": "0b73e4a5-34c4-4a6e-8399-41a32a322d3e", "commit": "64239aca", "status": "SUCCESS", "result": "cycle failed: manager_consensus_results lock privilege"},
+    {"id": "b5929c39-d02f-45f8-911f-8606b3a86dbe", "commit": "64239aca", "status": "SUCCESS", "result": "cycle failed: runtime DDL type_b_scan_runs"},
+    {"id": "37d95670-16b4-474b-8e85-2b3c48a1a982", "commit": "a7e0433", "status": "SUCCESS", "result": "cycle failed: type_b INSERT privilege"},
+    {"id": "2a11fb05-6d41-47f9-837b-2d4f82e34d7a", "commit": "f522688", "status": "SUCCESS", "result": "cycle exited 0 (verified twice)"},
+    {"id": "8397116e-d8da-424e-9d41-dee61fd0736c", "commit": "c2556ad", "status": "SKIPPED", "result": "ops/tests-only delta; runtime image unchanged"}
+  ],
+  "runs": [
+    {"id": "62d58daf-29b9-49f0-9f24-8e9158b47169", "status": "CRASHED", "duration_s": 240, "cause": "manager_consensus_results lock privilege"},
+    {"id": "0faea1e7-ccfb-4d3a-90d5-e6987055353b", "status": "CRASHED", "duration_s": 153, "cause": "runtime DDL type_b_scan_runs"},
+    {"id": "ba5ea5de-e861-4946-b220-fe479ea108c9", "status": "CRASHED", "duration_s": 154, "cause": "type_b INSERT privilege"},
+    {"id": "6849640a-5373-471b-ba42-94d794079d48", "status": "CRASHED", "duration_s": 165, "cause": "runtime DDL decision_close_evidence"},
+    {"id": "728b204f-aeea-4b79-81a7-edc5e33d459b", "status": "EXITED", "exit": 0, "duration_s": 157, "health": "WARNING/FRESH errors=0"},
+    {"id": "1033e72d-72fb-433b-9e07-53b3e03f1bc5", "status": "EXITED", "exit": 0, "duration_s": 150, "health": "WARNING/FRESH errors=0"}
+  ],
+  "cycle_acceptance": {
+    "terminal_health": "LIVE_OPERATIONAL_HEALTH status=WARNING freshness=FRESH completed_runs=3 targets=90 errors=0",
+    "terminal_reason": "NORMAL_RETURN",
+    "exit_code": 0,
+    "prediction_runs_persisted": [3190, 3191, 3192],
+    "decisions_persisted": {"3190": 68, "3191": 14, "3192": 8},
+    "fixture_ingestion": "ingest_runs advanced to 139415; latest PARTIAL at 2026-12-08T03:33:16Z",
+    "checkpoints_written": true,
+    "settlement": "idempotent (decision_settlements unchanged at 719; SETTLEMENT_EQUIVALENT_RESULT only)",
+    "request_budget": "ODDSPAPI_BUDGET_BLOCKED oddspapi_cycle_budget_exceeded planned=7 worst_case=7 limit=5 (fail-closed, zero spend)",
+    "ledger_writes": "reserve+finalise verified; latest SUCCESS HTTP 200 DISCOVERY",
+    "publications": 0,
+    "publication_halt_preserved": true
+  },
+  "unresolved_gates": [
+    "PR451 b7decde has a failing GitGuardian gate; not released.",
+    "Dashboard cannot move to tennis_dashboard while auth.py creates sports_edge_auth schema/tables and writes sessions at runtime; needs an owner-provisioned auth schema plus a separate auth writer role.",
+    "Validation runner and history-refresh dispatcher cannot move to a restricted role while history_refresh_resilient.py performs runtime DDL.",
+    "Per-cycle OddsPapi budget blocks qualification odds (planned 7 > limit 5), so no sharp reference and no BET candidates this cycle; bookmaker acceptance could not be completed.",
+    "The shared postgres superuser credential is still referenced by ~20 services including resident replay/probe services, and was disclosed in a local operator log during this session; coordinated rotation not performed.",
+    "Ten retired/never-deployed services remain credential-bound; they are stopped and were not restarted.",
+    "No merge to main was performed: main is 322 commits behind and PR456 targets a review base branch.",
+    "No model promotion or customer publication was attempted or authorised."
+  ]
+}

@@ -34,6 +34,19 @@ AGENTS = (A1, A2, A3)
 SHARP = SharpReferenceSpec(source_system="SHARP", bookmaker_code="PINNACLE")
 
 
+@pytest.fixture(autouse=True)
+def _publication_enabled_for_isolated_tests(db):
+    """Publication is fail-closed; authorise these isolated market tests."""
+    from sports_edge_tennis.publication_control import enable_publication
+
+    enable_publication(
+        db,
+        actor="test-harness",
+        reason="isolated market acceptance",
+        created_at=datetime(2000, 1, 1, tzinfo=timezone.utc),
+    )
+
+
 def _utc(hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 8, 23, hour, minute, tzinfo=timezone.utc)
 
@@ -648,7 +661,9 @@ def test_edge_below_threshold(db: psycopg.Connection):
 # --- PIT ---
 
 
-def test_historical_replay_pit(db: psycopg.Connection):
+def test_historical_replay_pit(db: psycopg.Connection, monkeypatch):
+    # Historical evaluation is not a new customer publication.
+    monkeypatch.setenv("TENNIS_VALIDATION_MODE", "1")
     as_of = _utc_year(2025, 10, 0)
     run_id, match_id, _ = _setup_consensus(db, prob="0.60", as_of=as_of)
     decision_as_of = _utc_year(2025, 10, 45)
@@ -664,6 +679,7 @@ def test_historical_replay_pit(db: psycopg.Connection):
         sharp_reference=SHARP,
     )
     assert outcome.qualified_bet_count == 1
+    assert db.execute("SELECT decision_status::text, published_at FROM decisions WHERE prediction_run_id=%s", (run_id,)).fetchone() == ("BET", None)
 
 
 def test_decision_as_of_before_run_as_of_rejects(db: psycopg.Connection):

@@ -1,0 +1,97 @@
+{
+  "acceptance_date": "2026-12-07",
+  "base_review_head": "282e4aa4ab58ec60ab163ea1b16d8306d4774dfa",
+  "central_halt_correction": "bfcd8cb3d27c57811470e9d2fd862d4392b1e698",
+  "dashboard_rollback_floor": "3ca20c2f853c1d8c4f42b932cdb6efb0484b33c0",
+  "database": {
+    "engine": "PostgreSQL",
+    "version": "18.1",
+    "isolation": "standalone local cluster on 127.0.0.1:55458",
+    "production_data_used": false,
+    "manifest": "PR456 0001-0022",
+    "migrations": 22,
+    "tables": 43
+  },
+  "security_acceptance": {
+    "tests_passed": 3,
+    "tests_failed": 0,
+    "seconds": 8.95,
+    "denial_assertions_passed": 22,
+    "preflight": {
+      "sentinels_ready": true,
+      "runtime_role_restricted": true,
+      "reference_data_ready": true,
+      "halt_window_ready": true,
+      "release_authorized": false,
+      "startup_ddl_free_verified": false,
+      "full_schema_equivalence_verified": false
+    },
+    "halt_helper_under_app_login": true,
+    "enable_denied": true,
+    "operator_halt_impersonation_denied": true,
+    "direct_enable_with_actor_denied": true,
+    "direct_operator_halt_without_actor_check_violation": true,
+    "research_role_reads": true,
+    "research_writes_denied": true,
+    "dashboard_reads": true,
+    "dashboard_writes_denied": true
+  },
+  "pr444_census_role": {
+    "read_only_selected_schema": true,
+    "statement_timeout": "30s",
+    "writes_or_migrations": false,
+    "tables_verified": [
+      "match_versions",
+      "matches",
+      "tournament_editions",
+      "odds_snapshots",
+      "raw_odds_observations",
+      "match_source_ids",
+      "tournament_source_ids",
+      "predictions",
+      "prediction_runs"
+    ]
+  },
+  "backup_rehearsal": {
+    "checks_passed": 13,
+    "checks_total": 13,
+    "tables": 43,
+    "rows": 33,
+    "dump_bytes": 289026,
+    "dump_sha256": "e7b3ad32be3ab814aa8b6a677ff6d9f9b91849c6176d25d7f6e5b1333a42ff75",
+    "dump_seconds": 0.371,
+    "restore_seconds": 0.984,
+    "halt_continuity": true,
+    "immutability_enforced": true,
+    "preflight_after_restore_ready": true,
+    "evidence_file": "docs/research/evidence/security_backup_rehearsal_pr456_pg18_20261207.json",
+    "evidence_sha256": "77401c7aaea054f7faf62fce8477cca89f8b5f05e3849445cff3fee382a4e003"
+  },
+  "full_suite": {
+    "passed": 2450,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 1155.32
+  },
+  "service_inventory": {
+    "unique_service_instances": 26,
+    "listed_21_derivation": "20 repository application services + tennis-identity-backfill-executor",
+    "database_bound_consumers_19": true,
+    "bound_consumers_with_active_or_direct_db_path": 9,
+    "bound_consumers_retired_or_never_deployed": 10,
+    "metadata_file": "docs/research/evidence/railway_service_inventory_metadata_20261207.json",
+    "metadata_sha256": "ac39e84de9e46f6805c3291353bab27359bf8a2d343b14677d53a7b51610575b",
+    "variable_values_retrieved": false
+  },
+  "restrictions_honored": {
+    "production_backup_or_restore": false,
+    "production_role_creation_or_ownership_transfer": false,
+    "credential_rotation": false,
+    "service_deletion": false,
+    "deployment": false,
+    "worker_starts": false,
+    "supplier_requests": false,
+    "production_migrations": false,
+    "halt_changes": false
+  }
+}

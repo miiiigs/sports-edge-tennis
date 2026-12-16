@@ -1,0 +1,3 @@
+# Versioned development revision — 30 November 2026
+
+The V1 evaluation source manifest and frozen registry remain unchanged. PR401 initially modified frozen registry and paired audit; those files are restored byte-for-byte. V2 paired qualification is separate and used in the isolated rehearsal; the legacy audit is retained for reproducibility, not certified operational acceptance. Supplemental reporting adds Brian's 200-settlement checkpoint without changing the V1 policy. No evidence or forecast is reclassified, and no production caller is switched by this revision. V2 integration requires verified actual forecast locks, approved tournament/edition/identity lineage, independent receipts and review. Automated tests are not actual market acquisition evidence.
