@@ -1,0 +1,105 @@
+name: Dec16 isolated candidate and rollback wheel acceptance
+
+on:
+  push:
+    branches: [review/dec16-release-boundary-reconciliation]
+    paths: ['.github/workflows/dec16-release-wheel-review.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exact-source-wheel:
+    if: github.ref == 'refs/heads/review/dec16-release-boundary-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: candidate
+            revision: 41ab593688671f4dab11b149f85a6a98631f24b8
+          - lane: rollback
+            revision: ff810f04d725fe7c98ddf246c6e847ad29778d84
+    steps:
+      - name: Checkout immutable source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.revision }}
+          path: source
+          persist-credentials: false
+      - name: Checkout candidate dependency constraints
+        uses: actions/checkout@v4
+        with:
+          ref: 41ab593688671f4dab11b149f85a6a98631f24b8
+          path: constraints
+          persist-credentials: false
+          sparse-checkout: ops/validation/runner_release_review_constraints.txt
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build and inspect exact wheel
+        shell: bash
+        env:
+          EXPECTED_REVISION: ${{ matrix.revision }}
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = "$EXPECTED_REVISION"
+          test -z "$(git -C source status --porcelain)"
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          export SOURCE_DATE_EPOCH="$(git -C source show -s --format=%ct HEAD)"
+          {
+            echo "lane=$LANE"
+            echo "revision=$(git -C source rev-parse HEAD)"
+            echo "tree=$(git -C source rev-parse HEAD^{tree})"
+            echo "source_date_epoch=$SOURCE_DATE_EPOCH"
+            python --version
+            python -m pip --version
+          } | tee evidence/source.txt
+          python -m pip wheel ./source --no-deps --wheel-dir evidence
+          (cd evidence && sha256sum *.whl | tee SHA256SUMS.txt)
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheels = list(Path("evidence").glob("sports_edge_tennis-*.whl"))
+          assert len(wheels) == 1, wheels
+          required = {
+              "sports_edge_tennis/dashboard/static/dashboard.css",
+              "sports_edge_tennis/dashboard/static/dashboard.js",
+              "sports_edge_tennis/dashboard/templates/base.html",
+              "sports_edge_tennis/dashboard/templates/history.html",
+              "sports_edge_tennis/dashboard/templates/performance.html",
+              "sports_edge_tennis/dashboard/templates/today.html",
+          }
+          with ZipFile(wheels[0]) as wheel:
+              assert wheel.testzip() is None
+              missing = required - set(wheel.namelist())
+              assert not missing, missing
+          print("wheel integrity and 6 dashboard assets: PASS")
+          PY
+      - name: Install wheel under shared dependency constraints; import only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/release-venv"
+          py="$RUNNER_TEMP/release-venv/bin/python"
+          constraints="$GITHUB_WORKSPACE/constraints/ops/validation/runner_release_review_constraints.txt"
+          "$py" -m pip install -c "$constraints" evidence/*.whl
+          "$py" -m pip check | tee evidence/pip-check.txt
+          "$py" -m pip freeze | tee evidence/pip-freeze.txt
+          grep -v '^#' "$constraints" | sort > "$RUNNER_TEMP/expected-pins.txt"
+          grep -vi '^sports.edge.tennis' evidence/pip-freeze.txt | sort > "$RUNNER_TEMP/actual-pins.txt"
+          diff -u "$RUNNER_TEMP/expected-pins.txt" "$RUNNER_TEMP/actual-pins.txt"
+          cd "$RUNNER_TEMP"
+          env -u DATABASE_URL -u TENNIS_DATABASE_URL -u API_TENNIS_API_KEY -u ODDSPAPI_API_KEY -u PINNAPI_KEY -u SPORTRADAR_TENNIS_API_KEY "$py" -I -c 'from sports_edge_tennis.live import production_batch; assert callable(production_batch.main); print("runner import OK")' | tee "$GITHUB_WORKSPACE/evidence/import.txt"
+          echo "SOURCE BUILD ONLY; no hosted image, database, runner invocation, supplier request or live rollback certified" | tee -a "$GITHUB_WORKSPACE/evidence/import.txt"
+      - name: Retain verified wheel and receipts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dec16-${{ matrix.lane }}-${{ matrix.revision }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
