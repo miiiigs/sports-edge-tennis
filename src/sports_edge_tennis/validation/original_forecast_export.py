@@ -34,6 +34,7 @@ from sports_edge_tennis.validation.manager_abc_first_issue_ablation import (
     CODES, _utc,
 )
 from sports_edge_tennis.validation.recent_product_account import oriented_p1
+from sports_edge_tennis.validation.manager_c_original_source import research_snapshot
 
 VERSION = "VERSION_BOUND_ORIGINAL_FORECAST_EXPORT_V1"
 NEUTRAL_SCHEMA_VERSION = 1
@@ -578,10 +579,7 @@ def _load_fixture_records(
         "min_active_agent_probability", "created_at",
     )
     records: dict[int, dict[str, Any]] = {}
-    with conn.transaction():
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        conn.execute("SELECT set_config('statement_timeout', %s, true)", ("60s",))
-        conn.execute("SELECT set_config('lock_timeout', '3s', true)")
+    with research_snapshot(conn, timeout_seconds=60):
 
         def version_query(rows) -> dict[int, dict[str, Any]]:
             return {int(row[0]): dict(zip(version_columns, row)) for row in rows}
@@ -634,7 +632,7 @@ def _load_fixture_records(
         issue_versions: dict[int, dict[str, Any]] = {}
         if first_runs:
             issue_ids = sorted(first_runs)
-            issue_cutoffs = [first_runs[mid]["prediction_finalized_at"]
+            issue_cutoffs = [first_runs[mid]["as_of"]
                              for mid in issue_ids]
             issue_versions = {
                 int(row[0]): dict(zip(version_columns, row[1:]))
@@ -680,9 +678,9 @@ def _load_fixture_records(
                 FROM predictions
                 WHERE (prediction_run_id, match_id) IN (
                     SELECT * FROM unnest(%s::bigint[], %s::bigint[]))
-                  AND experiment_id IS NULL
+                  AND experiment_id IS NULL AND created_at <= %s
                 ORDER BY match_id, agent_code, prediction_id
-            """, (pair_run_ids, pair_ids)).fetchall():
+            """, (pair_run_ids, pair_ids, as_of)).fetchall():
                 key = (int(row[0]), int(row[12]))
                 predictions_by_pair[key].append(dict(zip((
                     "match_id", *prediction_columns), row)))
@@ -696,7 +694,8 @@ def _load_fixture_records(
                 FROM manager_consensus_results
                 WHERE (prediction_run_id, match_id) IN (
                     SELECT * FROM unnest(%s::bigint[], %s::bigint[]))
-            """, (pair_run_ids, pair_ids)).fetchall():
+                  AND created_at <= %s
+            """, (pair_run_ids, pair_ids, as_of)).fetchall():
                 key = (int(row[0]), int(row[12]))
                 if key in manager_by_pair:
                     raise ValueError("duplicate Manager result")
@@ -719,8 +718,9 @@ def _load_fixture_records(
                 FROM prediction_feature_snapshots
                 WHERE (prediction_run_id, match_id) IN (
                     SELECT * FROM unnest(%s::bigint[], %s::bigint[]))
+                  AND created_at <= %s
                 ORDER BY match_id, prediction_feature_snapshot_id
-            """, (pair_run_ids, pair_ids)).fetchall():
+            """, (pair_run_ids, pair_ids, as_of)).fetchall():
                 key = (int(row[0]), int(row[3]))
                 snapshots_by_pair[key].append(dict(zip((
                     "match_id", *snapshot_columns), row)))
@@ -821,17 +821,41 @@ def _load_fixture_records(
             }
     return records
 
-def _fixtures_for_runs(conn: psycopg.Connection, run_ids: list[int]) -> list[int]:
+def _fixtures_for_runs(
+    conn: psycopg.Connection, run_ids: list[int], *, as_of: datetime,
+) -> list[int]:
+    """Resolve every requested run at the declared export cutoff.
+
+    A missing or ineligible named run is an incomplete cohort declaration,
+    not permission to silently narrow the supplied population.
+    """
+    requested = sorted(set(int(value) for value in run_ids))
+    as_of = _utc(as_of)
+    eligible = {
+        int(row[0]) for row in conn.execute("""
+            SELECT prediction_run_id
+            FROM prediction_runs
+            WHERE prediction_run_id = ANY (%s)
+              AND run_status = 'COMPLETED'
+              AND experiment_id IS NULL
+              AND prediction_contract_version = 'predictive_agent_result_v1'
+              AND prediction_finalized_at IS NOT NULL
+              AND prediction_finalized_at <= %s
+              AND as_of <= %s AND created_at <= %s
+        """, (requested, as_of, as_of, as_of)).fetchall()
+    }
+    unavailable = sorted(set(requested) - eligible)
+    if unavailable:
+        raise ValueError(f"requested run missing or not eligible at cutoff: {unavailable}")
     rows = conn.execute("""
-        SELECT DISTINCT t.match_id
-        FROM prediction_run_targets t
-        JOIN prediction_runs pr USING (prediction_run_id)
-        WHERE t.prediction_run_id = ANY (%s)
-          AND pr.run_status = 'COMPLETED'
-          AND pr.experiment_id IS NULL
-        ORDER BY t.match_id
-    """, (sorted(set(int(value) for value in run_ids)),)).fetchall()
-    return [int(row[0]) for row in rows]
+        SELECT prediction_run_id, match_id
+        FROM prediction_run_targets
+        WHERE prediction_run_id = ANY (%s) AND created_at <= %s
+        ORDER BY prediction_run_id, match_id
+    """, (requested, as_of)).fetchall()
+    # A verified zero-target run contributes zero fixtures; its ID remains in
+    # the declared population reference. Only an entirely empty roster fails.
+    return sorted({int(row[1]) for row in rows})
 
 
 def run(
@@ -844,21 +868,24 @@ def run(
     arms: Mapping[str, Any],
     population_evidence_ref: str | None = None,
 ) -> dict[str, Any]:
-    if fixture_ids is None:
-        if not run_ids:
-            raise ValueError("fixture_ids or run_ids required")
-        fixture_ids = _fixtures_for_runs(conn, run_ids)
-        if population_evidence_ref is None:
-            population_evidence_ref = (
-                "production_prediction_run_targets:run_ids="
-                + ",".join(str(value) for value in sorted(set(map(int, run_ids))))
-                + f":as_of={_iso(_utc(as_of))}:completed_non_experiment_runs"
-            )
-    if not fixture_ids:
-        raise ValueError("no fixtures in export roster")
-    if not population_evidence_ref or not str(population_evidence_ref).strip():
-        raise ValueError("population_evidence_ref required")
-    records = _load_fixture_records(conn, fixture_ids, as_of)
+    # Resolve the declared roster and read its original records in one snapshot.
+    # The native helper also safely reuses an existing read-only snapshot.
+    with research_snapshot(conn, timeout_seconds=60):
+        if fixture_ids is None:
+            if not run_ids:
+                raise ValueError("fixture_ids or run_ids required")
+            fixture_ids = _fixtures_for_runs(conn, run_ids, as_of=as_of)
+            if population_evidence_ref is None:
+                population_evidence_ref = (
+                    "production_prediction_run_targets:run_ids="
+                    + ",".join(str(value) for value in sorted(set(map(int, run_ids))))
+                    + f":as_of={_iso(_utc(as_of))}:completed_non_experiment_runs"
+                )
+        if not fixture_ids:
+            raise ValueError("no fixtures in export roster")
+        if not population_evidence_ref or not str(population_evidence_ref).strip():
+            raise ValueError("population_evidence_ref required")
+        records = _load_fixture_records(conn, fixture_ids, as_of)
     roster, forecasts, grades = build_neutral_export(
         fixtures=fixture_ids, as_of=as_of, grade_at=grade_at, arms=arms,
         population_evidence_ref=population_evidence_ref, records=records,

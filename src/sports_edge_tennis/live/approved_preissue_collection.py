@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Callable
+import hashlib
+import json
 
 from sports_edge_tennis.live.oddspapi import (
     ODDSPAPI_PLAN_BOOKMAKERS, fetch_oddspapi_tennis_odds_by_tournaments,
@@ -22,6 +24,7 @@ from sports_edge_tennis.odds.providers.oddspapi_tennis import (
     build_oddspapi_tennis_observation, new_oddspapi_response_id,
 )
 from sports_edge_tennis.odds.service import ingest_provider_observation
+from sports_edge_tennis.live import acquisition_pending
 
 @dataclass(frozen=True)
 class ApprovedFixture:
@@ -168,6 +171,20 @@ def _complete_two_sided_price_evidence(conn, *, match_id: int,
         }
     return None
 
+def _request_member(f: ApprovedFixture) -> dict:
+    """Existing approved identifiers, before price outcomes; namespaces explicit."""
+    return {
+        "match_id": f.match_id, "match_version_id": f.match_version_id,
+        "api_tennis_match_id": f.api_tennis_id,
+        "oddspapi_fixture_id": f.oddspapi_id,
+        "oddspapi_tournament_id": f.tournament_id,
+        "oddspapi_player_1_id": f.provider_player_1,
+        "oddspapi_player_2_id": f.provider_player_2,
+        "provider_orientation": f.orientation,
+        "scheduled_start_at_utc": f.scheduled_start.astimezone(UTC).isoformat(),
+        "approval_reference_sha256": hashlib.sha256(f.approval_reference.encode()).hexdigest(),
+    }
+
 def collect_approved_preissue(
     conn, match_ids, cutoff, *, fixtures, api_key, authorization_reference,
     retention_reference, entitlement_verified, verified_remaining, ledger_config,
@@ -222,7 +239,48 @@ def collect_approved_preissue(
     if len(chunks)*len(ODDSPAPI_PLAN_BOOKMAKERS)>budget:
         result["reason"]="INSUFFICIENT_SHARED_BUDGET_FOR_FROZEN_COHORT"
         return result
+    # Establish the recovery row before any billable attempt. Every early
+    # transport or raw/normalization failure must leave a durable retry window.
+    # This is one attempt per collector invocation, not one per requested book.
+    active=[]
+    for f in ready:
+        item=result["fixtures"][f.match_id]
+        try:
+            state=acquisition_pending.record_pending(conn,match_id=f.match_id,
+                match_version_id=f.match_version_id,
+                deadline=f.scheduled_start-_PENDING_LEAD,
+                reason=("DELAYED_PRICE_UNAVAILABLE"
+                        if phases[f.match_id]=="DELAYED_RETRY" else
+                        "PRICE_UNAVAILABLE"),clock=clock)
+        except Exception:
+            item["pending_state"]="PENDING_STATE_WRITE_FAILED"
+            result["reason"]="PENDING_STATE_FAILURE_STOPPED"
+            return result
+        item["pending_state"]=state.state
+        item["pending_reason"]=state.last_reason
+        item["pending_evidence_sha256"]=state.evidence_sha256
+        item["pending_match_version_id"]=state.match_version_id
+        if (state.state==acquisition_pending.CAPTURED
+                and state.match_version_id not in (None,f.match_version_id)):
+            # Keep the older captured record intact. A fresh approved version
+            # cannot silently reuse its terminal window or evidence digest.
+            item["status"]="CAPTURED_WINDOW_VERSION_CONFLICT"
+            continue
+        if state.state in (acquisition_pending.PENDING,acquisition_pending.CAPTURED):
+            active.append(f)
+        else:
+            item["status"]="TERMINAL_ACQUISITION_WINDOW"
+    ready=active
+    if not ready:
+        result["reason"]="NO_ACTIVE_APPROVED_ACQUISITION_WINDOWS"
+        return result
     starting_attempts=attempt_cap.used
+    cohort = {
+        "collection_cutoff_at_utc": cutoff.astimezone(UTC).isoformat(),
+        "fixtures": [_request_member(f) for f in sorted(fixtures, key=lambda x: x.match_id)],
+    }
+    cohort_sha256 = hashlib.sha256(json.dumps(
+        cohort, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
     ledger=OddspapiLedgerBinding(conn=conn,config=ledger_config,
         request_purpose="QUALIFICATION",classification="SHADOW",
         correlation_id="preissue:"+cutoff.isoformat(),attempt_cap=attempt_cap)
@@ -243,9 +301,24 @@ def collect_approved_preissue(
             if clock()-cutoff>=timedelta(seconds=90):
                 result["reason"]="BOUNDED_COLLECTION_WINDOW_EXHAUSTED"
                 return result
+            membership = {
+                "schema": "APPROVED_PREISSUE_REQUEST_MEMBERS_V1",
+                "fixture_id_scope": "COLLECTOR_DATABASE_LOCAL",
+                "ledger_id_scope": "EXISTING_REPORT_DATABASE_AND_CORRELATION",
+                "source_production_fixture_binding": "NOT_ASSERTED_JOIN_EXISTING_MANIFEST",
+                "cohort_sha256": cohort_sha256,
+                "cohort_match_versions": [[f.match_id, f.match_version_id]
+                    for f in sorted(fixtures, key=lambda x: x.match_id)],
+                "collection_cutoff_at_utc": cohort["collection_cutoff_at_utc"],
+                "membership_as_of_utc": now.astimezone(UTC).isoformat(),
+                "bookmaker": book, "oddspapi_tournament_ids": list(chunk),
+                "request_members": [dict(_request_member(f), acquisition_phase=phases[f.match_id])
+                    for f in sorted(members, key=lambda x: x.match_id)],
+            }
             try:
-                received,rows=fetch(api_key,tournament_ids=chunk,bookmaker=book,
-                    timeout=10,max_attempts=1,ledger=ledger,clock=clock)
+                with ledger.request_membership(membership):
+                    received,rows=fetch(api_key,tournament_ids=chunk,bookmaker=book,
+                        timeout=10,max_attempts=1,ledger=ledger,clock=clock)
             except Exception:
                 result["provider_calls"]=attempt_cap.used-starting_attempts
                 result["reason"]="PROVIDER_OR_LEDGER_FAILURE_STOPPED"
@@ -324,8 +397,6 @@ def collect_approved_preissue(
     # create an actionable selection: only the odds pipeline does that, and a
     # stored pair is explicitly not original-time forecast evidence.
     import hashlib as _hashlib, json as _json
-    from datetime import timedelta as _timedelta
-    from sports_edge_tennis.live import acquisition_pending
     for f in ready:
         item=result["fixtures"][f.match_id]
         phase=phases[f.match_id]
@@ -335,27 +406,42 @@ def collect_approved_preissue(
         complete=[b for b in stored_raw
                   if isinstance(b.get("two_sided_price_evidence"),dict)]
         try:
-            if complete:
+            if complete and _collection_phase(conn,f,clock())!=phase:
+                acquisition_pending.mark_terminal(conn,match_id=f.match_id,
+                    deadline=deadline,state=acquisition_pending.INVALIDATED,
+                    reason="FIXTURE_OR_TARGET_CHANGED",clock=clock)
+            elif complete:
                 digest_payload={"acquisition_phase":phase,"match_id":f.match_id,
                                 "books":item["books"]}
                 digest=_hashlib.sha256(_json.dumps(digest_payload,sort_keys=True,
                     default=str).encode()).hexdigest()
-                acquisition_pending.record_pending(conn,match_id=f.match_id,
-                    deadline=deadline,
+                acquisition_pending.mark_captured(conn,match_id=f.match_id,
+                    match_version_id=f.match_version_id,deadline=deadline,
+                    evidence_sha256=digest,
                     reason=("DELAYED_CAPTURE_ATTEMPTED"
                             if phase=="DELAYED_RETRY" else "CAPTURE_ATTEMPTED"),
                     clock=clock)
-                acquisition_pending.mark_captured(conn,match_id=f.match_id,
-                    deadline=deadline,evidence_sha256=digest,clock=clock)
-                item["pending_state"]="CAPTURED"
             else:
                 reason=("DELAYED_PRICE_UNAVAILABLE"
                         if phase=="DELAYED_RETRY" and not stored_raw else
                         ("RAW_STORED_NO_COMPLETE_TWO_SIDED_PRICE"
                          if stored_raw else "PRICE_UNAVAILABLE"))
-                acquisition_pending.record_pending(conn,match_id=f.match_id,
-                    deadline=deadline,reason=reason,clock=clock)
-                item["pending_state"]="PENDING"
+                conn.execute(
+                    """UPDATE acquisition_pending SET last_reason=%(reason)s,
+                              updated_at=%(now)s
+                       WHERE match_id=%(match)s AND deadline=%(deadline)s
+                         AND state='PENDING' AND match_version_id=%(version)s
+                         AND last_attempt_at<=%(now)s""",
+                    {"reason":reason,"now":clock(),"match":f.match_id,
+                     "deadline":deadline,"version":f.match_version_id})
+            state=acquisition_pending.pending_for_window(conn,
+                match_id=f.match_id,deadline=deadline)
+            if state is None:
+                raise RuntimeError("pending window missing after collection")
+            item["pending_state"]=state.state
+            item["pending_reason"]=state.last_reason
+            item["pending_evidence_sha256"]=state.evidence_sha256
+            item["pending_match_version_id"]=state.match_version_id
         except Exception:
             item["pending_state"]="PENDING_STATE_WRITE_FAILED"
     result["status"]="COLLECTION_ATTEMPTED_NOT_ORIGINAL_TIME_PROOF"

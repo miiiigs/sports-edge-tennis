@@ -39,11 +39,20 @@ def test_already_issued_or_unmapped_cohort_stays_in_denominator(db):
 
 def test_approved_scope_uses_real_ledger_contract_and_rereads_raw_lineage(monkeypatch):
     from sports_edge_tennis.live import approved_preissue_collection as worker
+    from sports_edge_tennis.live import acquisition_pending as pending
     monkeypatch.setattr(worker,"_ready",lambda *a: True)
     monkeypatch.setattr("time.sleep",lambda *a: None)
+    # This unit case isolates the ledger/raw-lineage contract. The companion
+    # PostgreSQL cases execute the real durable pending writer and reader.
+    state=SimpleNamespace(state="PENDING",last_reason="PRICE_UNAVAILABLE",
+                          evidence_sha256=None,match_version_id=1)
+    monkeypatch.setattr(pending,"record_pending",lambda *a,**k: state)
+    monkeypatch.setattr(pending,"pending_for_window",lambda *a,**k: state)
     class Conn:
         autocommit=True
         def execute(self, sql, params):
+            if "UPDATE acquisition_pending" in sql:
+                return SimpleNamespace(rowcount=1)
             assert "provider_response_id" in sql
             return SimpleNamespace(fetchall=lambda:[(123,)])
     cap=OddspapiAttemptCap(5)

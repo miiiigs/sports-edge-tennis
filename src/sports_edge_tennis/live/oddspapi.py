@@ -597,7 +597,7 @@ _RATE_LIMITED = "RATE_LIMITED"
 _REQUEST_LIMIT_EXCEEDED = "REQUEST_LIMIT_EXCEEDED"
 
 
-def _rate_limit_body(response: requests.Response) -> tuple[str | None, float | None, str]:
+def _rate_limit_body(response: requests.Response) -> tuple[str | None, int | None, str]:
     """Return allowlisted 429 code, retryMs delay and wait text.
 
     Provider payload text is parsed only to recognize the documented quota and
@@ -608,7 +608,7 @@ def _rate_limit_body(response: requests.Response) -> tuple[str | None, float | N
     except (ValueError, TypeError, AttributeError):
         payload = None
     code: str | None = None
-    retry_ms: float | None = None
+    retry_ms: int | None = None
     details = ""
     if isinstance(payload, Mapping):
         error = payload.get("error")
@@ -621,15 +621,11 @@ def _rate_limit_body(response: requests.Response) -> tuple[str | None, float | N
             raw_retry = error.get("retryMs", error.get("retry_ms"))
             if raw_retry is None:
                 raw_retry = payload.get("retryMs")
-            if type(raw_retry) in (int, float) and raw_retry >= 0:
-                retry_ms = float(raw_retry)
-            elif isinstance(raw_retry, str):
-                try:
-                    parsed_retry = float(raw_retry)
-                except ValueError:
-                    parsed_retry = -1.0
-                if parsed_retry >= 0:
-                    retry_ms = parsed_retry
+            # v4 defines retryMs as an integer, not a coerced string,
+            # boolean, fractional or non-finite value. Invalid values retain
+            # the existing readable/header/default fallback below.
+            if type(raw_retry) is int and raw_retry >= 0:
+                retry_ms = raw_retry
             details = str(error.get("details") or error.get("message") or "")
         else:
             details = str(error or "")
@@ -646,11 +642,16 @@ def _rate_limit_response_code(response: requests.Response) -> str | None:
     return _rate_limit_body(response)[0]
 
 
-def _rate_limit_wait(response: requests.Response) -> float:
+def _rate_limit_wait(response: requests.Response) -> float | None:
     headers = getattr(response, "headers", None)
     retry_after = headers.get("Retry-After") if hasattr(headers, "get") else None
     _code, retry_ms, details = _rate_limit_body(response)
-    if retry_ms is not None:
+    if _code == _RATE_LIMITED and retry_ms is not None:
+        # Preserve the bounded synchronous wait without retrying before a
+        # recognized provider cooldown has elapsed. A longer cooldown ends
+        # this request; a later independently eligible attempt may retry.
+        if retry_ms > _MAX_RATE_LIMIT_WAIT_SECONDS * 1000:
+            return None
         return max(0.0, min(_MAX_RATE_LIMIT_WAIT_SECONDS, retry_ms / 1000.0))
     if retry_after:
         try:
@@ -780,16 +781,17 @@ def _get_json(
                     f"{label} request limit exceeded",
                     category=_REQUEST_LIMIT_EXCEEDED,
                 )
-            if attempt < max_attempts:
-                # RATE_LIMITED (or legacy unlabelled 429) is a short endpoint
-                # cooldown; honour retryMs within the bounded sleep cap. Each
-                # retry is billable and is counted separately.
+            wait_seconds = _rate_limit_wait(response) if attempt < max_attempts else None
+            if wait_seconds is not None:
+                # Honor a supported cooldown in full. An over-cap recognized
+                # cooldown falls through to the existing terminal HTTP_429
+                # outcome without another reservation or physical request.
                 if ledger_id is not None:
                     ledger.record(
                         ledger_id, success=False, http_status=429,
                         error_kind="HTTP_429", retry_sequence=attempt - 1,
                     )
-                time.sleep(_rate_limit_wait(response))
+                time.sleep(wait_seconds)
                 continue
         elif attempt < max_attempts and 500 <= response.status_code < 600:
             if ledger_id is not None:
@@ -811,7 +813,8 @@ def _get_json(
         raise TransportError(
             f"HTTP_{response.status_code}",
             f"{label} returned a non-200 response",
-            category=_restricted_access_category(response) if response.status_code == 403 else None,
+            category=(_restricted_access_category(response) if response.status_code == 403
+                      else rate_code if response.status_code == 429 else None),
         )
     raise TransportError("HTTP_RETRY_EXHAUSTED", f"{label} retries exhausted")
 

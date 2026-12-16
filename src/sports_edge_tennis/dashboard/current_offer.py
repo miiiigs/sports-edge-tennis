@@ -25,6 +25,13 @@ def current_offer_deadline(conn, decision, *, now, pending_review_fence=None):
             or not decision.issued_player or not decision.issued_opponent
             or not decision.price_source_system or not decision.price_bookmaker_code):
         return None
+    from sports_edge_tennis.data.fixture_identity_hold import (
+        load_fixture_identity_holds, log_fixture_identity_holds,
+    )
+    holds = load_fixture_identity_holds(conn, match_ids=(decision.match_id,), as_of=now)
+    if holds:
+        log_fixture_identity_holds(holds, boundary="CURRENT_OFFER")
+        return None
     if not load_publication_control_state(conn).enabled:
         return None
     reference_rows = conn.execute(

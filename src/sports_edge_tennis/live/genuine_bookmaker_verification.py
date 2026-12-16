@@ -27,6 +27,7 @@ from pathlib import Path
 import psycopg
 
 from sports_edge_tennis.live.acquisition_pending import pending_for_match
+from sports_edge_tennis.live.genuine_forecast_evidence import inspect_forecast_evidence
 from sports_edge_tennis.live.approved_preissue_collection import (
     ApprovedFixture, _ready, collect_approved_preissue,
 )
@@ -45,12 +46,14 @@ from sports_edge_tennis.live.oddspapi_ledger import (
 )
 from sports_edge_tennis.live.oddspapi_reconciliation import (
     OddspapiCanonicalCandidate, OddspapiEventResolution, reconcile_oddspapi_event,
+    _apply_identity_bridge, _betradar_matches, _existing_mapping,
+    _match_mapped_to_other_fixture, _persist_event_mapping,
 )
 from sports_edge_tennis.live.transport import TransportError
 from sports_edge_tennis.odds.offer_lifecycle import load_match_quotes, select_offer
 
 
-VERSION = "FORWARD_BOOKMAKER_VERIFICATION_V1"
+VERSION = "FORWARD_BOOKMAKER_VERIFICATION_V2"
 
 
 def _aware(value: str) -> datetime:
@@ -146,6 +149,71 @@ def _resolve_path(value: str) -> Path:
     raise FileNotFoundError(value)
 
 
+def _provider_event_links_agree(conn, *, envelope, match_id: int) -> bool:
+    """Existing links must agree for name, existing-link and ID fallback paths."""
+    existing = _existing_mapping(conn, envelope.fixture_id)
+    if existing is not None and existing != match_id:
+        return False
+    if _match_mapped_to_other_fixture(
+        conn, match_id=match_id, fixture_id=envelope.fixture_id
+    ):
+        return False
+    betradar_matches = _betradar_matches(conn, envelope.betradar_id)
+    return len(betradar_matches) <= 1 and (
+        not betradar_matches or betradar_matches[0] == match_id)
+
+
+def _known_player_id_candidate(
+    conn, *, envelope, seeded: dict, manifest_fixture: dict,
+) -> OddspapiCanonicalCandidate | None:
+    """Use the reviewed player crosswalk only while existing links agree.
+
+    Names can legitimately differ from the frozen canonical labels. That does
+    not permit an event, player or other-provider match link to be reassigned.
+    The same checks are repeated inside the persistence transaction.
+    """
+    known = manifest_fixture.get("existing_oddspapi_player_ids") or {}
+    if not known.get("player_1") or not known.get("player_2"):
+        return None
+    known_pair = {str(known["player_1"]), str(known["player_2"])}
+    if len(known_pair) != 2 or known_pair != {
+        str(envelope.participant_1_id), str(envelope.participant_2_id)
+    }:
+        return None
+    frozen_start = _aware(manifest_fixture["scheduled_start_utc"])
+    delta_seconds = abs((envelope.match_start_at - frozen_start).total_seconds())
+    if delta_seconds > 7200:
+        return None
+    if not _provider_event_links_agree(
+        conn, envelope=envelope, match_id=seeded["match_id"]
+    ):
+        return None
+    direct = str(envelope.participant_1_id) == str(known["player_1"])
+    for provider_id, canonical_id in (
+        (envelope.participant_1_id,
+         seeded["player_1_id"] if direct else seeded["player_2_id"]),
+        (envelope.participant_2_id,
+         seeded["player_2_id"] if direct else seeded["player_1_id"]),
+    ):
+        row = conn.execute(
+            "SELECT player_id FROM player_source_ids "
+            "WHERE source_system='ODDSPAPI' AND source_player_id=%s",
+            (provider_id,),
+        ).fetchone()
+        if row is not None and int(row[0]) != canonical_id:
+            return None
+    return OddspapiCanonicalCandidate(
+        match_id=seeded["match_id"],
+        match_version_id=seeded["match_version_id"],
+        canonical_player_1_id=seeded["player_1_id"],
+        canonical_player_2_id=seeded["player_2_id"],
+        canonical_player_1_name=manifest_fixture["player_1_name"],
+        canonical_player_2_name=manifest_fixture["player_2_name"],
+        provider_orientation="DIRECT" if direct else "REVERSED",
+        start_delta_minutes=int(delta_seconds // 60),
+    )
+
+
 def resolve_fixture_provider_identity(
     conn, rows, *, manifest_fixture: dict, seeded: dict,
     discovery_receipt: datetime,
@@ -160,10 +228,6 @@ def resolve_fixture_provider_identity(
     no price/market fields participate in identity resolution.
     """
     frozen_start = _aware(manifest_fixture["scheduled_start_utc"])
-    known = manifest_fixture.get("existing_oddspapi_player_ids") or {}
-    known_pair = set()
-    if known.get("player_1") and known.get("player_2"):
-        known_pair = {str(known["player_1"]), str(known["player_2"])}
     diagnostics = {
         "provider_rows": len(rows), "parseable_rows": 0,
         "within_time_window_rows": 0, "name_time_matches": 0,
@@ -179,31 +243,25 @@ def resolve_fixture_provider_identity(
         if abs((envelope.match_start_at - frozen_start).total_seconds()) > 7200:
             continue
         diagnostics["within_time_window_rows"] += 1
+        if not _provider_event_links_agree(
+            conn, envelope=envelope, match_id=seeded["match_id"]
+        ):
+            continue
         resolution = reconcile_oddspapi_event(
             conn, envelope=envelope, candidate_match_ids=(seeded["match_id"],),
             as_of=discovery_receipt, persist=False)
-        if resolution.status == "EXACT" and resolution.candidate is not None:
+        if resolution.status in ("EXACT", "EXISTING") and resolution.candidate is not None:
             diagnostics["name_time_matches"] += 1
             resolved.append({"envelope": envelope, "resolution": resolution,
                              "method": "NAME_TIME_RECONCILIATION",
                              "start_delta_minutes": resolution.candidate.start_delta_minutes})
             continue
-        participant_pair = {str(envelope.participant_1_id), str(envelope.participant_2_id)}
-        if known_pair and participant_pair == known_pair:
-            orientation = (
-                "DIRECT" if str(envelope.participant_1_id) == str(known["player_1"])
-                else "REVERSED")
-            candidate = OddspapiCanonicalCandidate(
-                match_id=seeded["match_id"],
-                match_version_id=seeded["match_version_id"],
-                canonical_player_1_id=seeded["player_1_id"],
-                canonical_player_2_id=seeded["player_2_id"],
-                canonical_player_1_name=manifest_fixture["player_1_name"],
-                canonical_player_2_name=manifest_fixture["player_2_name"],
-                provider_orientation=orientation,
-                start_delta_minutes=int(abs(
-                    (envelope.match_start_at - frozen_start).total_seconds()) // 60),
-            )
+        if resolution.status == "AMBIGUOUS":
+            continue
+        candidate = _known_player_id_candidate(
+            conn, envelope=envelope, seeded=seeded,
+            manifest_fixture=manifest_fixture)
+        if candidate is not None:
             diagnostics["player_id_fallback_matches"] += 1
             resolved.append({
                 "envelope": envelope,
@@ -222,49 +280,67 @@ def resolve_fixture_provider_identity(
 def persist_resolved_provider_identity(
     conn, *, envelope, resolution, seeded: dict, manifest_fixture: dict,
     discovery_receipt: datetime,
-) -> dict:
-    """Persist verified provider identity links only for the frozen fixture."""
-    candidate = resolution.candidate
-    persisted = reconcile_oddspapi_event(
-        conn, envelope=envelope, candidate_match_ids=(seeded["match_id"],),
-        as_of=discovery_receipt, persist=True)
-    if persisted.status not in ("EXACT", "EXISTING"):
-        conn.execute(
-            "INSERT INTO match_source_ids"
-            "(match_id,match_version_id,source_system,source_match_id,source_record_locator) "
-            "VALUES (%s,%s,'ODDSPAPI',%s,%s) ON CONFLICT DO NOTHING",
-            (seeded["match_id"], seeded["match_version_id"],
-             envelope.fixture_id, f"oddspapi:fixture:{envelope.fixture_id}"),
-        )
-        direct = candidate.provider_orientation == "DIRECT"
-        for provider_id, canonical_id in (
-            (envelope.participant_1_id,
-             seeded["player_1_id"] if direct else seeded["player_2_id"]),
-            (envelope.participant_2_id,
-             seeded["player_2_id"] if direct else seeded["player_1_id"]),
+) -> OddspapiEventResolution:
+    """Persist one consistent identity atomically, retaining existing links."""
+    with conn.transaction():
+        if not _provider_event_links_agree(
+            conn, envelope=envelope, match_id=seeded["match_id"]
         ):
-            conn.execute(
-                "INSERT INTO player_source_ids(player_id,source_system,source_player_id) "
-                "VALUES (%s,'ODDSPAPI',%s) ON CONFLICT DO NOTHING",
-                (canonical_id, provider_id),
-            )
-        persisted = resolution
-    if persisted.status not in ("EXACT", "EXISTING"):
-        raise RuntimeError("provider identity persistence failed")
-    conn.execute(
-        "INSERT INTO tournament_source_ids"
-        "(tournament_id,source_system,source_tournament_id,created_at) "
-        "VALUES (%s,'ODDSPAPI',%s,%s) ON CONFLICT DO NOTHING",
-        (seeded["tournament_id"], str(envelope.tournament_id), discovery_receipt),
-    )
-    upsert_cached_identity(conn, OddspapiCachedIdentity(
-        canonical_match_id=seeded["match_id"], sportradar_event_id=None,
-        oddspapi_event_id=envelope.fixture_id, betradar_id=envelope.betradar_id,
-        oddspapi_tournament_id=envelope.tournament_id,
-        player_orientation=candidate.provider_orientation,
-        resolution_status="EXACT", scheduled_start=envelope.match_start_at,
-        resolved_at=discovery_receipt, last_verified_at=discovery_receipt,
-    ))
+            raise RuntimeError("provider event links conflict before persistence")
+        persisted = reconcile_oddspapi_event(
+            conn, envelope=envelope, candidate_match_ids=(seeded["match_id"],),
+            as_of=discovery_receipt, persist=False)
+        candidate = persisted.candidate
+        if persisted.status not in ("EXACT", "EXISTING"):
+            if persisted.status == "AMBIGUOUS":
+                raise RuntimeError("provider identity is ambiguous")
+            candidate = _known_player_id_candidate(
+                conn, envelope=envelope, seeded=seeded,
+                manifest_fixture=manifest_fixture)
+            if candidate is None:
+                raise RuntimeError("provider identity conflicts with existing links")
+            persisted = OddspapiEventResolution(
+                "EXACT", seeded["match_id"], candidate, 1,
+                "EXISTING_ODDSPAPI_PLAYER_ID_MAPPING")
+        if candidate is None or resolution.candidate is None:
+            raise RuntimeError("provider identity candidate is missing")
+        binding = lambda c: (
+            c.match_id, c.match_version_id, c.canonical_player_1_id,
+            c.canonical_player_2_id, c.provider_orientation)
+        if binding(candidate) != binding(resolution.candidate) or (
+            candidate.match_id != seeded["match_id"]
+            or candidate.match_version_id != seeded["match_version_id"]
+            or candidate.canonical_player_1_id != seeded["player_1_id"]
+            or candidate.canonical_player_2_id != seeded["player_2_id"]
+        ):
+            raise RuntimeError("provider identity changed before persistence")
+        if _match_mapped_to_other_fixture(
+            conn, match_id=seeded["match_id"], fixture_id=envelope.fixture_id
+        ):
+            raise RuntimeError("canonical match already has another provider event")
+        _persist_event_mapping(conn, envelope=envelope, candidate=candidate)
+        _apply_identity_bridge(conn, envelope=envelope, candidate=candidate)
+        conn.execute(
+            "INSERT INTO tournament_source_ids"
+            "(tournament_id,source_system,source_tournament_id,created_at) "
+            "VALUES (%s,'ODDSPAPI',%s,%s) ON CONFLICT DO NOTHING",
+            (seeded["tournament_id"], str(envelope.tournament_id), discovery_receipt),
+        )
+        tournament = conn.execute(
+            "SELECT tournament_id FROM tournament_source_ids "
+            "WHERE source_system='ODDSPAPI' AND source_tournament_id=%s",
+            (str(envelope.tournament_id),),
+        ).fetchone()
+        if tournament is None or int(tournament[0]) != seeded["tournament_id"]:
+            raise RuntimeError("provider tournament identity conflicts with existing link")
+        upsert_cached_identity(conn, OddspapiCachedIdentity(
+            canonical_match_id=seeded["match_id"], sportradar_event_id=None,
+            oddspapi_event_id=envelope.fixture_id, betradar_id=envelope.betradar_id,
+            oddspapi_tournament_id=envelope.tournament_id,
+            player_orientation=candidate.provider_orientation,
+            resolution_status="EXACT", scheduled_start=envelope.match_start_at,
+            resolved_at=discovery_receipt, last_verified_at=discovery_receipt,
+        ))
     return persisted
 
 
@@ -327,11 +403,12 @@ def _seed_fixture(conn, manifest: dict, *, seed_time: datetime) -> dict:
              fixture["competition_tier"], seed_time, seed_time),
         ).fetchone()[0])
     start_date = _aware(fixture["scheduled_start_utc"]).date()
-    edition_name = f"{fixture['tournament_name']} 2026"
+    season_year = start_date.year
+    edition_name = f"{fixture['tournament_name']} {season_year}"
     edition_row = conn.execute(
         "SELECT tournament_edition_id FROM tournament_editions "
         "WHERE tournament_id=%s AND season_year=%s AND edition_name=%s",
-        (tour, 2026, edition_name),
+        (tour, season_year, edition_name),
     ).fetchone()
     if edition_row is not None:
         edition = int(edition_row[0])
@@ -342,7 +419,7 @@ def _seed_fixture(conn, manifest: dict, *, seed_time: datetime) -> dict:
                     created_at,updated_at)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                RETURNING tournament_edition_id""",
-            (tour, 2026, edition_name, fixture["surface"],
+            (tour, season_year, edition_name, fixture["surface"],
              start_date, start_date, seed_time, seed_time),
         ).fetchone()[0])
     conn.execute(
@@ -386,6 +463,63 @@ def _scalar_price(value):
         return None
 
 
+def _price_change_timing(legs: dict, received_at: datetime) -> dict:
+    """Describe price-change clocks; never use them as observation freshness.
+
+    A stable price can have an old change clock and still be freshly observed.
+    Signed clock differences are retained so missing clocks and clock skew are
+    visible. Receipt-time normalisation and the existing offer gate are unchanged.
+    """
+    per_side = {}
+    parsed_ages = []
+    for side in ("PLAYER_1", "PLAYER_2"):
+        leg = legs.get(side) or {}
+        clocks = {}
+        statuses = {}
+        for field in ("changedAt", "bookmakerChangedAt"):
+            value = leg.get(field)
+            if value is None or value == "":
+                clocks[field], statuses[field] = None, "MISSING"
+                continue
+            try:
+                stamp = _aware(value)
+            except (TypeError, ValueError, OverflowError):
+                clocks[field], statuses[field] = None, "INVALID"
+                continue
+            clocks[field] = stamp
+            statuses[field] = ("AHEAD_OF_RECEIPT" if stamp > received_at else "PARSED")
+        changed, bookmaker_changed = clocks["changedAt"], clocks["bookmakerChangedAt"]
+        age = (received_at - changed).total_seconds() if changed is not None else None
+        delay = ((changed - bookmaker_changed).total_seconds()
+                 if changed is not None and bookmaker_changed is not None else None)
+        if age is not None:
+            parsed_ages.append(age)
+        per_side[side] = {
+            "provider_change_clock_status": statuses["changedAt"],
+            "provider_change_age_seconds_at_receipt": age,
+            "bookmaker_change_clock_status": statuses["bookmakerChangedAt"],
+            "provider_recording_delay_seconds": delay,
+            "recording_delay_clock_order": (
+                None if delay is None else
+                ("NONNEGATIVE" if delay >= 0 else "NEGATIVE_CLOCK_DIFFERENCE")),
+            "price_changed_within_15_minutes_of_receipt": (
+                None if age is None else 0 <= age <= 900),
+        }
+    complete = len(parsed_ages) == 2
+    return {
+        "clock_semantics": "LAST_PRICE_CHANGE_NOT_LAST_OBSERVATION",
+        "reference_time_utc": _iso(received_at),
+        "per_side": per_side,
+        "both_provider_change_clocks_parsed": complete,
+        "oldest_change_age_seconds_at_receipt": max(parsed_ages) if complete else None,
+        "newest_change_age_seconds_at_receipt": min(parsed_ages) if complete else None,
+        "both_prices_changed_within_15_minutes_of_receipt": (
+            all(0 <= age <= 900 for age in parsed_ages) if complete else None),
+        "freshness_basis": "RECEIPT_TIME_AND_EXISTING_OFFER_GATE",
+        "establishes_offer_admissibility": False,
+    }
+
+
 def _book_evidence(conn, *, fixture_slug: str, raw_ids: list[int],
                    received_at: datetime, request_started_at: datetime | None,
                    collection_book: dict) -> dict:
@@ -423,16 +557,6 @@ def _book_evidence(conn, *, fixture_slug: str, raw_ids: list[int],
            ORDER BY odds_snapshot_id""",
         (raw_ids,),
     ).fetchall() if raw_ids else []
-    changed_clocks = []
-    for leg in legs.values():
-        value = leg.get("changedAt")
-        if isinstance(value, str) and value:
-            try:
-                changed_clocks.append(_aware(value))
-            except ValueError:
-                pass
-    change_age = (max(0.0, (received_at - max(changed_clocks)).total_seconds())
-                  if changed_clocks else None)
     return {
         "provider_bookmaker_key": fixture_slug,
         "raw_ids": raw_ids,
@@ -453,9 +577,7 @@ def _book_evidence(conn, *, fixture_slug: str, raw_ids: list[int],
         "player_1": legs["PLAYER_1"],
         "player_2": legs["PLAYER_2"],
         "booksum": booksum,
-        "provider_change_clock_age_seconds_at_receipt": change_age,
-        "fresh_inside_15_minutes_at_receipt": (
-            change_age is not None and change_age <= 900),
+        "price_change_timing": _price_change_timing(legs, received_at),
         "normalized_snapshots": [
             {"source_system": r[0], "bookmaker_code": r[1], "market_type": r[2],
              "selection_type": r[3], "decimal_price": r[4], "market_status": r[5],
@@ -467,6 +589,12 @@ def _book_evidence(conn, *, fixture_slug: str, raw_ids: list[int],
         "two_sided_price_evidence_absent_reason": collection_book.get(
             "two_sided_price_evidence_absent_reason"),
     }
+
+
+def _manifest_lock_key(manifest_sha: str) -> int:
+    digest = hashlib.sha256(
+        ("forward-verification-manifest:" + manifest_sha).encode("ascii")).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
 
 
 def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
@@ -507,10 +635,12 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
         "planned_within_ceiling": planned_total <= governing_limit,
         "monthly_limit": config.monthly_limit,
         "monthly_reserve": config.reserve,
-        "provider_allowance_endpoint_available": False,
-        "allowance_verified_from_production_ledger_readonly": manifest["allowance_reference"],
+        "provider_allowance_endpoint_documented": True,
+        "provider_allowance_checked_in_this_run": False,
+        "allowance_evidence_reference": manifest["allowance_reference"],
+        "allowance_evidence_validation": "EXTERNAL_REFERENCE_NOT_AUTHENTICATED_BY_THIS_COMMAND",
         "entitlement_check": "LIVE_DISCOVERY_HTTP_REQUIRED_BEFORE_ODDS",
-        "retention_verified": bool(manifest["retention_reference"].strip()),
+        "retention_reference_present": bool(manifest["retention_reference"].strip()),
     }
     if not report["preflight"]["planned_within_ceiling"]:
         report["status"] = "BLOCKED_REQUEST_CEILING"
@@ -532,6 +662,13 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
             "current_database": database, "current_user": user,
             "server_version": server_version,
         }
+        # Session ownership spans autocommit statements and is released when
+        # this dedicated connection closes, including returns and exceptions.
+        if not conn.execute(
+                "SELECT pg_try_advisory_lock(%s::bigint)",
+                (_manifest_lock_key(manifest_sha),)).fetchone()[0]:
+            report["status"] = "BLOCKED_MANIFEST_ALREADY_RUNNING"
+            return 2, report
         # Preserve HALT and prove zero customer publication before any work.
         control_before = conn.execute(
             "SELECT action::text, count(*) FROM publication_control_events GROUP BY 1"
@@ -561,16 +698,39 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
         report["isolated_fixture"] = seeded
         ensure_oddspapi_bookmaker_mappings(conn)
 
-        correlation = "forward-verification:" + manifest_sha[:24]
-        prior_rows = conn.execute(
+        legacy_correlation = "forward-verification:" + manifest_sha[:24]
+        correlation = "forward-verification:v2:" + manifest_sha[:24]
+        legacy_rows = int(conn.execute(
             "SELECT count(*) FROM oddspapi_request_ledger WHERE correlation_id=%s",
+            (legacy_correlation,),
+        ).fetchone()[0])
+        prior_rows, prior_odds_rows = conn.execute(
+            "SELECT count(*), count(*) FILTER (WHERE request_purpose <> 'DISCOVERY') "
+            "FROM oddspapi_request_ledger WHERE correlation_id=%s",
             (correlation,),
-        ).fetchone()[0]
-        if prior_rows and conn.execute(
-            "SELECT count(*) FROM oddspapi_request_ledger WHERE correlation_id=%s AND request_purpose <> 'DISCOVERY'",
-            (correlation,),
-        ).fetchone()[0]:
+        ).fetchone()
+        prior_rows, prior_odds_rows = int(prior_rows), int(prior_odds_rows)
+        remaining_manifest_attempts = governing_limit - prior_rows
+        report["manifest_usage_before"] = {
+            "correlation_version": "V2_ALL_COMMAND_ATTEMPTS",
+            "legacy_correlated_rows": legacy_rows,
+            "prior_v2_manifest_attempts": prior_rows,
+            "prior_v2_non_discovery_attempts": prior_odds_rows,
+            "remaining_v2_manifest_attempts": max(0, remaining_manifest_attempts),
+            "legacy_usage_attribution": (
+                "UNRESOLVED_PRIOR_V1_BOOK_REQUESTS" if legacy_rows else "NO_LEGACY_ROWS_FOUND"),
+        }
+        if legacy_rows:
+            # V1 correlated discovery but not its bookmaker requests. The
+            # visible legacy row count cannot certify unused manifest allowance.
+            report["status"] = "BLOCKED_LEGACY_MANIFEST_USAGE_UNATTRIBUTED"
+            return 2, report
+        if prior_odds_rows:
             report["status"] = "BLOCKED_MANIFEST_ALREADY_USED"
+            return 2, report
+        if remaining_manifest_attempts < planned_total:
+            report["status"] = "BLOCKED_REQUEST_CEILING"
+            report["reason"] = "INSUFFICIENT_REMAINING_MANIFEST_ALLOWANCE_FOR_PLANNED_INVOCATION"
             return 2, report
         month_used_before = month_to_date_count(conn, month=billing_month(clock()))
         usable_remaining = max(0, config.usable_allowance - month_used_before)
@@ -579,7 +739,7 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
         if usable_remaining < planned_total:
             report["status"] = "BLOCKED_ALLOWANCE"
             return 2, report
-        cap = OddspapiAttemptCap(max(1, governing_limit - int(prior_rows)))
+        cap = OddspapiAttemptCap(remaining_manifest_attempts)
         discovery_trace: list[dict] = []
         discovery_receipt = None
         try:
@@ -693,33 +853,48 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
             return 2, report
         odds_trace: list[dict] = []
         def traced_fetch(key, **kwargs):
+            # Bind every attempt to the same exact manifest, including retries.
+            kwargs["ledger"].correlation_id = correlation
             kwargs["ledger"].trace_sink = odds_trace.append
             return fetch_oddspapi_tennis_odds_by_tournaments(key, **kwargs)
+        # The collector subtracts the configured reserve itself. Supply the
+        # remaining ledger allowance BEFORE that reserve, after discovery.
+        collection_month_used = month_to_date_count(conn, month=billing_month(clock()))
+        collection_remaining_before_reserve = max(0, config.monthly_limit - collection_month_used)
+        report["preflight"]["isolated_ledger_month_used_at_collection"] = collection_month_used
+        report["preflight"]["collector_remaining_before_reserve"] = collection_remaining_before_reserve
+        report["preflight"]["collector_usable_after_reserve"] = max(
+            0, collection_remaining_before_reserve - config.reserve)
+        report["preflight"]["collector_allowance_scope"] = "ISOLATED_LEDGER_ESTIMATE_NOT_PROVIDER_ACCOUNT_PROOF"
         collection = collect_approved_preissue(
             conn, (seeded["match_id"],), cutoff, fixtures=[fixture],
             api_key=api_key,
             authorization_reference=manifest["authorization_reference"],
             retention_reference=manifest["retention_reference"],
             entitlement_verified=True,
-            verified_remaining=usable_remaining,
+            verified_remaining=collection_remaining_before_reserve,
             ledger_config=config, attempt_cap=cap, clock=clock,
             fetch=traced_fetch,
         )
         report["collection"] = collection
         report["odds_trace"] = odds_trace
         item = collection["fixtures"][seeded["match_id"]]
-        request_starts = {}
-        for event in odds_trace:
-            if event.get("stage") == "REQUEST_START":
-                request_starts[event.get("ledger_id")] = event.get("at")
+        # Attribute this invocation by the native transport trace's ledger IDs.
+        # Other requests in the same time window still consume monthly allowance,
+        # but are not this invocation's attempts or its completion evidence.
+        traced_ledger_ids = sorted({
+            event["ledger_id"] for event in [*discovery_trace, *odds_trace]
+            if type(event.get("ledger_id")) is int and event["ledger_id"] > 0
+        })
         ledger_rows = conn.execute(
             """SELECT oddspapi_request_ledger_id, requested_at, endpoint, bookmaker,
                       request_purpose, attempt_status, http_status, error_kind, correlation_id
                FROM oddspapi_request_ledger
-               WHERE requested_at >= %s
+               WHERE oddspapi_request_ledger_id = ANY(%s)
                ORDER BY oddspapi_request_ledger_id""",
-            (freeze - timedelta(seconds=1),),
+            (traced_ledger_ids,),
         ).fetchall()
+        attribution_complete = len(ledger_rows) == len(traced_ledger_ids) == cap.used
         report["ledger_receipts"] = [
             {"id": int(r[0]), "requested_at_utc": _iso(r[1]), "endpoint": r[2],
              "bookmaker": r[3], "purpose": r[4], "attempt_status": r[5],
@@ -727,6 +902,9 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
             for r in ledger_rows
         ]
         report["actual_request_consumption"] = {
+            "scope": "CURRENT_INVOCATION_TRACE_LEDGER_IDS",
+            "trace_ledger_ids": traced_ledger_ids,
+            "ledger_attribution_complete": attribution_complete,
             "ledger_reserved_count": len(ledger_rows),
             "ledger_http_200_success_count": sum(
                 1 for r in ledger_rows
@@ -778,31 +956,35 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
             "durable_at_utc": _iso(offer.pair.durable_at) if offer.pair else None,
             "evaluated_at_utc": _iso(offer.evaluated_at) if offer.evaluated_at else None,
         }
-        # Production original forecast evidence (read-only captured artifact).
+        # A copied artifact is retained, but is not an authenticated original.
         evidence_path = _resolve_path(manifest["forecast_evidence_path"])
-        forecast_evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
-        report["original_forecast_evidence"] = forecast_evidence
-        manager_rows = sorted(
-            forecast_evidence.get("manager_consensus", []),
-            key=lambda m: (str(m.get("as_of_utc") or ""),
-                           int(m.get("prediction_run_id") or 0)))
-        original_forecast = select_original_forecast(manager_rows)
-        later_forecasts = [
-            row for row in manager_rows
-            if original_forecast is None
-            or row.get("prediction_run_id") != original_forecast.get("prediction_run_id")
-        ]
-        report["original_forecast_attribution"] = {
-            "rule": "earliest manager_consensus row by original as_of_utc then prediction_run_id",
-            "original_prediction_run_id": (
-                original_forecast.get("prediction_run_id")
-                if original_forecast else None),
-            "original_as_of_utc": (
-                original_forecast.get("as_of_utc") if original_forecast else None),
-            "later_prediction_run_ids": [
-                row.get("prediction_run_id") for row in later_forecasts],
-            "later_runs_not_substituted_for_original": True,
-            "manager_consensus_run_count": len(manager_rows),
+        forecast_raw = evidence_path.read_bytes()
+        report["imported_forecast_evidence"] = json.loads(forecast_raw)
+        forecast_binding = inspect_forecast_evidence(
+            forecast_raw, frozen_fixture=manifest["fixture"])
+        report["forecast_evidence_binding"] = forecast_binding
+        bound_forecast = forecast_binding["selected_manager"]
+        # Keep upstream earliest-row ordering as an imported-row diagnostic.
+        # Ordering supplied rows cannot authenticate their first issue or custody,
+        # and this diagnostic must never become the selected bound Manager.
+        imported = report["imported_forecast_evidence"]
+        supplied_rows = imported.get("manager_consensus", []) if isinstance(imported, dict) else []
+        if not isinstance(supplied_rows, list) or not all(isinstance(row, dict) for row in supplied_rows):
+            supplied_rows = []
+        earliest_supplied = select_original_forecast(supplied_rows)
+        report["imported_forecast_row_order_diagnostic"] = {
+            "scope": "SUPPLIED_ARTIFACT_ROWS_ONLY_NOT_AUTHENTICATED_ORIGINAL",
+            "rule": "earliest supplied as_of_utc then prediction_run_id",
+            "earliest_supplied_prediction_run_id": (
+                earliest_supplied.get("prediction_run_id") if earliest_supplied else None),
+            "earliest_supplied_as_of_utc": (
+                earliest_supplied.get("as_of_utc") if earliest_supplied else None),
+            "other_supplied_prediction_run_ids": [
+                row.get("prediction_run_id") for row in supplied_rows
+                if row is not earliest_supplied],
+            "supplied_manager_row_count": len(supplied_rows),
+            "first_issue_verified": False,
+            "used_for_referenced_manager_selection": False,
         }
         control_after = conn.execute(
             "SELECT action::text, count(*) FROM publication_control_events GROUP BY 1"
@@ -818,20 +1000,19 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
             "published_decisions": int(published_after),
             "delivery_events": int(deliveries_after),
         }
-        if original_forecast is not None:
+        if bound_forecast is not None:
             manager_withholding = (
-                "MANAGER_" + str(original_forecast["manager_status"]) + ":"
-                + str(original_forecast["reason_code"]))
+                "REFERENCED_MANAGER_" + str(bound_forecast["manager_status"]) + ":"
+                + str(bound_forecast["reason_code"]))
         else:
-            manager_withholding = "NO_ORIGINAL_FORECAST_EVIDENCE"
+            manager_withholding = "ORIGINAL_FORECAST_NOT_VERIFIED_FROM_IMPORTED_ARTIFACT"
         report["eligibility_or_withholding_reason"] = {
-            "original_forecast_prediction_run_id": (
-                original_forecast.get("prediction_run_id")
-                if original_forecast else None),
-            "original_forecast_manager_status": (
-                original_forecast["manager_status"] if original_forecast else None),
-            "original_forecast_manager_reason": (
-                original_forecast["reason_code"] if original_forecast else None),
+            "referenced_forecast_manager_status": (
+                bound_forecast["manager_status"] if bound_forecast else None),
+            "referenced_forecast_manager_reason": (
+                bound_forecast["reason_code"] if bound_forecast else None),
+            "forecast_binding_status": forecast_binding["status"],
+            "original_first_issue_verified": False,
             "offer_status": offer.status,
             "publication_control": "HALT",
             "withholding": (
@@ -850,7 +1031,7 @@ def run(manifest_path: Path, report_dir: Path | None) -> tuple[int, dict]:
             if isinstance(book.get("two_sided_price_evidence"), dict)]
         report["status"] = (
             "COMPLETED_GENUINE_SUPPLIER_VERIFICATION_CAPTURED_OR_WITHHELD"
-            if len(ledger_rows) <= governing_limit and cap.used <= cap.limit else
+            if attribution_complete and len(ledger_rows) <= governing_limit and cap.used <= cap.limit else
             "COMPLETED_WITH_REQUEST_INCOMPLETENESS")
         report["genuine_supplier_evidence"] = True
         report["simulated_acquisition"] = False

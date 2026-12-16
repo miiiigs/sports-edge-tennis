@@ -348,6 +348,13 @@ def validate_fixture_at_publication(conn, *, match_id, decision_as_of, published
     evidence requiring review, not permission to reuse the earlier decision.
     This is not a transaction-commit visibility or concurrent-writer guarantee.
     """
+    from sports_edge_tennis.data.fixture_identity_hold import (
+        load_fixture_identity_holds, log_fixture_identity_holds,
+    )
+    holds = load_fixture_identity_holds(conn, match_ids=(match_id,), as_of=published_at)
+    if holds:
+        log_fixture_identity_holds(holds, boundary="NEW_PUBLICATION")
+        raise PublicationError("fixture identity conflict remains unresolved before publication")
     row = conn.execute("""
         WITH baseline AS (
             SELECT player_1_id,player_2_id,match_start_at,match_status,

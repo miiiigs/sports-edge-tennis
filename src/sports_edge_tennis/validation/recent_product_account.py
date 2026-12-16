@@ -519,6 +519,29 @@ def _read_snapshot(conn: psycopg.Connection, run_ids: list[int], as_of: datetime
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         conn.execute("SELECT set_config('statement_timeout', %s, true)", ("60s",))
         conn.execute("SELECT set_config('lock_timeout', '3s', true)")
+        # Validate the declared runs before the target join. A missing run must
+        # not disappear from the fixed population; a valid empty run is known
+        # zero membership and is retained explicitly in the summary.
+        requested_runs = {
+            int(row[0]): row for row in conn.execute("""
+                SELECT prediction_run_id, run_status, prediction_finalized_at,
+                       experiment_id, prediction_contract_version
+                FROM prediction_runs
+                WHERE prediction_run_id = ANY (%s)
+            """, (run_ids,)).fetchall()
+        }
+        missing_runs = sorted(set(run_ids) - set(requested_runs))
+        if missing_runs:
+            raise ValueError(f"requested roster runs missing from snapshot: {missing_runs}")
+        for run_id in run_ids:
+            _, status, finalized_at, experiment_id, contract = requested_runs[run_id]
+            if (status != "COMPLETED" or experiment_id is not None
+                    or contract != "predictive_agent_result_v1"):
+                raise ValueError(
+                    f"roster run {run_id} must be a completed non-experiment "
+                    "predictive_agent_result_v1 run")
+            if finalized_at is None or finalized_at > as_of:
+                raise ValueError(f"roster run {run_id} is not finalized by the account cutoff")
         roster_rows = [
             dict(zip(("prediction_run_id", "match_id", "created_at",
                       "as_of", "prediction_finalized_at", "run_status",
@@ -619,7 +642,8 @@ def _read_snapshot(conn: psycopg.Connection, run_ids: list[int], as_of: datetime
                        as_of, created_at
                 FROM manager_consensus_results
                 WHERE prediction_run_id = %s AND match_id = %s
-            """, (run_id, match_id)).fetchall()
+                  AND created_at <= %s
+            """, (run_id, match_id, as_of)).fetchall()
             if len(rows) > 1:
                 raise ValueError(f"duplicate Manager result for fixture {match_id}")
             return dict(zip(manager_columns, rows[0])) if rows else None
@@ -684,10 +708,16 @@ def _read_snapshot(conn: psycopg.Connection, run_ids: list[int], as_of: datetime
 
 def run(conn: psycopg.Connection, *, run_ids: list[int], as_of: datetime) -> dict[str, Any]:
     as_of = _utc(as_of)
+    requested_run_ids = sorted(set(int(value) for value in run_ids))
     roster_rows, evaluations, details = _read_snapshot(conn, run_ids, as_of)
     rows, summary = build_account(
         roster_rows=roster_rows, evaluations=evaluations,
         fixture_details=details, as_of=as_of)
+    summary["roster"]["requested_run_ids"] = requested_run_ids
+    counts = summary["roster"]["run_membership_counts"]
+    summary["roster"]["run_membership_counts"] = {
+        run_id: counts.get(run_id, 0) for run_id in requested_run_ids
+    }
     return {"rows": rows, "summary": summary}
 
 

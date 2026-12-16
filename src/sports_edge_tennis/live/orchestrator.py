@@ -161,6 +161,7 @@ class LiveMvpResult:
     summary_path: str | None
     notes: tuple[str, ...] = ()
     fixture_unsupported_statuses: tuple[tuple[str, int], ...] = ()
+    fixture_identity_holds: tuple[dict[str, Any], ...] = ()
 
 
 def _utc_now() -> datetime:
@@ -236,20 +237,27 @@ def _existing_prematch_targets(
         return []
     rows = conn.execute(
         """
-        SELECT DISTINCT ON (mv.match_id)
-               mv.match_id, mv.match_status::text, mv.match_start_at
-        FROM match_versions mv
-        WHERE mv.as_of <= %s AND mv.source_observed_at <= %s
-          AND mv.match_status = 'SCHEDULED'
-          AND mv.match_start_at >= %s
-          AND mv.match_start_at < %s
-          AND mv.tour_scope IN ('ATP_MAIN', 'CHALLENGER')
+        WITH latest AS (
+            SELECT DISTINCT ON (mv.match_id)
+                   mv.match_id, mv.match_status::text AS match_status,
+                   mv.match_start_at, mv.tour_scope
+            FROM match_versions mv
+            WHERE mv.as_of <= %s AND mv.source_observed_at <= %s
+            ORDER BY mv.match_id, mv.as_of DESC, mv.source_observed_at DESC,
+                     mv.match_version_id DESC
+        )
+        SELECT latest.match_id, latest.match_status, latest.match_start_at
+        FROM latest
+        WHERE latest.match_status = 'SCHEDULED'
+          AND latest.match_start_at >= %s
+          AND latest.match_start_at < %s
+          AND latest.tour_scope IN ('ATP_MAIN', 'CHALLENGER')
           AND EXISTS (
               SELECT 1 FROM match_source_ids msi
-              WHERE msi.match_id = mv.match_id
+              WHERE msi.match_id = latest.match_id
                 AND msi.source_system = 'API_TENNIS'
           )
-        ORDER BY mv.match_id, mv.as_of DESC, mv.match_version_id DESC
+        ORDER BY latest.match_id
         """,
         (as_of, as_of, as_of, as_of + horizon),
     ).fetchall()
@@ -585,6 +593,23 @@ def run_live_mvp(
         forecast_matches, conflicting_version_ids = (), ()
         print(f"LIVE_INGEST_FAILED_ISOLATED kind={ingest_failure}", flush=True)
 
+    # Durable source identity conflicts do not become canonical fixture revisions.
+    # Retain exact exclusion evidence while keeping source/forecast truth unchanged.
+    from sports_edge_tennis.data.fixture_identity_hold import (
+        load_fixture_identity_holds, log_fixture_identity_holds,
+    )
+    identity_hold_evidence = {}
+    def unheld_ids(ids, cutoff, boundary):
+        # Existing collaborator-only unit harnesses pass conn=None.
+        holds = (load_fixture_identity_holds(conn, match_ids=ids, as_of=cutoff)
+                 if conn is not None else ())
+        log_fixture_identity_holds(holds, boundary=boundary)
+        for row in holds:
+            identity_hold_evidence[(row["match_id"], row["ingest_run_id"],
+                                    row["source_match_id"], row["reason"])] = row
+        blocked = {row["match_id"] for row in holds}
+        return tuple(match_id for match_id in ids if match_id not in blocked)
+
     # Explicit opt-in boundary, not an activation flag. The caller must bind
     # an authorized, bounded collector under the existing production lock.
     # The collector is independent of model output and Manager consensus.
@@ -596,6 +621,7 @@ def run_live_mvp(
         collection_ids, _ = select_prematch_targets(
             forecast_matches, as_of=collection_cutoff
         )
+        collection_ids = unheld_ids(collection_ids, collection_cutoff, "LIVE_PREISSUE")
         if collection_ids:
             try:
                 preissue_collect(conn, tuple(collection_ids), collection_cutoff)
@@ -625,7 +651,7 @@ def run_live_mvp(
     eligible_target_ids, excluded_targets = select_prematch_targets(
         forecast_matches, as_of=prediction_as_of
     )
-    target_match_ids = tuple(eligible_target_ids)
+    target_match_ids = unheld_ids(eligible_target_ids, prediction_as_of, "LIVE_TARGET")
     eligible_target_id_set = set(target_match_ids)
     target_matches = [
         match
@@ -747,6 +773,7 @@ def run_live_mvp(
         provider_lineage=provider_lineage,
         matches=matches,
     )
+    summary["fixture_identity_holds"] = list(identity_hold_evidence.values())
     summary_path = write_summary(summary, artifacts_dir=artifacts_dir, run_id=run_id)
 
     status = _final_status(target_match_ids, consensus_match_ids)
@@ -773,6 +800,11 @@ def run_live_mvp(
             else "LIVE_MVP_INGEST_FAILED_NO_TARGETS"
         )
         notes.append(f"degraded_ingest_continuity={ingest_failure or 'EMPTY_INGEST'}")
+    if identity_hold_evidence:
+        status = ("LIVE_MVP_PARTIAL_FIXTURE_INGEST" if target_match_ids
+                  else "LIVE_MVP_INCOMPLETE_EMPTY_SLATE")
+        held_fixture_ids = {row["match_id"] for row in identity_hold_evidence.values()}
+        notes.append(f"fixture_identity_held={len(held_fixture_ids)}")
     return LiveMvpResult(
         status=status,
         run_id=run_id,
@@ -793,6 +825,7 @@ def run_live_mvp(
         summary_path=str(summary_path),
         notes=tuple(notes),
         fixture_unsupported_statuses=unsupported_event_status_counts(ingest_outcome),
+        fixture_identity_holds=tuple(identity_hold_evidence.values()),
     )
 
 

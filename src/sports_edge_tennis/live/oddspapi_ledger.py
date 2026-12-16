@@ -16,6 +16,9 @@ contents.
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from collections.abc import Callable
+from contextlib import contextmanager
+import hashlib
+import json
 
 import psycopg
 from psycopg.pq import TransactionStatus
@@ -245,11 +248,53 @@ class OddspapiLedgerBinding:
         self.attempt_cap = attempt_cap
         self.before_attempt = before_attempt
         self.trace_sink = trace_sink
+        self._request_membership_json: str | None = None
+
+    @contextmanager
+    def request_membership(self, context: dict):
+        """Freeze optional approved-member diagnostics for one synchronous fetch.
+
+        No credential, price or outcome belongs in this caller-owned context.
+        Every physical retry emits its own existing ledger id. Restoring context
+        in finally prevents the next request from inheriting stale membership.
+        """
+        frozen = json.dumps(context, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        previous = self._request_membership_json
+        self._request_membership_json = frozen
+        try:
+            yield
+        finally:
+            self._request_membership_json = previous
 
     def trace_attempt(self, **fields):
         if self.trace_sink is not None:
-            self.trace_sink({"correlation_id": self.correlation_id,
-                             "request_purpose": self.request_purpose, **fields})
+            event = {"correlation_id": self.correlation_id,
+                     "request_purpose": self.request_purpose, **fields}
+            if fields.get("stage") == "REQUEST_START" and self._request_membership_json is not None:
+                context = json.loads(self._request_membership_json)
+                scope = fields.get("scope") or {}
+                try:
+                    emitted_ids = tuple(int(value) for value in scope["tournamentIds"].split(","))
+                    members = context["request_members"]
+                    matches = (
+                        fields.get("endpoint") == "oddspapi tournament odds"
+                        and context["schema"] == "APPROVED_PREISSUE_REQUEST_MEMBERS_V1"
+                        and scope.get("bookmaker") == context["bookmaker"]
+                        and emitted_ids == tuple(context["oddspapi_tournament_ids"])
+                        and bool(members)
+                        and all(m["oddspapi_tournament_id"] in emitted_ids for m in members)
+                    )
+                except (KeyError, TypeError, ValueError, AttributeError):
+                    matches = False
+                if matches:
+                    event["request_membership"] = context
+                    event["request_membership_sha256"] = hashlib.sha256(
+                        self._request_membership_json.encode()).hexdigest()
+                else:
+                    # Preserve provider/budget behavior. An inconsistent optional
+                    # diagnostic cannot assert membership of the emitted request.
+                    event["request_membership_unavailable_reason"] = "EMITTED_REQUEST_SCOPE_MISMATCH"
+            self.trace_sink(event)
 
     def reserve(
         self,

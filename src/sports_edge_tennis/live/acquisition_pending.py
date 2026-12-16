@@ -9,8 +9,8 @@ Guarantees:
 * **one row per attempt window** - the unique constraint makes a retry an update,
   never a duplicate; concurrent workers either update the same row or lose the race;
 * **no actionable selection from a missing price** - only a CAPTURED row with an
-  evidence digest can be treated as captured, and only the odds pipeline creates
-  odds snapshots;
+  evidence digest records collection evidence only. Offer admissibility and
+  original-time forecast qualification remain separate gates;
 * **expiry and invalidation are explicit** - a passed deadline expires a pending
   row; a fixture revision invalidates it instead of leaving it silently stale;
 * **restart recovery** - the projection is a query, not process memory.
@@ -40,51 +40,121 @@ class PendingRow:
     last_attempt_at: datetime
     last_reason: str | None
     evidence_sha256: str | None
+    match_version_id: int | None = None
 
 
 def _row(row) -> PendingRow:
     return PendingRow(match_id=row[0], deadline=row[1], state=row[2],
                       attempt_count=row[3], last_attempt_at=row[4],
-                      last_reason=row[5], evidence_sha256=row[6])
+                      last_reason=row[5], evidence_sha256=row[6],
+                      match_version_id=row[7])
 
 
 _COLUMNS = ("match_id, deadline, state, attempt_count, last_attempt_at, "
-            "last_reason, evidence_sha256")
+            "last_reason, evidence_sha256, match_version_id")
+
+
+def pending_for_window(conn: psycopg.Connection, *, match_id: int,
+                       deadline: datetime) -> PendingRow | None:
+    row = conn.execute(
+        f"SELECT {_COLUMNS} FROM acquisition_pending WHERE match_id=%s AND deadline=%s",
+        (match_id, deadline)).fetchone()
+    return _row(row) if row else None
 
 
 def record_pending(conn: psycopg.Connection, *, match_id: int, deadline: datetime,
                    reason: str, match_version_id: int | None = None,
                    clock=lambda: datetime.now(UTC)) -> PendingRow:
-    """Record (or refresh) a pending acquisition. Idempotent per deadline."""
+    """Record or refresh one attempt window without reopening a terminal row.
+
+    A previously unbound window can acquire its approved fixture version once.
+    A conflicting version invalidates the window and preserves its old identity.
+    Reusing a terminal window requires a separate, explicit generation/reset
+    contract; this API cannot infer one from a retry or a replenished budget.
+    """
     if deadline.tzinfo is None:
         raise ValueError("deadline must be timezone-aware")
     now = clock()
+    if now.utcoffset() is None:
+        raise ValueError("clock must be timezone-aware")
     row = conn.execute(
         f"""INSERT INTO acquisition_pending
                 (match_id, match_version_id, deadline, state, attempt_count,
                  last_attempt_at, last_reason)
-            VALUES (%s, %s, %s, 'PENDING', 1, %s, %s)
+            VALUES (%s, %s, %s, %s, 1, %s, %s)
             ON CONFLICT (match_id, deadline) DO UPDATE
               SET attempt_count = acquisition_pending.attempt_count + 1,
                   last_attempt_at = EXCLUDED.last_attempt_at,
-                  last_reason = EXCLUDED.last_reason,
-                  state = CASE WHEN acquisition_pending.state = 'CAPTURED'
-                               THEN acquisition_pending.state ELSE 'PENDING' END,
+                  match_version_id = COALESCE(acquisition_pending.match_version_id,
+                                              EXCLUDED.match_version_id),
+                  last_reason = CASE
+                    WHEN acquisition_pending.match_version_id IS NOT NULL
+                     AND EXCLUDED.match_version_id IS NOT NULL
+                     AND acquisition_pending.match_version_id <> EXCLUDED.match_version_id
+                      THEN 'FIXTURE_VERSION_CHANGED'
+                    WHEN acquisition_pending.deadline <= EXCLUDED.last_attempt_at
+                      THEN 'DEADLINE_PASSED'
+                    ELSE EXCLUDED.last_reason END,
+                  state = CASE
+                    WHEN acquisition_pending.match_version_id IS NOT NULL
+                     AND EXCLUDED.match_version_id IS NOT NULL
+                     AND acquisition_pending.match_version_id <> EXCLUDED.match_version_id
+                      THEN 'INVALIDATED'
+                    WHEN acquisition_pending.deadline <= EXCLUDED.last_attempt_at
+                      THEN 'EXPIRED'
+                    ELSE 'PENDING' END,
                   updated_at = EXCLUDED.last_attempt_at
+            WHERE acquisition_pending.state = 'PENDING'
+              AND acquisition_pending.last_attempt_at <= EXCLUDED.last_attempt_at
             RETURNING {_COLUMNS}""",
-        (match_id, match_version_id, deadline, now, reason)).fetchone()
-    return _row(row)
+        (match_id, match_version_id, deadline, EXPIRED if deadline <= now else PENDING,
+         now, "DEADLINE_PASSED" if deadline <= now else reason)).fetchone()
+    if row:
+        return _row(row)
+    current = pending_for_window(conn, match_id=match_id, deadline=deadline)
+    if current is None:
+        raise RuntimeError("pending window disappeared after conflict")
+    return current
 
 
 def mark_captured(conn: psycopg.Connection, *, match_id: int, deadline: datetime,
-                  evidence_sha256: str, clock=lambda: datetime.now(UTC)) -> None:
-    if not evidence_sha256 or len(evidence_sha256) != 64:
+                  evidence_sha256: str, match_version_id: int | None = None,
+                  reason: str | None = None,
+                  clock=lambda: datetime.now(UTC)) -> PendingRow | None:
+    """Compare-and-set a current pending window; return the actual durable state."""
+    if (not evidence_sha256 or len(evidence_sha256) != 64
+            or any(c not in "0123456789abcdef" for c in evidence_sha256)):
         raise ValueError("captured state requires a sha256 evidence digest")
-    conn.execute(
-        """UPDATE acquisition_pending
-              SET state='CAPTURED', evidence_sha256=%s, updated_at=%s
-            WHERE match_id=%s AND deadline=%s""",
-        (evidence_sha256, clock(), match_id, deadline))
+    now = clock()
+    if now.utcoffset() is None or deadline.utcoffset() is None:
+        raise ValueError("clock and deadline must be timezone-aware")
+    row = conn.execute(
+        f"""UPDATE acquisition_pending
+              SET state = CASE
+                    WHEN %(version)s::bigint IS NOT NULL
+                     AND match_version_id IS DISTINCT FROM %(version)s::bigint
+                      THEN 'INVALIDATED'
+                    WHEN deadline <= %(now)s THEN 'EXPIRED'
+                    ELSE 'CAPTURED' END,
+                  evidence_sha256 = CASE
+                    WHEN deadline > %(now)s AND
+                        (%(version)s::bigint IS NULL OR match_version_id = %(version)s::bigint)
+                      THEN %(digest)s ELSE NULL END,
+                  last_reason = CASE
+                    WHEN %(version)s::bigint IS NOT NULL
+                     AND match_version_id IS DISTINCT FROM %(version)s::bigint
+                      THEN 'FIXTURE_VERSION_CHANGED'
+                    WHEN deadline <= %(now)s THEN 'DEADLINE_PASSED'
+                    ELSE COALESCE(%(reason)s, last_reason) END,
+                  updated_at = %(now)s
+            WHERE match_id=%(match)s AND deadline=%(deadline)s
+              AND state='PENDING' AND last_attempt_at <= %(now)s
+            RETURNING {_COLUMNS}""",
+        {"version":match_version_id,"now":now,"digest":evidence_sha256,
+         "reason":reason,
+         "match":match_id,"deadline":deadline}).fetchone()
+    return _row(row) if row else pending_for_window(
+        conn, match_id=match_id, deadline=deadline)
 
 
 def mark_terminal(conn: psycopg.Connection, *, match_id: int, deadline: datetime,
@@ -131,5 +201,5 @@ def pending_for_match(conn: psycopg.Connection, match_id: int) -> PendingRow | N
 __all__ = [
     "ABANDONED", "BUDGET_EXHAUSTED", "CAPTURED", "EXPIRED", "INVALIDATED", "PENDING",
     "PendingRow", "TERMINAL", "eligible_pending", "expire_due", "mark_captured",
-    "mark_terminal", "pending_for_match", "projection", "record_pending",
+    "mark_terminal", "pending_for_match", "pending_for_window", "projection", "record_pending",
 ]
