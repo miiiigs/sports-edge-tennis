@@ -86,7 +86,8 @@ class ReviewPendingAcquisition:
 
 
     def persist_held_observations(self, *, payload_rows, received_at,
-                                  candidate_match_ids, response_id, max_start_delta_minutes=None):
+                                  candidate_match_ids, response_id, max_start_delta_minutes=None,
+                                  warm_omission_holds=()):
         """Review-only writer: bind persistence to the committed owner token.
 
         No provider-generation inference, positive completion, or reopening.
@@ -108,10 +109,14 @@ class ReviewPendingAcquisition:
             books = row.get("bookmakerOdds") if isinstance(row, Mapping) else None
             if not isinstance(books, Mapping) or not set(books).issubset(self._tokens):
                 raise PendingScopeBusy("response contains unowned bookmaker scope")
+        holds = tuple(warm_omission_holds)
+        if any(hold.bookmaker not in self._tokens for hold in holds):
+            raise PendingScopeBusy("warm omission contains unowned bookmaker scope")
         with self.locked_writer() as conn:
             return ingest_oddspapi_tennis_odds(conn, payload_rows=rows,
                 received_at=received_at, candidate_match_ids=tuple(candidate_match_ids),
-                response_id=response_id, max_start_delta_minutes=max_start_delta_minutes)
+                response_id=response_id, max_start_delta_minutes=max_start_delta_minutes,
+                warm_omission_holds=holds)
 
     @contextmanager
     def locked_writer(self):

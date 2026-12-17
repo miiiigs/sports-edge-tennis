@@ -1,0 +1,111 @@
+name: Dec17 warm fixture omission containment review
+
+on:
+  push:
+    branches: [review/dec16-release-boundary-reconciliation]
+    paths:
+      - '.github/workflows/dec17-warm-omission-review.yml'
+      - 'src/sports_edge_tennis/live/oddspapi_odds.py'
+      - 'src/sports_edge_tennis/live/batch.py'
+      - 'src/sports_edge_tennis/live/pending_acquisition_review.py'
+      - 'tests/test_dec17_warm_fixture_omission.py'
+      - 'tests/test_live_batch_target_providers.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  focused-postgresql:
+    if: github.ref == 'refs/heads/review/dec16-release-boundary-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: warm_review
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d warm_review"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/warm_review
+      TEST_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/warm_review
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install and verify exact source
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e '.[dev]'
+          python -m pip check
+      - name: Run focused synthetic and real PostgreSQL acceptance
+        run: |
+          env -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY python -m pytest -q \
+            tests/test_dec17_warm_fixture_omission.py \
+            tests/test_live_batch_target_providers.py \
+            tests/test_oddspapi_warm_cache.py \
+            tests/test_oddspapi_transport.py \
+            tests/test_inactive_book_guard.py \
+            tests/test_dec03_withdrawal_latch.py \
+            tests/test_dec04_pending_market_gate_prototype.py \
+            tests/test_acquisition_pending_postgres.py \
+            --junitxml=warm-omission-junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: warm-omission-focused-postgresql
+          path: warm-omission-junit.xml
+          if-no-files-found: warn
+  complete-postgresql:
+    if: github.ref == 'refs/heads/review/dec16-release-boundary-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: warm_full_review
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d warm_full_review"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/warm_full_review
+      TEST_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/warm_full_review
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install and verify exact source
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e '.[dev]'
+          python -m pip check
+      - name: Execute complete project acceptance
+        run: |
+          env -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY python -m pytest -q --junitxml=warm-omission-full-junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: warm-omission-full-postgresql
+          path: warm-omission-full-junit.xml
+          if-no-files-found: warn

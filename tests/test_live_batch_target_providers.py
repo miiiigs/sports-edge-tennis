@@ -402,7 +402,8 @@ def test_target_mode_zero_consensus_makes_no_oddspapi_calls(monkeypatch, tmp_pat
 
 
 @pytest.mark.parametrize("busy_slate", [False, True])
-def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path, busy_slate):
+@pytest.mark.parametrize("omit_warm", [False, True])
+def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path, busy_slate, omit_warm):
     authority = SimpleNamespace(
         data_mode=batch.TARGET_DATA_MODE,
         odds_mode=batch.TARGET_ODDS_MODE,
@@ -442,7 +443,8 @@ def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path, 
             {
                 i: SimpleNamespace(
                     oddspapi_tournament_id=303+i-1,
-                    oddspapi_event_id="id1200000000000001",
+                    oddspapi_event_id=("id1200000000000001" if i == 1 else f"warm-{i}"),
+                    canonical_match_id=i, resolution_status="EXACT",
                 )
                 for i in range(1, 7 if busy_slate else 2)
             },
@@ -457,12 +459,21 @@ def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path, 
         or (datetime(2026, 9, 19, 12, tzinfo=UTC), []),
     )
     board_calls = []
-    monkeypatch.setattr(
-        batch,
-        "fetch_oddspapi_tennis_odds_for_books",
-        lambda *a, **k: board_calls.append(k)
-        or (datetime(2026, 9, 19, 12, tzinfo=UTC), [_oddspapi_row()], 1),
-    )
+    def fetch_board(*a, **k):
+        board_calls.append(k)
+        receipt = datetime(2026, 9, 19, 12, tzinfo=UTC)
+        if omit_warm:
+            # One nonempty successful scope for the requested tournaments,
+            # but no requested warm fixture appears in the returned board.
+            k["metadata_out"].update(
+                requested_bookmakers=["pinnacle+30"],
+                successful_requests=[dict(bookmaker="pinnacle+30",
+                    tournament_ids=list(k["tournament_ids"]),
+                    received_at=receipt.isoformat(), row_count=1)],
+            )
+            return receipt, [{"fixtureId": "unrelated"}], 1
+        return receipt, [_oddspapi_row()], 1
+    monkeypatch.setattr(batch, "fetch_oddspapi_tennis_odds_for_books", fetch_board)
     ingest_calls = []
 
     def fake_oddspapi_ingest(conn, **kwargs):
@@ -475,7 +486,8 @@ def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path, 
             unmatched_events=0,
             ambiguous_events=0,
             conflict_events=0,
-            normalized_quotes=6,
+            normalized_quotes=0 if omit_warm else 6,
+            warm_omission_holds=len(kwargs.get("warm_omission_holds", ())),
             unknown_bookmaker_groups=0,
             unknown_participant_groups=0,
         )
@@ -532,8 +544,14 @@ def test_target_mode_warm_identity_cache_skips_discovery(monkeypatch, tmp_path, 
     # Warm-cache cycle: discovery is skipped, but the qualified board odds must
     # still reach ingestion.
     assert len(ingest_calls) == 1
-    assert ingest_calls[0]["payload_rows"], "warm-cache board rows were discarded"
-    assert ingest_calls[0]["payload_rows"][0]["fixtureId"] == "id1200000000000001"
+    if omit_warm:
+        assert ingest_calls[0]["payload_rows"] == []
+        holds = ingest_calls[0]["warm_omission_holds"]
+        assert {h.tournament_id for h in holds} == set(board_calls[0]["tournament_ids"])
+        assert all(h.bookmaker == "pinnacle+30" for h in holds)
+    else:
+        assert ingest_calls[0]["payload_rows"], "warm-cache board rows were discarded"
+        assert ingest_calls[0]["payload_rows"][0]["fixtureId"] == "id1200000000000001"
 
 
 def test_acquisition_correlation_is_unique_per_invocation_and_binds_run_scope():

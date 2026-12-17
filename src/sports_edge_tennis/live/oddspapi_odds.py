@@ -10,11 +10,16 @@ from sports_edge_tennis.live.oddspapi import (
     ODDSPAPI_PLAN_BOOKMAKERS,
     parse_oddspapi_tennis_fixture,
 )
+from sports_edge_tennis.live.oddspapi_identity_cache import OddspapiCachedIdentity
+from sports_edge_tennis.odds.contracts import ProviderObservation
+from sports_edge_tennis.odds.persistence import resolve_provider_event
 from sports_edge_tennis.live.oddspapi_reconciliation import (
     OddspapiReconciliationError,
     reconcile_oddspapi_event,
 )
 from sports_edge_tennis.odds.providers.oddspapi_tennis import (
+    ODDSPAPI_ADAPTER_VERSION,
+    ODDSPAPI_PROVIDER_CODE,
     build_oddspapi_tennis_observation,
     new_oddspapi_response_id,
 )
@@ -33,6 +38,7 @@ class OddspapiOddsIngestOutcome:
     normalized_quotes: int
     unknown_bookmaker_groups: int
     unknown_participant_groups: int
+    warm_omission_holds: int = 0
 
 
 @dataclass(frozen=True)
@@ -128,6 +134,116 @@ def _book_receipt_at(
     return received_at
 
 
+@dataclass(frozen=True)
+class WarmFixtureOmission:
+    match_id: int
+    fixture_id: str
+    tournament_id: int
+    bookmaker: str
+    received_at: datetime
+    scope_tournament_ids: tuple[int, ...]
+    scope_row_count: int
+
+
+def warm_fixture_omission_holds(
+    *,
+    warm: Mapping[int, OddspapiCachedIdentity],
+    merged_rows: Sequence[Mapping[str, Any]],
+    request_metadata: Mapping[str, Any],
+    received_at: datetime,
+) -> tuple[WarmFixtureOmission, ...]:
+    """Derive raw-only holds for trusted fixtures missing from every board.
+
+    Use only successful nonempty request scopes, just as discovery omissions
+    do. Failed, empty, deferred and unrequested scopes stay unknown. Never
+    construct a provider fixture, participants, market, price or generation.
+    """
+    requested, scopes, _ = _request_context({
+        "_brazzy365_requested_bookmakers": request_metadata.get("requested_bookmakers"),
+        "_brazzy365_successful_requests": request_metadata.get("successful_requests"),
+    }, received_at)
+    if not requested or not scopes:
+        return ()
+    represented = {str(row.get("fixtureId") or "").strip() for row in merged_rows}
+    result = []
+    for match_id, cached in sorted(warm.items()):
+        fixture_id = cached.oddspapi_event_id
+        if (cached.resolution_status != "EXACT" or not fixture_id
+                or cached.canonical_match_id != match_id or fixture_id in represented):
+            continue
+        for book in ODDSPAPI_PLAN_BOOKMAKERS:
+            if book not in requested:
+                continue
+            matched = [scope for scope in scopes
+                       if scope.bookmaker == book and scope.row_count > 0
+                       and cached.oddspapi_tournament_id in scope.tournament_ids]
+            if matched:
+                latest = max(matched, key=lambda scope: (
+                    scope.received_at, tuple(sorted(scope.tournament_ids)), scope.row_count))
+                result.append(WarmFixtureOmission(
+                    match_id, fixture_id, cached.oddspapi_tournament_id, book,
+                    latest.received_at, tuple(sorted(latest.tournament_ids)), latest.row_count))
+    return tuple(result)
+
+
+def _ingest_warm_omission_holds(
+    conn: psycopg.Connection,
+    *,
+    holds: Sequence[WarmFixtureOmission],
+    candidate_match_ids: tuple[int, ...],
+    received_at: datetime,
+    response_id: str,
+    represented_fixture_ids: set[str],
+) -> int:
+    persisted = 0
+    seen = set()
+    for hold in holds:
+        if (hold.match_id not in candidate_match_ids or not hold.fixture_id
+                or hold.fixture_id in represented_fixture_ids
+                or hold.bookmaker not in ODDSPAPI_PLAN_BOOKMAKERS
+                or hold.received_at.tzinfo is None
+                or hold.received_at.utcoffset() is None
+                or hold.received_at > received_at
+                or hold.tournament_id not in hold.scope_tournament_ids
+                or type(hold.scope_row_count) is not int or hold.scope_row_count <= 0):
+            continue
+        # A cache entry is not authority to create or change a mapping. Recheck
+        # the canonical link before recording exact event/book negative evidence.
+        status, match_id = resolve_provider_event(
+            conn, provider_code=ODDSPAPI_PROVIDER_CODE, provider_event_id=hold.fixture_id)
+        feed = (hold.fixture_id, hold.bookmaker)
+        if status != "RESOLVED" or match_id != hold.match_id or feed in seen:
+            continue
+        seen.add(feed)
+        key = f"{response_id}:BOOK:{hold.bookmaker}:EVENT:{hold.fixture_id}:WARM_OMISSION"
+        observation = ProviderObservation(
+            provider_code=ODDSPAPI_PROVIDER_CODE,
+            provider_event_id=hold.fixture_id,
+            provider_observation_key=key,
+            provider_response_id=response_id,
+            received_at=hold.received_at,
+            adapter_version=ODDSPAPI_ADAPTER_VERSION,
+            markets=(),
+            payload={
+                "fixtureId": hold.fixture_id,
+                "tournamentId": hold.tournament_id,
+                "_brazzy365_evidence_origin": "LOCAL_WARM_CACHE_REQUEST_SCOPE_OMISSION",
+                "_brazzy365_successful_request": {
+                    "bookmaker": hold.bookmaker,
+                    "tournament_ids": list(hold.scope_tournament_ids),
+                    "received_at": hold.received_at.isoformat(),
+                    "row_count": hold.scope_row_count,
+                },
+                "bookmakerOdds": {hold.bookmaker: {
+                    "_brazzy365_market_hold": "REQUESTED_BOOK_ABSENT",
+                }},
+            },
+        )
+        ingest_provider_observation(conn, observation)
+        persisted += 1
+    return persisted
+
+
 def _persist_event_negative_evidence(
     conn: psycopg.Connection,
     payload: Mapping[str, Any],
@@ -197,6 +313,7 @@ def ingest_oddspapi_tennis_odds(
     candidate_match_ids: tuple[int, ...],
     response_id: str | None = None,
     max_start_delta_minutes: int | None = None,
+    warm_omission_holds: Sequence[WarmFixtureOmission] = (),
 ) -> OddspapiOddsIngestOutcome:
     if received_at.tzinfo is None:
         raise ValueError("received_at must be timezone-aware")
@@ -420,6 +537,11 @@ def ingest_oddspapi_tennis_odds(
             unknown_bookmaker += result.unknown_bookmaker
             unknown_participant += result.unknown_participant
 
+    warm_hold_count = _ingest_warm_omission_holds(
+        conn, holds=warm_omission_holds, candidate_match_ids=candidate_match_ids,
+        received_at=received_at, response_id=response_id,
+        represented_fixture_ids={str(row.get("fixtureId") or "").strip() for row in payload_rows},
+    )
     return OddspapiOddsIngestOutcome(
         candidate_matches=len(candidate_match_ids),
         provider_events_seen=seen,
@@ -431,7 +553,9 @@ def ingest_oddspapi_tennis_odds(
         normalized_quotes=normalized_quotes,
         unknown_bookmaker_groups=unknown_bookmaker,
         unknown_participant_groups=unknown_participant,
+        warm_omission_holds=warm_hold_count,
     )
 
 
-__all__ = ["OddspapiOddsIngestOutcome", "ingest_oddspapi_tennis_odds"]
+__all__ = ["OddspapiOddsIngestOutcome", "WarmFixtureOmission",
+           "ingest_oddspapi_tennis_odds", "warm_fixture_omission_holds"]

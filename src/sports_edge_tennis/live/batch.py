@@ -54,7 +54,10 @@ from sports_edge_tennis.live.oddspapi_identity_cache import (
     partition_cached_identities,
     upsert_cached_identity,
 )
-from sports_edge_tennis.live.oddspapi_odds import ingest_oddspapi_tennis_odds
+from sports_edge_tennis.live.oddspapi_odds import (
+    ingest_oddspapi_tennis_odds,
+    warm_fixture_omission_holds,
+)
 from sports_edge_tennis.live.pending_acquisition_review import ReviewPendingAcquisition
 from sports_edge_tennis.odds.providers.oddspapi_tennis import new_oddspapi_response_id
 from sports_edge_tennis.live.prospective_manager_capture import (
@@ -1228,6 +1231,13 @@ def _run_batch(
                                     else None
                                 ),
                             )
+                            omission_holds = warm_fixture_omission_holds(
+                                warm=warm, merged_rows=odds_rows,
+                                request_metadata=odds_request_metadata,
+                                received_at=odds_received_at,
+                            )
+                            if omission_holds:
+                                ingest_kwargs["warm_omission_holds"] = omission_holds
                             if pending_review_owner is None:
                                 oddspapi = ingest_oddspapi_tennis_odds(conn, **ingest_kwargs)
                             else:
@@ -1239,6 +1249,10 @@ def _run_batch(
                                     **ingest_kwargs,
                                     response_id=new_oddspapi_response_id(received_at=odds_received_at),
                                 )
+                            if omission_holds:
+                                _log("ODDSPAPI_WARM_OMISSION_HOLDS "
+                                     f"derived={len(omission_holds)} "
+                                     f"persisted={oddspapi.warm_omission_holds}")
                             totals["offered_quotes"] = oddspapi.normalized_quotes
                             totals["oddspapi_events"] = oddspapi.provider_events_seen
                             totals["oddspapi_exact"] = (
