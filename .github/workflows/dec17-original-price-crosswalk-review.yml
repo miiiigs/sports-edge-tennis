@@ -1,0 +1,42 @@
+name: Dec17 original price crosswalk regression
+on:
+  push:
+    branches: [review/dec16-release-boundary-reconciliation]
+    paths:
+      - '.github/workflows/dec17-original-price-crosswalk-review.yml'
+      - 'ops/validation/dec17_original_price_crosswalk.py'
+      - 'tests/test_dec17_original_price_crosswalk.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  synthetic-crosswalk-regression:
+    if: github.ref == 'refs/heads/review/dec16-release-boundary-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49793122372
+          github-token: ${{ github.token }}
+          name: dec16-candidate-41ab593688671f4dab11b149f85a6a98631f24b8
+          path: native-wheel
+      - name: Verify accepted artifact and install exact pinned runtime
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          (cd native-wheel && echo "104ee7b957c95c896af2f4d419cef955cf7032756f81ef4c190ab0a8017456e4  sports_edge_tennis-0.1.0-py3-none-any.whl" | sha256sum -c -)
+          python -m venv "$RUNNER_TEMP/crosswalk"
+          "$RUNNER_TEMP/crosswalk/bin/python" -m pip install -c ops/validation/runner_release_review_constraints.txt native-wheel/*.whl
+          "$RUNNER_TEMP/crosswalk/bin/python" -m pip check
+      - name: Run synthetic test of original-price evidence and paired losses
+        run: |
+          env -u DATABASE_URL -u TENNIS_DATABASE_URL -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY "$RUNNER_TEMP/crosswalk/bin/python" -I -m unittest discover -s tests -p test_dec17_original_price_crosswalk.py -v
+          echo "SYNTHETIC ONLY: Private archives remain off CI"

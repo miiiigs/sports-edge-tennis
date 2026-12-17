@@ -1,0 +1,961 @@
+{
+  "classification": "HISTORICAL_EVIDENCE_RECONCILIATION_NOT_NEW_BACKTEST_OR_ROI",
+  "groups": {
+    "eligible": {
+      "arms": {
+        "fixed_a1": {
+          "commercial_return": null,
+          "correct": 201,
+          "diagnostic_binding_unknown": 270,
+          "diagnostic_fixture": 270,
+          "diagnostic_pair_unknown": 270,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 0,
+          "exact_run": 0,
+          "exact_run_and_cutoff": 0,
+          "first_lock_matches": 42,
+          "fixtures": 294,
+          "graded": 275,
+          "incorrect": 74,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 42,
+            "no_diagnostic_fixture": 24,
+            "other_run_or_cutoff_no_composite": 228
+          },
+          "survivor_fixture": 21,
+          "survivor_same_diagnostic_prediction": 20,
+          "ungraded": 19
+        },
+        "fixed_raw_fallback": {
+          "commercial_return": null,
+          "correct": 213,
+          "diagnostic_binding_unknown": 286,
+          "diagnostic_fixture": 286,
+          "diagnostic_pair_unknown": 286,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 1,
+          "exact_run": 1,
+          "exact_run_and_cutoff": 1,
+          "first_lock_matches": 55,
+          "fixtures": 311,
+          "graded": 290,
+          "incorrect": 77,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 55,
+            "no_diagnostic_fixture": 25,
+            "other_run_or_cutoff_no_composite": 230,
+            "same_run_and_cutoff_no_composite": 1
+          },
+          "survivor_fixture": 26,
+          "survivor_same_diagnostic_prediction": 25,
+          "ungraded": 21
+        },
+        "original_manager": {
+          "commercial_return": null,
+          "correct": 82,
+          "diagnostic_binding_unknown": 128,
+          "diagnostic_fixture": 128,
+          "diagnostic_pair_unknown": 128,
+          "direct_fixture": 1,
+          "direct_rows": 1,
+          "direct_rows_bet": 1,
+          "direct_rows_later_than_lock": 1,
+          "direct_rows_published_later_than_lock": 1,
+          "exact_cutoff": 3,
+          "exact_run": 3,
+          "exact_run_and_cutoff": 3,
+          "first_lock_matches": 36,
+          "fixtures": 138,
+          "graded": 128,
+          "incorrect": 46,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7179.290665,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 36,
+            "no_diagnostic_fixture": 10,
+            "other_run_or_cutoff_no_composite": 89,
+            "same_run_and_cutoff_no_composite": 3
+          },
+          "survivor_fixture": 3,
+          "survivor_same_diagnostic_prediction": 3,
+          "ungraded": 10
+        }
+      },
+      "matched_probability_scores": {
+        "a2_explicit_abstention_fallback_completed": 140,
+        "all_completed_with_a1": {
+          "raw_fallback_minus_a1_brier": -0.006290877549445906,
+          "raw_fallback_minus_a1_correct_direction": 3,
+          "raw_fallback_minus_a1_log_loss": -0.017295092253490574,
+          "scores": {
+            "p_a1": {
+              "brier": 0.22961634358273236,
+              "correct_direction": 397,
+              "log_loss": 0.6550242569328397,
+              "n": 624,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.22332546603328646,
+              "correct_direction": 400,
+              "log_loss": 0.6377291646793491,
+              "n": 624,
+              "ties": 0
+            }
+          }
+        },
+        "both_agents_predicted": {
+          "raw_fallback_minus_a1_brier": -0.008110552873665827,
+          "raw_fallback_minus_a1_correct_direction": 3,
+          "raw_fallback_minus_a1_log_loss": -0.022297804888797956,
+          "scores": {
+            "p_a1": {
+              "brier": 0.2358799863581219,
+              "correct_direction": 300,
+              "log_loss": 0.6684007000178831,
+              "n": 484,
+              "ties": 0
+            },
+            "p_a2": {
+              "brier": 0.23579543407552064,
+              "correct_direction": 292,
+              "log_loss": 0.66163942384612,
+              "n": 484,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.22776943348445608,
+              "correct_direction": 303,
+              "log_loss": 0.6461028951290851,
+              "n": 484,
+              "ties": 0
+            }
+          }
+        },
+        "classification": "paired probability losses on the same original completed fixtures, not a selection or ROI rule"
+      },
+      "population": {
+        "commercial_return": null,
+        "diagnostic_binding_unknown": 623,
+        "diagnostic_fixture": 623,
+        "diagnostic_pair_unknown": 623,
+        "direct_fixture": 1,
+        "direct_rows": 1,
+        "direct_rows_bet": 1,
+        "direct_rows_later_than_lock": 1,
+        "direct_rows_published_later_than_lock": 1,
+        "exact_cutoff": 5,
+        "exact_run": 5,
+        "exact_run_and_cutoff": 5,
+        "first_lock_matches": 116,
+        "fixtures": 675,
+        "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+        "named_isolated_fixture": 0,
+        "original_delivery_count": null,
+        "original_executable_price_rows_established_from_supplied_sources": 0,
+        "original_publication_count": null,
+        "original_qualification_count": null,
+        "price_evidence_classes": {
+          "composite_after_original_lock": 116,
+          "no_diagnostic_fixture": 52,
+          "other_run_or_cutoff_no_composite": 502,
+          "same_run_and_cutoff_no_composite": 5
+        },
+        "survivor_fixture": 52,
+        "survivor_same_diagnostic_prediction": 51
+      }
+    },
+    "eligible_ATP_MAIN": {
+      "arms": {
+        "fixed_a1": {
+          "commercial_return": null,
+          "correct": 31,
+          "diagnostic_binding_unknown": 42,
+          "diagnostic_fixture": 42,
+          "diagnostic_pair_unknown": 42,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 0,
+          "exact_run": 0,
+          "exact_run_and_cutoff": 0,
+          "first_lock_matches": 0,
+          "fixtures": 44,
+          "graded": 41,
+          "incorrect": 10,
+          "minimum_inferred_composite_delay_after_lock_seconds": null,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "no_diagnostic_fixture": 2,
+            "other_run_or_cutoff_no_composite": 42
+          },
+          "survivor_fixture": 0,
+          "survivor_same_diagnostic_prediction": 0,
+          "ungraded": 3
+        },
+        "fixed_raw_fallback": {
+          "commercial_return": null,
+          "correct": 29,
+          "diagnostic_binding_unknown": 40,
+          "diagnostic_fixture": 40,
+          "diagnostic_pair_unknown": 40,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 0,
+          "exact_run": 0,
+          "exact_run_and_cutoff": 0,
+          "first_lock_matches": 0,
+          "fixtures": 41,
+          "graded": 39,
+          "incorrect": 10,
+          "minimum_inferred_composite_delay_after_lock_seconds": null,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "no_diagnostic_fixture": 1,
+            "other_run_or_cutoff_no_composite": 40
+          },
+          "survivor_fixture": 0,
+          "survivor_same_diagnostic_prediction": 0,
+          "ungraded": 2
+        },
+        "original_manager": {
+          "commercial_return": null,
+          "correct": 2,
+          "diagnostic_binding_unknown": 3,
+          "diagnostic_fixture": 3,
+          "diagnostic_pair_unknown": 3,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 0,
+          "exact_run": 0,
+          "exact_run_and_cutoff": 0,
+          "first_lock_matches": 0,
+          "fixtures": 4,
+          "graded": 3,
+          "incorrect": 1,
+          "minimum_inferred_composite_delay_after_lock_seconds": null,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "no_diagnostic_fixture": 1,
+            "other_run_or_cutoff_no_composite": 3
+          },
+          "survivor_fixture": 0,
+          "survivor_same_diagnostic_prediction": 0,
+          "ungraded": 1
+        }
+      },
+      "matched_probability_scores": {
+        "a2_explicit_abstention_fallback_completed": 39,
+        "all_completed_with_a1": {
+          "raw_fallback_minus_a1_brier": -0.0015825417261964292,
+          "raw_fallback_minus_a1_correct_direction": 0,
+          "raw_fallback_minus_a1_log_loss": -0.004385981962495511,
+          "scores": {
+            "p_a1": {
+              "brier": 0.21321766092322858,
+              "correct_direction": 48,
+              "log_loss": 0.6244416457133378,
+              "n": 70,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.21163511919703215,
+              "correct_direction": 48,
+              "log_loss": 0.6200556637508423,
+              "n": 70,
+              "ties": 0
+            }
+          }
+        },
+        "both_agents_predicted": {
+          "raw_fallback_minus_a1_brier": -0.0035734813172177138,
+          "raw_fallback_minus_a1_correct_direction": 0,
+          "raw_fallback_minus_a1_log_loss": -0.009903830237892985,
+          "scores": {
+            "p_a1": {
+              "brier": 0.21880012971235482,
+              "correct_direction": 21,
+              "log_loss": 0.6247024701573202,
+              "n": 31,
+              "ties": 0
+            },
+            "p_a2": {
+              "brier": 0.23560096732322583,
+              "correct_direction": 16,
+              "log_loss": 0.6576882030868604,
+              "n": 31,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.2152266483951371,
+              "correct_direction": 21,
+              "log_loss": 0.6147986399194272,
+              "n": 31,
+              "ties": 0
+            }
+          }
+        },
+        "classification": "paired probability losses on the same original completed fixtures, not a selection or ROI rule"
+      },
+      "population": {
+        "commercial_return": null,
+        "diagnostic_binding_unknown": 72,
+        "diagnostic_fixture": 72,
+        "diagnostic_pair_unknown": 72,
+        "direct_fixture": 0,
+        "direct_rows": 0,
+        "direct_rows_bet": 0,
+        "direct_rows_later_than_lock": 0,
+        "direct_rows_published_later_than_lock": 0,
+        "exact_cutoff": 0,
+        "exact_run": 0,
+        "exact_run_and_cutoff": 0,
+        "first_lock_matches": 0,
+        "fixtures": 76,
+        "minimum_inferred_composite_delay_after_lock_seconds": null,
+        "named_isolated_fixture": 0,
+        "original_delivery_count": null,
+        "original_executable_price_rows_established_from_supplied_sources": 0,
+        "original_publication_count": null,
+        "original_qualification_count": null,
+        "price_evidence_classes": {
+          "no_diagnostic_fixture": 4,
+          "other_run_or_cutoff_no_composite": 72
+        },
+        "survivor_fixture": 0,
+        "survivor_same_diagnostic_prediction": 0
+      }
+    },
+    "eligible_CHALLENGER": {
+      "arms": {
+        "fixed_a1": {
+          "commercial_return": null,
+          "correct": 170,
+          "diagnostic_binding_unknown": 228,
+          "diagnostic_fixture": 228,
+          "diagnostic_pair_unknown": 228,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 0,
+          "exact_run": 0,
+          "exact_run_and_cutoff": 0,
+          "first_lock_matches": 42,
+          "fixtures": 250,
+          "graded": 234,
+          "incorrect": 64,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 42,
+            "no_diagnostic_fixture": 22,
+            "other_run_or_cutoff_no_composite": 186
+          },
+          "survivor_fixture": 21,
+          "survivor_same_diagnostic_prediction": 20,
+          "ungraded": 16
+        },
+        "fixed_raw_fallback": {
+          "commercial_return": null,
+          "correct": 184,
+          "diagnostic_binding_unknown": 246,
+          "diagnostic_fixture": 246,
+          "diagnostic_pair_unknown": 246,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 1,
+          "exact_run": 1,
+          "exact_run_and_cutoff": 1,
+          "first_lock_matches": 55,
+          "fixtures": 270,
+          "graded": 251,
+          "incorrect": 67,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 55,
+            "no_diagnostic_fixture": 24,
+            "other_run_or_cutoff_no_composite": 190,
+            "same_run_and_cutoff_no_composite": 1
+          },
+          "survivor_fixture": 26,
+          "survivor_same_diagnostic_prediction": 25,
+          "ungraded": 19
+        },
+        "original_manager": {
+          "commercial_return": null,
+          "correct": 80,
+          "diagnostic_binding_unknown": 125,
+          "diagnostic_fixture": 125,
+          "diagnostic_pair_unknown": 125,
+          "direct_fixture": 1,
+          "direct_rows": 1,
+          "direct_rows_bet": 1,
+          "direct_rows_later_than_lock": 1,
+          "direct_rows_published_later_than_lock": 1,
+          "exact_cutoff": 3,
+          "exact_run": 3,
+          "exact_run_and_cutoff": 3,
+          "first_lock_matches": 36,
+          "fixtures": 134,
+          "graded": 125,
+          "incorrect": 45,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7179.290665,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 36,
+            "no_diagnostic_fixture": 9,
+            "other_run_or_cutoff_no_composite": 86,
+            "same_run_and_cutoff_no_composite": 3
+          },
+          "survivor_fixture": 3,
+          "survivor_same_diagnostic_prediction": 3,
+          "ungraded": 9
+        }
+      },
+      "matched_probability_scores": {
+        "a2_explicit_abstention_fallback_completed": 101,
+        "all_completed_with_a1": {
+          "raw_fallback_minus_a1_brier": -0.00688579362819583,
+          "raw_fallback_minus_a1_correct_direction": 3,
+          "raw_fallback_minus_a1_log_loss": -0.018926207272208395,
+          "scores": {
+            "p_a1": {
+              "brier": 0.23168837929783212,
+              "correct_direction": 349,
+              "log_loss": 0.6588884857872894,
+              "n": 554,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.2248025856696363,
+              "correct_direction": 352,
+              "log_loss": 0.639962278515081,
+              "n": 554,
+              "ties": 0
+            }
+          }
+        },
+        "both_agents_predicted": {
+          "raw_fallback_minus_a1_brier": -0.008421036799162257,
+          "raw_fallback_minus_a1_correct_direction": 3,
+          "raw_fallback_minus_a1_log_loss": -0.023145957679478024,
+          "scores": {
+            "p_a1": {
+              "brier": 0.2370488065700839,
+              "correct_direction": 279,
+              "log_loss": 0.6713910866087826,
+              "n": 453,
+              "ties": 0
+            },
+            "p_a2": {
+              "brier": 0.23580874195481677,
+              "correct_direction": 276,
+              "log_loss": 0.6619098164367094,
+              "n": 453,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.22862776977092164,
+              "correct_direction": 282,
+              "log_loss": 0.6482451289293045,
+              "n": 453,
+              "ties": 0
+            }
+          }
+        },
+        "classification": "paired probability losses on the same original completed fixtures, not a selection or ROI rule"
+      },
+      "population": {
+        "commercial_return": null,
+        "diagnostic_binding_unknown": 551,
+        "diagnostic_fixture": 551,
+        "diagnostic_pair_unknown": 551,
+        "direct_fixture": 1,
+        "direct_rows": 1,
+        "direct_rows_bet": 1,
+        "direct_rows_later_than_lock": 1,
+        "direct_rows_published_later_than_lock": 1,
+        "exact_cutoff": 5,
+        "exact_run": 5,
+        "exact_run_and_cutoff": 5,
+        "first_lock_matches": 116,
+        "fixtures": 599,
+        "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+        "named_isolated_fixture": 0,
+        "original_delivery_count": null,
+        "original_executable_price_rows_established_from_supplied_sources": 0,
+        "original_publication_count": null,
+        "original_qualification_count": null,
+        "price_evidence_classes": {
+          "composite_after_original_lock": 116,
+          "no_diagnostic_fixture": 48,
+          "other_run_or_cutoff_no_composite": 430,
+          "same_run_and_cutoff_no_composite": 5
+        },
+        "survivor_fixture": 52,
+        "survivor_same_diagnostic_prediction": 51
+      }
+    },
+    "later_eligible": {
+      "arms": {
+        "fixed_a1": {
+          "commercial_return": null,
+          "correct": 54,
+          "diagnostic_binding_unknown": 72,
+          "diagnostic_fixture": 72,
+          "diagnostic_pair_unknown": 72,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 0,
+          "exact_run": 0,
+          "exact_run_and_cutoff": 0,
+          "first_lock_matches": 42,
+          "fixtures": 78,
+          "graded": 70,
+          "incorrect": 16,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 42,
+            "no_diagnostic_fixture": 6,
+            "other_run_or_cutoff_no_composite": 30
+          },
+          "survivor_fixture": 21,
+          "survivor_same_diagnostic_prediction": 20,
+          "ungraded": 8
+        },
+        "fixed_raw_fallback": {
+          "commercial_return": null,
+          "correct": 66,
+          "diagnostic_binding_unknown": 88,
+          "diagnostic_fixture": 88,
+          "diagnostic_pair_unknown": 88,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 0,
+          "exact_run": 0,
+          "exact_run_and_cutoff": 0,
+          "first_lock_matches": 55,
+          "fixtures": 95,
+          "graded": 86,
+          "incorrect": 20,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 55,
+            "no_diagnostic_fixture": 7,
+            "other_run_or_cutoff_no_composite": 33
+          },
+          "survivor_fixture": 26,
+          "survivor_same_diagnostic_prediction": 25,
+          "ungraded": 9
+        },
+        "original_manager": {
+          "commercial_return": null,
+          "correct": 28,
+          "diagnostic_binding_unknown": 39,
+          "diagnostic_fixture": 39,
+          "diagnostic_pair_unknown": 39,
+          "direct_fixture": 1,
+          "direct_rows": 1,
+          "direct_rows_bet": 1,
+          "direct_rows_later_than_lock": 1,
+          "direct_rows_published_later_than_lock": 1,
+          "exact_cutoff": 0,
+          "exact_run": 0,
+          "exact_run_and_cutoff": 0,
+          "first_lock_matches": 36,
+          "fixtures": 41,
+          "graded": 39,
+          "incorrect": 11,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7179.290665,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 36,
+            "no_diagnostic_fixture": 2,
+            "other_run_or_cutoff_no_composite": 3
+          },
+          "survivor_fixture": 3,
+          "survivor_same_diagnostic_prediction": 3,
+          "ungraded": 2
+        }
+      },
+      "matched_probability_scores": {
+        "a2_explicit_abstention_fallback_completed": 45,
+        "all_completed_with_a1": {
+          "raw_fallback_minus_a1_brier": -0.0037140095341761103,
+          "raw_fallback_minus_a1_correct_direction": 3,
+          "raw_fallback_minus_a1_log_loss": -0.01384473768599015,
+          "scores": {
+            "p_a1": {
+              "brier": 0.22011255973564772,
+              "correct_direction": 116,
+              "log_loss": 0.6368404484767057,
+              "n": 176,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.2163985502014716,
+              "correct_direction": 119,
+              "log_loss": 0.6229957107907156,
+              "n": 176,
+              "ties": 0
+            }
+          }
+        },
+        "both_agents_predicted": {
+          "raw_fallback_minus_a1_brier": -0.004989814335992354,
+          "raw_fallback_minus_a1_correct_direction": 3,
+          "raw_fallback_minus_a1_log_loss": -0.01860056360865847,
+          "scores": {
+            "p_a1": {
+              "brier": 0.21787377298165647,
+              "correct_direction": 88,
+              "log_loss": 0.6339229017831435,
+              "n": 131,
+              "ties": 0
+            },
+            "p_a2": {
+              "brier": 0.22001383467145802,
+              "correct_direction": 86,
+              "log_loss": 0.6276037725907907,
+              "n": 131,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.21288395864566412,
+              "correct_direction": 91,
+              "log_loss": 0.615322338174485,
+              "n": 131,
+              "ties": 0
+            }
+          }
+        },
+        "classification": "paired probability losses on the same original completed fixtures, not a selection or ROI rule"
+      },
+      "population": {
+        "commercial_return": null,
+        "diagnostic_binding_unknown": 186,
+        "diagnostic_fixture": 186,
+        "diagnostic_pair_unknown": 186,
+        "direct_fixture": 1,
+        "direct_rows": 1,
+        "direct_rows_bet": 1,
+        "direct_rows_later_than_lock": 1,
+        "direct_rows_published_later_than_lock": 1,
+        "exact_cutoff": 0,
+        "exact_run": 0,
+        "exact_run_and_cutoff": 0,
+        "first_lock_matches": 116,
+        "fixtures": 197,
+        "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+        "named_isolated_fixture": 0,
+        "original_delivery_count": null,
+        "original_executable_price_rows_established_from_supplied_sources": 0,
+        "original_publication_count": null,
+        "original_qualification_count": null,
+        "price_evidence_classes": {
+          "composite_after_original_lock": 116,
+          "no_diagnostic_fixture": 11,
+          "other_run_or_cutoff_no_composite": 70
+        },
+        "survivor_fixture": 52,
+        "survivor_same_diagnostic_prediction": 51
+      }
+    },
+    "retained_all": {
+      "arms": {
+        "fixed_a1": {
+          "commercial_return": null,
+          "correct": 202,
+          "diagnostic_binding_unknown": 271,
+          "diagnostic_fixture": 271,
+          "diagnostic_pair_unknown": 271,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 1,
+          "exact_run": 1,
+          "exact_run_and_cutoff": 1,
+          "first_lock_matches": 42,
+          "fixtures": 296,
+          "graded": 276,
+          "incorrect": 74,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 42,
+            "no_diagnostic_fixture": 25,
+            "other_run_or_cutoff_no_composite": 228,
+            "same_run_and_cutoff_no_composite": 1
+          },
+          "survivor_fixture": 21,
+          "survivor_same_diagnostic_prediction": 20,
+          "ungraded": 20
+        },
+        "fixed_raw_fallback": {
+          "commercial_return": null,
+          "correct": 215,
+          "diagnostic_binding_unknown": 288,
+          "diagnostic_fixture": 288,
+          "diagnostic_pair_unknown": 288,
+          "direct_fixture": 0,
+          "direct_rows": 0,
+          "direct_rows_bet": 0,
+          "direct_rows_later_than_lock": 0,
+          "direct_rows_published_later_than_lock": 0,
+          "exact_cutoff": 2,
+          "exact_run": 2,
+          "exact_run_and_cutoff": 2,
+          "first_lock_matches": 55,
+          "fixtures": 314,
+          "graded": 292,
+          "incorrect": 77,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 55,
+            "no_diagnostic_fixture": 26,
+            "other_run_or_cutoff_no_composite": 231,
+            "same_run_and_cutoff_no_composite": 2
+          },
+          "survivor_fixture": 26,
+          "survivor_same_diagnostic_prediction": 25,
+          "ungraded": 22
+        },
+        "original_manager": {
+          "commercial_return": null,
+          "correct": 82,
+          "diagnostic_binding_unknown": 128,
+          "diagnostic_fixture": 128,
+          "diagnostic_pair_unknown": 128,
+          "direct_fixture": 1,
+          "direct_rows": 1,
+          "direct_rows_bet": 1,
+          "direct_rows_later_than_lock": 1,
+          "direct_rows_published_later_than_lock": 1,
+          "exact_cutoff": 3,
+          "exact_run": 3,
+          "exact_run_and_cutoff": 3,
+          "first_lock_matches": 36,
+          "fixtures": 138,
+          "graded": 128,
+          "incorrect": 46,
+          "minimum_inferred_composite_delay_after_lock_seconds": 7179.290665,
+          "named_isolated_fixture": 0,
+          "original_delivery_count": null,
+          "original_executable_price_rows_established_from_supplied_sources": 0,
+          "original_publication_count": null,
+          "original_qualification_count": null,
+          "price_evidence_classes": {
+            "composite_after_original_lock": 36,
+            "no_diagnostic_fixture": 10,
+            "other_run_or_cutoff_no_composite": 89,
+            "same_run_and_cutoff_no_composite": 3
+          },
+          "survivor_fixture": 3,
+          "survivor_same_diagnostic_prediction": 3,
+          "ungraded": 10
+        }
+      },
+      "matched_probability_scores": {
+        "a2_explicit_abstention_fallback_completed": 141,
+        "all_completed_with_a1": {
+          "raw_fallback_minus_a1_brier": -0.0061752824178851196,
+          "raw_fallback_minus_a1_correct_direction": 3,
+          "raw_fallback_minus_a1_log_loss": -0.017021074563445926,
+          "scores": {
+            "p_a1": {
+              "brier": 0.22923363747746103,
+              "correct_direction": 401,
+              "log_loss": 0.6541707921805757,
+              "n": 629,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.2230583550595759,
+              "correct_direction": 404,
+              "log_loss": 0.6371497176171298,
+              "n": 629,
+              "ties": 0
+            }
+          }
+        },
+        "both_agents_predicted": {
+          "raw_fallback_minus_a1_brier": -0.007959534100101945,
+          "raw_fallback_minus_a1_correct_direction": 3,
+          "raw_fallback_minus_a1_log_loss": -0.02193904897624488,
+          "scores": {
+            "p_a1": {
+              "brier": 0.23533722184386066,
+              "correct_direction": 303,
+              "log_loss": 0.6672001901231731,
+              "n": 488,
+              "ties": 0
+            },
+            "p_a2": {
+              "brier": 0.2356109479984529,
+              "correct_direction": 295,
+              "log_loss": 0.66129421986119,
+              "n": 488,
+              "ties": 0
+            },
+            "p_raw_fallback": {
+              "brier": 0.22737768774375872,
+              "correct_direction": 306,
+              "log_loss": 0.6452611411469282,
+              "n": 488,
+              "ties": 0
+            }
+          }
+        },
+        "classification": "paired probability losses on the same original completed fixtures, not a selection or ROI rule"
+      },
+      "population": {
+        "commercial_return": null,
+        "diagnostic_binding_unknown": 628,
+        "diagnostic_fixture": 628,
+        "diagnostic_pair_unknown": 628,
+        "direct_fixture": 1,
+        "direct_rows": 1,
+        "direct_rows_bet": 1,
+        "direct_rows_later_than_lock": 1,
+        "direct_rows_published_later_than_lock": 1,
+        "exact_cutoff": 9,
+        "exact_run": 9,
+        "exact_run_and_cutoff": 9,
+        "first_lock_matches": 116,
+        "fixtures": 681,
+        "minimum_inferred_composite_delay_after_lock_seconds": 7164.674309,
+        "named_isolated_fixture": 0,
+        "original_delivery_count": null,
+        "original_executable_price_rows_established_from_supplied_sources": 0,
+        "original_publication_count": null,
+        "original_qualification_count": null,
+        "price_evidence_classes": {
+          "composite_after_original_lock": 116,
+          "no_diagnostic_fixture": 53,
+          "other_run_or_cutoff_no_composite": 503,
+          "same_run_and_cutoff_no_composite": 9
+        },
+        "survivor_fixture": 52,
+        "survivor_same_diagnostic_prediction": 51
+      }
+    }
+  },
+  "limits": [
+    "Same fixture ID alone does not authenticate original run, match version, ordered sides or product decision.",
+    "Composite probabilities and reconstructed timestamps are not executable quotes or actual supplier receipt.",
+    "A later decision or publication cannot establish original Model Picks or delivery; missing remains unknown.",
+    "Zero established executable original-price rows is a source evidence count, not zero historical market availability.",
+    "No supplier or production database access; no threshold change, new strategy, or live performance claim."
+  ],
+  "schema": "DEC17_ORIGINAL_PRICE_CROSSWALK_V1",
+  "source_counts": {
+    "decision_lineage_fixtures": 687,
+    "decision_lineage_rows": 15,
+    "diagnostic_rows": 1003,
+    "named_two_price_fixtures": 10,
+    "retained_roster": 681,
+    "survivor_rows": 501
+  },
+  "source_sha256": {
+    "direct_decision_lineage.csv": "cc8dc092b7f5b4707db80235b8c102d40cd32f30bdbf3f92341bef597e7f8cea",
+    "grades.jsonl": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9",
+    "issues.jsonl": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59",
+    "named_prices.json": "f5789ec80d064f539b6d8081050da8fe18ba1a74dc73b4b54af37127625b7455",
+    "november.csv": "0a127d4f7a3f14f2b3f1fe952ddaa9b5fbd3e58e9e3a57bbe0a691622dc26c43",
+    "roster.jsonl": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b",
+    "survivor_501_reconciliation.csv": "4a5b2633fefc83edbf308ddd9c9aca54a426de3a84f98c8e03d52a8506d00055"
+  }
+}
