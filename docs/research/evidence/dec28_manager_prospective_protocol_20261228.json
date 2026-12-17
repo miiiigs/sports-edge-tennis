@@ -1,0 +1,84 @@
+{
+  "activated": false,
+  "activation_eligible": false,
+  "candidate_config": {
+    "coefficients": [
+      0.7859524435561616,
+      0.3828800022542088
+    ],
+    "development_split_utc": "2026-11-14T00:00:00+00:00",
+    "feature_names": [
+      "logit_a1",
+      "a2_active_logit_a2_minus_a1"
+    ],
+    "floor": "0.636272",
+    "probability_quantum": "0.000001",
+    "ridge_l2": 1.0,
+    "threshold_rule": "MAX_EARLIER_ACCURACY_SUBJECT_TO_40_50_COVERAGE",
+    "version": "MANAGER_RESEARCH_EVIDENCE_WEIGHTED_V1"
+  },
+  "candidate_rules": {
+    "fixed_comparators": [
+      "original_manager_v1",
+      "fixed_a1_threshold",
+      "raw_a1_a2_fallback"
+    ],
+    "no_feature_change": true,
+    "no_refit": true,
+    "no_threshold_or_floor_change": true,
+    "player_swap_parity_preserved": true,
+    "probability_quantum": "0.000001",
+    "selection_floor": "0.636272"
+  },
+  "changes_to_manager_or_thresholds": false,
+  "created_at_utc": "2026-12-17T16:00:00Z",
+  "data_provenance_hashes": {
+    "grades.jsonl": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9",
+    "issues.jsonl": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59",
+    "roster.jsonl": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b"
+  },
+  "evaluation_end_utc": "2027-02-01T00:00:00Z",
+  "evaluation_metrics": [
+    "selected_count",
+    "coverage",
+    "graded_count",
+    "accuracy",
+    "wilson_95_interval",
+    "brier",
+    "log_loss",
+    "calibration_bins",
+    "equal_coverage_accuracy",
+    "fixed_threshold_comparisons",
+    "paired_differences_with_uncertainty",
+    "chronological_stability"
+  ],
+  "external_attestation": null,
+  "freeze_boundary_utc": "2027-01-04T00:00:00Z",
+  "freeze_manifest_sha256": "667c4edd84e7467d94982a67e28a57fe3be42418db63c6dd035c0d28945650bd",
+  "independent_validation_claimed": false,
+  "population": {
+    "exclude_experiments_and_nonproduction_runs": true,
+    "first_issued_only": true,
+    "grade_source": "canonical persisted result observations only",
+    "issued_at_or_after_boundary": true,
+    "main_draw_verified_required": true,
+    "missing_abstained_and_ungraded_retained_in_denominator": true,
+    "missing_outcome_not_imputed": true,
+    "scheduled_start_window": "[freeze_boundary_utc, evaluation_end_utc)"
+  },
+  "prerequisites": [
+    "written owner approval for the bounded prospective evaluation",
+    "independent external timestamp/attestation of this protocol and freeze manifest before boundary_utc",
+    "authorized original-forecast capture with exact source/config revisions",
+    "authorized price/operational evidence path; no ROI without executable two-sided prices"
+  ],
+  "production_or_publication_change": false,
+  "protocol_sha256": "09376b91b3acffcf8cd9e87c9712a249b4e4d680ae6cdd6a8ac208ed919a5cfc",
+  "settlement_as_of_utc": "2027-02-08T00:00:00Z",
+  "settlement_grace_days": 7,
+  "source_commit": "833959383e3fc3df86c1ed590a089888a1791153",
+  "source_tree": "b7f303300b96628d38c4bd553a8ba34f6d2451db",
+  "status": "PREPARED_NOT_ACTIVATED",
+  "version": "MANAGER_FROZEN_PROSPECTIVE_PROTOCOL_V1",
+  "window_days": 28
+}

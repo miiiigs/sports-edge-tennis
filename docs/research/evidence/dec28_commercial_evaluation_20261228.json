@@ -1,0 +1,197 @@
+{
+  "boundaries": {
+    "no_database_writes": true,
+    "no_provider_calls": true,
+    "synthetic_not_real_profitability": true
+  },
+  "checks": [],
+  "classification": "COMMERCIAL_INFRASTRUCTURE_VERIFIED_WITH_CONTROLLED_SYNTHETIC_FIXTURES_NOT_REAL_PERFORMANCE",
+  "controlled_synthetic_demonstration": {
+    "competitor_comparison": {
+      "common_fixture_count": 3,
+      "competitor_common_metrics": {
+        "current_losing_streak": 1,
+        "losses": 2,
+        "max_drawdown_fraction_of_peak_equity": "0.011",
+        "max_drawdown_units": "1.10",
+        "max_losing_streak": 1,
+        "max_winning_streak": 1,
+        "odds_distribution": {
+          "1.50-1.99": 1,
+          "2.00-2.99": 2
+        },
+        "pending": 0,
+        "period_roi_range": "0.95",
+        "periods": {
+          "2027-01-04": {
+            "profit_units": "-0.10",
+            "roi": "-0.05",
+            "selections": 2,
+            "settled": 2,
+            "units_risked": "2"
+          },
+          "2027-01-05": {
+            "profit_units": "-1",
+            "roi": "-1",
+            "selections": 1,
+            "settled": 1,
+            "units_risked": "1"
+          }
+        },
+        "profit_units": "-1.10",
+        "roi": "-0.3666666666666666666666666667",
+        "selections_total": 3,
+        "settled_won_lost": 3,
+        "stake_units": "1",
+        "starting_bankroll": "100",
+        "units_returned": "1.90",
+        "units_risked": "3",
+        "void_push_cancelled": 0,
+        "win_rate": 0.3333333333333333,
+        "wins": 1
+      },
+      "competitor_only_fixtures": 1,
+      "meets_p08_min_300_common_fixtures": false,
+      "ours_common_metrics": {
+        "current_losing_streak": 2,
+        "losses": 2,
+        "max_drawdown_fraction_of_peak_equity": "0.01978239366963402571711177052",
+        "max_drawdown_units": "2.00",
+        "max_losing_streak": 2,
+        "max_winning_streak": 1,
+        "odds_distribution": {
+          "1.50-1.99": 1,
+          "2.00-2.99": 2
+        },
+        "pending": 0,
+        "period_roi_range": "1.05",
+        "periods": {
+          "2027-01-04": {
+            "profit_units": "0.10",
+            "roi": "0.05",
+            "selections": 2,
+            "settled": 2,
+            "units_risked": "2"
+          },
+          "2027-01-05": {
+            "profit_units": "-1",
+            "roi": "-1",
+            "selections": 1,
+            "settled": 1,
+            "units_risked": "1"
+          }
+        },
+        "profit_units": "-0.90",
+        "roi": "-0.30",
+        "selections_total": 3,
+        "settled_won_lost": 3,
+        "stake_units": "1",
+        "starting_bankroll": "100",
+        "units_returned": "2.10",
+        "units_risked": "3",
+        "void_push_cancelled": 0,
+        "win_rate": 0.3333333333333333,
+        "wins": 1
+      },
+      "ours_only_fixtures": 2,
+      "roi_delta_ours_minus_competitor": "0.0666666666666666666666666667"
+    },
+    "competitor_note": "Synthetic control only; P08 real competitor evidence remains 0/300.",
+    "execution_settlement_reconciliation": {
+      "executions": 4,
+      "odds_mismatch_decisions": [],
+      "pending_execution_without_settlement": [],
+      "problems": [],
+      "reconciled": true,
+      "settlement_without_execution": [],
+      "settlements": 4
+    },
+    "fixtures_count": 5,
+    "label": "CONTROLLED_SYNTHETIC_FIXTURES_NOT_REAL_PERFORMANCE",
+    "metrics": {
+      "current_losing_streak": 0,
+      "losses": 2,
+      "max_drawdown_fraction_of_peak_equity": "0.01978239366963402571711177052",
+      "max_drawdown_units": "2.00",
+      "max_losing_streak": 2,
+      "max_winning_streak": 1,
+      "odds_distribution": {
+        "1.50-1.99": 2,
+        "2.00-2.99": 2,
+        "3.00-4.99": 1
+      },
+      "pending": 0,
+      "period_roi_range": "0.20",
+      "periods": {
+        "2027-01-04": {
+          "profit_units": "0.10",
+          "roi": "0.05",
+          "selections": 2,
+          "settled": 2,
+          "units_risked": "2"
+        },
+        "2027-01-05": {
+          "profit_units": "-0.30",
+          "roi": "-0.15",
+          "selections": 2,
+          "settled": 2,
+          "units_risked": "2"
+        },
+        "2027-01-06": {
+          "profit_units": 0,
+          "roi": null,
+          "selections": 1,
+          "settled": 0,
+          "units_risked": "0"
+        }
+      },
+      "profit_units": "-0.20",
+      "roi": "-0.05",
+      "selections_total": 5,
+      "settled_won_lost": 4,
+      "stake_units": "1",
+      "starting_bankroll": "100",
+      "units_returned": "3.80",
+      "units_risked": "4",
+      "void_push_cancelled": 1,
+      "win_rate": 0.5,
+      "wins": 2
+    }
+  },
+  "genuine_p06_commercial_status": {
+    "arms_checked": [
+      "fixed_a1",
+      "fixed_raw_fallback",
+      "original_manager"
+    ],
+    "crosswalk_classification": "HISTORICAL_EVIDENCE_RECONCILIATION_NOT_NEW_BACKTEST_OR_ROI",
+    "max_drawdown_units": null,
+    "max_losing_streak": null,
+    "not_zero": true,
+    "note": "No original-time executable two-sided price pair exists for the P06 arms; ROI, units, drawdown, streaks, odds distribution and period consistency remain null rather than zero.",
+    "odds_distribution": null,
+    "original_commercial_return": {
+      "fixed_a1": null,
+      "fixed_raw_fallback": null,
+      "original_manager": null
+    },
+    "original_executable_price_rows_across_arms": 0,
+    "periods": null,
+    "profit_units": null,
+    "reason_code": "UNAVAILABLE_NO_ORIGINAL_TIME_EXECUTABLE_PRICES",
+    "roi": null,
+    "selections_total": null,
+    "settled_won_lost": null,
+    "source_crosswalk_sha256": "e145e9afca9a2e3dc3669a5a584cebd0a26afe8d508e9b514fc9956f26d0fb91",
+    "status": "UNAVAILABLE",
+    "units_returned": null,
+    "units_risked": null
+  },
+  "p08_competitor_requirement": {
+    "available_genuine_fixtures": 0,
+    "required_common_settled_fixtures": 300,
+    "status": "OPEN_BLOCKED_EXTERNAL_PRESERVED",
+    "synthetic_control_does_not_satisfy_p08": true
+  },
+  "schema": "DEC28_COMMERCIAL_EVALUATION_INFRASTRUCTURE_V1"
+}

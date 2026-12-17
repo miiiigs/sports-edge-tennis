@@ -1,0 +1,715 @@
+{
+  "archives_scanned": [
+    {
+      "bytes": 1190745,
+      "matched_member_count": 38,
+      "matched_members": [
+        "Brazzy365_12Dec_Deep_Review_Kit/capture_challenge/original_contracts.txt",
+        "Brazzy365_12Dec_Deep_Review_Kit/capture_challenge/test_receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/capture_challenge/test_receipt_initial.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/capture_challenge/test_verify_capture_original.py",
+        "Brazzy365_12Dec_Deep_Review_Kit/capture_challenge/verify_capture_original.py",
+        "Brazzy365_12Dec_Deep_Review_Kit/evidence/current_records/Brazzy365_developer_tracker_v32.md",
+        "Brazzy365_12Dec_Deep_Review_Kit/evidence/current_records/version_receipts.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/model_coverage/source/November_model_receipts.zip",
+        "Brazzy365_12Dec_Deep_Review_Kit/previous_12dec/original_receipts/REPORT.md",
+        "Brazzy365_12Dec_Deep_Review_Kit/previous_12dec/original_receipts/SHA256SUMS",
+        "Brazzy365_12Dec_Deep_Review_Kit/previous_12dec/original_receipts/START_HERE.md",
+        "Brazzy365_12Dec_Deep_Review_Kit/reference/11_december/Models/elo_shortlist.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/reference/11_december/Models/elo_shortlist.py",
+        "Brazzy365_12Dec_Deep_Review_Kit/reference/11_december/Models/price_audit.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/reference/11_december/Models/price_audit.py",
+        "Brazzy365_12Dec_Deep_Review_Kit/reference/11_december/Pricing/patches/source_receipt_guard.patch",
+        "Brazzy365_12Dec_Deep_Review_Kit/reference/11_december/Pricing/results/candidate_price_controls.txt",
+        "Brazzy365_12Dec_Deep_Review_Kit/reference/11_december/Pricing/tools/receipt_exposure.py",
+        "Brazzy365_12Dec_Deep_Review_Kit/reference/11_december/Pricing/tools/receipt_exposure.sql",
+        "Brazzy365_12Dec_Deep_Review_Kit/reference/11_december/Private_model_inputs/December_price_join_receipts.zip",
+        "Brazzy365_12Dec_Deep_Review_Kit/sql_challenge/validation/validation_receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/validation/full_offline_pass/capture/original_contracts.txt",
+        "Brazzy365_12Dec_Deep_Review_Kit/validation/full_offline_pass/capture/test_receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/validation/full_offline_pass/full_offline_receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/validation/full_offline_pass/sql/validation_receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/validation/full_offline_pass/verifier/test_receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/checks/test_receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/final_test_receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/portability_receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/sql_v3_roundtrip/receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/v1_observations/candidate_reuses_original_ingest/actual.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/v1_observations/candidate_reuses_original_ingest/evidence.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/v1_observations/candidate_reuses_original_ingest/export.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/v1_observations/receipt.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/v2_observations/candidate_reuses_original_ingest/actual.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/v2_observations/candidate_reuses_original_ingest/evidence.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/v2_observations/candidate_reuses_original_ingest/export.json",
+        "Brazzy365_12Dec_Deep_Review_Kit/verifier_challenge/v2_observations/receipt.json"
+      ],
+      "path": "C:\\dev\\brian-handover\\Brazzy365_12Dec_Deep_Review_Kit.zip",
+      "sha256": "78c7a5c3662ca3f9ae31ce9fed93e1c36349f00388676f03e95b99bace8cb50b"
+    },
+    {
+      "bytes": 40095070,
+      "matched_member_count": 27,
+      "matched_members": [
+        "Current_evidence/Accountability/public_receipts.py",
+        "Current_evidence/Australian_Open/results/metadata_original.csv",
+        "Current_evidence/Australian_Open/results/qualifying_original.json",
+        "Current_evidence/Completed_points/03-completed-point-receipt.patch",
+        "Current_evidence/Completed_points/test_review_point_receipt_status.py",
+        "Current_evidence/Graph/evidence/original_census_result.json",
+        "Current_evidence/Graph/scripts/original_census.py",
+        "Current_evidence/Integration/confirmed_receipt_replay.py",
+        "Current_evidence/Models/elo_shortlist.json",
+        "Current_evidence/Models/elo_shortlist.py",
+        "Current_evidence/Models/price_audit.json",
+        "Current_evidence/Models/price_audit.py",
+        "Current_evidence/Point_history/01-receipt-binding.patch",
+        "Current_evidence/Point_history/receipts/four-arm-grid.csv",
+        "Current_evidence/Point_history/receipts/guard-observations.txt",
+        "Current_evidence/Point_history/receipts/historical-claim.json",
+        "Current_evidence/Point_history/receipts/results.json",
+        "Current_evidence/Point_history/receipts/reviewed-observations.txt",
+        "Current_evidence/Point_history/receipts/submitted-observations.txt",
+        "Current_evidence/Point_history/receipts/unresolved-observations.txt",
+        "Current_evidence/Pricing/patches/source_receipt_guard.patch",
+        "Current_evidence/Pricing/results/candidate_price_controls.txt",
+        "Current_evidence/Pricing/tools/receipt_exposure.py",
+        "Current_evidence/Pricing/tools/receipt_exposure.sql",
+        "Current_evidence/Private_model_inputs/December_price_join_receipts.zip",
+        "Current_evidence/Private_model_inputs/November_model_receipts.zip",
+        "Previous_research/10_December_Phase_Two_original.zip"
+      ],
+      "path": "C:\\dev\\brian-handover\\Brazzy365_Joel_11_December.zip",
+      "sha256": "88f9b4f1776f1383dca68826691d4fbaff02048da3724b875fc9a15dd87f8cc9"
+    },
+    {
+      "bytes": 629957,
+      "matched_member_count": 50,
+      "matched_members": [
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/model_compare/receipts/final/test_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/model_compare/receipts/final/tests.txt",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/model_compare/receipts/initial/test_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/model_compare/receipts/initial/tests.txt",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/model_compare/receipts/portability.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/model_compare/receipts/portable/test_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/model_compare/receipts/portable/tests.txt",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/model_compare/reference/Models/elo_shortlist.py",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/ops/validation/preparation_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/ops/validation/test_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/pricing/validation/workflow_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Australian_Open/results/metadata_original.csv",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Australian_Open/results/qualifying_original.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Completed_points/03-completed-point-receipt.patch",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Completed_points/test_review_point_receipt_status.py",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Point_history/01-receipt-binding.patch",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Point_history/receipts/four-arm-grid.csv",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Point_history/receipts/guard-observations.txt",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Point_history/receipts/historical-claim.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Point_history/receipts/results.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Point_history/receipts/reviewed-observations.txt",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Point_history/receipts/submitted-observations.txt",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Point_history/receipts/unresolved-observations.txt",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Pricing/patches/source_receipt_guard.patch",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Pricing/results/candidate_price_controls.txt",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Pricing/tools/receipt_exposure.py",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/reference/Pricing/tools/receipt_exposure.sql",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/review/model_cli_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/review/model_independent_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/review/model_seal_original_reproduction.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/review/ops_challenge_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/review/ops_corrected_independent_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/tools/capture_challenge/original_contracts.txt",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/tools/capture_challenge/test_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/tools/capture_challenge/test_receipt_initial.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/tools/capture_challenge/test_verify_capture_original.py",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/tools/capture_challenge/verify_capture_original.py",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/tools/sql_challenge/validation/validation_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/tools/verifier_challenge/checks/test_receipt.json",
+        "Brazzy365_Joel_Implementation_Kit_DRAFT_13_December/tools/verifier_challenge/final_test_receipt.json"
+      ],
+      "path": "C:\\dev\\brian-handover\\Brazzy365_Joel_Implementation_Kit_DRAFT_13_December.zip",
+      "sha256": "d92a48d90b8870af5934c9277eca74173e38a47d342a26f85193cc8420c8be95"
+    },
+    {
+      "bytes": 319147,
+      "matched_member_count": 0,
+      "matched_members": [],
+      "path": "C:\\dev\\private-evidence\\brazzy365-dec03-20261203T000000Z.zip",
+      "sha256": "315d03d3e73eb79f1eff90773a7408f881536cab078c8de36496db5d101f3d0e"
+    },
+    {
+      "bytes": 660929,
+      "matched_member_count": 0,
+      "matched_members": [],
+      "path": "C:\\dev\\private-evidence\\brazzy365-incremental-20261203T091304Z.zip",
+      "sha256": "f78f1fb5ceb73a0129b0add098e707b579c445143f5312dd5455b5f65d3cfe70"
+    },
+    {
+      "bytes": 54532,
+      "matched_member_count": 0,
+      "matched_members": [],
+      "path": "C:\\dev\\private-evidence\\brazzy365-next\\dec04-weekend-acquisition\\brazzy365-dec04-weekend-acquisition-evidence.zip",
+      "sha256": "bfd97b42cd0f810048ed0c7be6589d78caa3c80209e38b137432e3c2c67d5aa0"
+    },
+    {
+      "bytes": 140490,
+      "matched_member_count": 0,
+      "matched_members": [],
+      "path": "C:\\dev\\private-evidence\\Brazzy365_Dec10_Restricted_Acceptance_20261210.zip",
+      "sha256": "6010da7d9dae882a63ef1d07cefb81f2e8fdd91e58280a620843b6227b5be7c6"
+    },
+    {
+      "bytes": 1225362,
+      "matched_member_count": 32,
+      "matched_members": [
+        "Joel_Kit/agent2/Findings.md",
+        "Joel_Kit/agent2/README.md",
+        "Joel_Kit/agent2/SHA256SUMS.txt",
+        "Joel_Kit/agent2/audit.py",
+        "Joel_Kit/agent2/benchmarks.json",
+        "Joel_Kit/agent2/check_results.py",
+        "Joel_Kit/agent2/context_lab.patch",
+        "Joel_Kit/agent2/experiment.jsonl",
+        "Joel_Kit/agent2/fixed.jsonl",
+        "Joel_Kit/agent2/interleave.json",
+        "Joel_Kit/agent2/interleave.py",
+        "Joel_Kit/agent2/paths.py",
+        "Joel_Kit/agent2/paths_fixed.jsonl",
+        "Joel_Kit/agent2/paths_old.jsonl",
+        "Joel_Kit/agent2/paths_revision.jsonl",
+        "Joel_Kit/agent2/point_edit.json",
+        "Joel_Kit/agent2/point_edit.py",
+        "Joel_Kit/agent2/probe.py",
+        "Joel_Kit/agent2/probe_fixed.json",
+        "Joel_Kit/agent2/probe_old.json",
+        "Joel_Kit/agent2/probe_revision.json",
+        "Joel_Kit/agent2/revision.jsonl",
+        "Joel_Kit/agent2/revision.py",
+        "Joel_Kit/agent2/revision_lab.patch",
+        "Joel_Kit/agent2/scale.py",
+        "Joel_Kit/agent2/summary.json",
+        "Joel_Kit/agent2/surface.py",
+        "Joel_Kit/agent2/surface_fixed.json",
+        "Joel_Kit/agent2/surface_old.json",
+        "Joel_Kit/agent2/surface_revision.json",
+        "Joel_Kit/agent2/test_audit.py",
+        "Joel_Kit/lab/restart_original.json"
+      ],
+      "path": "C:\\dev\\private-evidence\\execution_20261212\\Brazzy365_Developer_Evidence.zip",
+      "sha256": "96c85b42e534961e8104db8bb0a2e8c76af187c618ea9bd839f82066851b925b"
+    },
+    {
+      "bytes": 105022,
+      "matched_member_count": 12,
+      "matched_members": [
+        "acquisition/odds_probe2.json",
+        "agent2/AGENT2_CORRECTION.md",
+        "agent2/agent2_implementation.patch",
+        "agent2/ao_pipeline_rehearsal.json",
+        "agent2/ao_reschedule_rehearsal.json",
+        "agent2/controlled_manager_v1.json",
+        "agent2/replay_agent2_packet.json",
+        "agent2/replay_manager_v1.json",
+        "manager_c/simple_overall_elo.json",
+        "platform/priority5_a2_packet.json",
+        "platform/replay_agent2_packet.json",
+        "tests/controlled_a2_brian.log"
+      ],
+      "path": "C:\\dev\\private-evidence\\execution_20261212\\Brazzy365_Private_Handover_20261212.zip",
+      "sha256": "93114fa350adb29c21a56d87c9fe8bd8b560b34717fce4d80cae6281da72df67"
+    },
+    {
+      "bytes": 558761,
+      "matched_member_count": 46,
+      "matched_members": [
+        "deep/agent2/DESIGN.md",
+        "deep/agent2/GRAPH.md",
+        "deep/agent2/README.md",
+        "deep/agent2/RESTART.md",
+        "deep/agent2/WITNESS.md",
+        "deep/agent2/ZONE.md",
+        "deep/agent2/aggregate.py",
+        "deep/agent2/db_stream0.json",
+        "deep/agent2/db_stream1.json",
+        "deep/agent2/db_stream2.json",
+        "deep/agent2/db_stream3.json",
+        "deep/agent2/fixture.py",
+        "deep/agent2/fold.json",
+        "deep/agent2/fold.py",
+        "deep/agent2/graph.json",
+        "deep/agent2/graph.py",
+        "deep/agent2/graph_summary.json",
+        "deep/agent2/matrix.json",
+        "deep/agent2/pathcheck.json",
+        "deep/agent2/pathcheck.py",
+        "deep/agent2/repair.py",
+        "deep/agent2/repro.py",
+        "deep/agent2/restart.json",
+        "deep/agent2/restart.py",
+        "deep/agent2/stream.py",
+        "deep/agent2/streams.json",
+        "deep/agent2/third.json",
+        "deep/agent2/third.py",
+        "deep/agent2/utc_view.py",
+        "deep/agent2/witness.json",
+        "deep/agent2/witness.py",
+        "deep/agent2/witness_trial.py",
+        "deep/agent2/zone.json",
+        "deep/agent2/zone.py",
+        "deep/prices/README.md",
+        "deep/prices/challenge.json",
+        "deep/prices/challenge.py",
+        "deep/prices/design.md",
+        "deep/prices/invariants.json",
+        "deep/prices/invariants.py"
+      ],
+      "path": "C:\\dev\\private-evidence\\execution_20261212\\developer_evidence\\09Dec_archive\\Brazzy365_Joel_Regression_Pack_09Dec2026.zip",
+      "sha256": "30538df3a72202dc84f65828bebec17a01bb5956cb13bf7def5c28a0b260ef3e"
+    },
+    {
+      "bytes": 204092,
+      "matched_member_count": 9,
+      "matched_members": [
+        "acquisition/odds_probe2.json",
+        "agent2/a2_authority_manager_impact_20261213.json",
+        "agent2/agent2_authority_implementation.patch",
+        "agent2/AGENT2_CORRECTION_20261213.md",
+        "agent2/manager_v1_recomputation_20261213.json",
+        "manager_c/simple_overall_elo.json",
+        "platform/priority5_a2_packet.json",
+        "platform/replay_agent2_packet.json",
+        "release/a2_package_manifest_verification_20261213.json"
+      ],
+      "path": "C:\\dev\\private-evidence\\execution_20261213\\Brazzy365_Private_Handover_20261213.zip",
+      "sha256": "0729134f03f7c50c4252979bad11e0a413a7642f6826f9564038076f391f1db7"
+    },
+    {
+      "bytes": 3165841,
+      "matched_member_count": 10,
+      "matched_members": [
+        "handover_20261213_integrated/acquisition/odds_probe2.json",
+        "handover_20261213_integrated/agent2/a2_authority_manager_impact_20261213.json",
+        "handover_20261213_integrated/agent2/agent2_authority_implementation.patch",
+        "handover_20261213_integrated/agent2/AGENT2_CORRECTION_20261213.md",
+        "handover_20261213_integrated/agent2/manager_v1_recomputation_20261213.json",
+        "handover_20261213_integrated/manager_c/simple_overall_elo.json",
+        "handover_20261213_integrated/platform/priority5_a2_packet.json",
+        "handover_20261213_integrated/platform/replay_agent2_packet.json",
+        "handover_20261213_integrated/release/a2_package_manifest_verification_20261213.json",
+        "handover_20261213_integrated/release/JANUARY_PILOT_OPERATING_PLAN_20261213.md"
+      ],
+      "path": "C:\\dev\\private-evidence\\execution_20261214\\Brazzy365_Private_Handover_20261213_Integrated.zip",
+      "sha256": "ec5f89c81fec5fce0d0c49a1f29f273d965448c29d7c43622d1e77a18365cdd7"
+    },
+    {
+      "bytes": 3505505,
+      "matched_member_count": 17,
+      "matched_members": [
+        "handover_20261213_integrated_v2/acquisition/odds_probe2.json",
+        "handover_20261213_integrated_v2/agent2/a2_authority_manager_impact_20261213.json",
+        "handover_20261213_integrated_v2/agent2/agent2_authority_implementation.patch",
+        "handover_20261213_integrated_v2/agent2/AGENT2_CORRECTION_20261213.md",
+        "handover_20261213_integrated_v2/agent2/manager_v1_recomputation_20261213.json",
+        "handover_20261213_integrated_v2/manager_c/simple_overall_elo.json",
+        "handover_20261213_integrated_v2/p06/export_summary.json",
+        "handover_20261213_integrated_v2/p06/grades.jsonl",
+        "handover_20261213_integrated_v2/p06/graph_report.json",
+        "handover_20261213_integrated_v2/p06/graph_seal.json",
+        "handover_20261213_integrated_v2/p06/issues.jsonl",
+        "handover_20261213_integrated_v2/p06/roster.jsonl",
+        "handover_20261213_integrated_v2/platform/priority5_a2_packet.json",
+        "handover_20261213_integrated_v2/platform/replay_agent2_packet.json",
+        "handover_20261213_integrated_v2/recovery_v3/validation_receipt.json",
+        "handover_20261213_integrated_v2/release/a2_package_manifest_verification_20261213.json",
+        "handover_20261213_integrated_v2/release/JANUARY_PILOT_OPERATING_PLAN_20261213.md"
+      ],
+      "path": "C:\\dev\\private-evidence\\execution_20261214\\Brazzy365_Private_Handover_20261214_Integrated.zip",
+      "sha256": "48988fd6663ac61d04c08221206ab8f7ba0d7bbca13a9fec31b12a2101b5c0c5"
+    },
+    {
+      "bytes": 3079553,
+      "matched_member_count": 154,
+      "matched_members": [
+        "db/migrations/0009_live_odds_ingestion_v1.down.sql",
+        "db/migrations/0009_live_odds_ingestion_v1.up.sql",
+        "db/migrations/0011_a2_history_data_regime_v1.down.sql",
+        "db/migrations/0011_a2_history_data_regime_v1.up.sql",
+        "db/migrations/0015_oddspapi_request_ledger_v1.down.sql",
+        "db/migrations/0015_oddspapi_request_ledger_v1.up.sql",
+        "db/migrations/0024_oddspapi_identity_history.down.sql",
+        "db/migrations/0024_oddspapi_identity_history.up.sql",
+        "db/migrations/0027_private_agent2_input_evidence.down.sql",
+        "db/migrations/0027_private_agent2_input_evidence.up.sql",
+        "db/schema/0009_live_odds_ingestion_v1.sql",
+        "db/schema/0011_a2_history_data_regime_v1.sql",
+        "db/schema/0015_oddspapi_request_ledger_v1.sql",
+        "db/schema/0024_oddspapi_identity_history.sql",
+        "db/schema/0027_private_agent2_input_evidence.sql",
+        "ops/incident/oddspapi_ledger_db_test_20260924.py",
+        "ops/incident/oddspapi_limit_matrix_20260924.py",
+        "ops/incident/oddspapi_live_odds_probe_20260924.py",
+        "ops/incident/oddspapi_raw_probe_20260924.py",
+        "ops/incident/oddspapi_request_plan_20260924.py",
+        "ops/incident/oddspapi_warm_cache_replay_20260924.py",
+        "ops/validation/a2_authority_manager_impact_20261213.py",
+        "ops/validation/a2_original_support_reconciliation_exec_20261210.py",
+        "ops/validation/ao_2027_a2_support_rehearsal_20261125.py",
+        "ops/validation/odds_acquisition_funnel_probe.py",
+        "ops/validation/oddspapi_account_check_20261128.py",
+        "ops/validation/oddspapi_capture_evidence_probe.py",
+        "ops/validation/oddspapi_history_direct_20261129.py",
+        "ops/validation/oddspapi_readiness_probe_local.py",
+        "ops/validation/proposals/private_agent2_input_evidence.sql",
+        "ops/validation/publish_work_product_receipt.py",
+        "src/sports_edge_tennis/agents/agent1_surface_elo.py",
+        "src/sports_edge_tennis/agents/agent2_hierarchical_markov.py",
+        "src/sports_edge_tennis/data/a2_stats_coverage.py",
+        "src/sports_edge_tennis/data/agent2_history.py",
+        "src/sports_edge_tennis/data/agent2_input_evidence.py",
+        "src/sports_edge_tennis/live/goalserve_odds.py",
+        "src/sports_edge_tennis/live/oddspapi.py",
+        "src/sports_edge_tennis/live/oddspapi_bootstrap.py",
+        "src/sports_edge_tennis/live/oddspapi_budget.py"
+      ],
+      "path": "C:\\dev\\private-evidence\\execution_20261214\\handover_20261213_integrated\\source\\brazzy365-source-0515b24.zip",
+      "sha256": "31b4eaa957525ce4b7f5648a8be920806a5a6f6e2176dcf3cd4217d2c8c15681"
+    },
+    {
+      "bytes": 3089911,
+      "matched_member_count": 155,
+      "matched_members": [
+        "db/migrations/0009_live_odds_ingestion_v1.down.sql",
+        "db/migrations/0009_live_odds_ingestion_v1.up.sql",
+        "db/migrations/0011_a2_history_data_regime_v1.down.sql",
+        "db/migrations/0011_a2_history_data_regime_v1.up.sql",
+        "db/migrations/0015_oddspapi_request_ledger_v1.down.sql",
+        "db/migrations/0015_oddspapi_request_ledger_v1.up.sql",
+        "db/migrations/0024_oddspapi_identity_history.down.sql",
+        "db/migrations/0024_oddspapi_identity_history.up.sql",
+        "db/migrations/0027_private_agent2_input_evidence.down.sql",
+        "db/migrations/0027_private_agent2_input_evidence.up.sql",
+        "db/schema/0009_live_odds_ingestion_v1.sql",
+        "db/schema/0011_a2_history_data_regime_v1.sql",
+        "db/schema/0015_oddspapi_request_ledger_v1.sql",
+        "db/schema/0024_oddspapi_identity_history.sql",
+        "db/schema/0027_private_agent2_input_evidence.sql",
+        "ops/incident/oddspapi_ledger_db_test_20260924.py",
+        "ops/incident/oddspapi_limit_matrix_20260924.py",
+        "ops/incident/oddspapi_live_odds_probe_20260924.py",
+        "ops/incident/oddspapi_raw_probe_20260924.py",
+        "ops/incident/oddspapi_request_plan_20260924.py",
+        "ops/incident/oddspapi_warm_cache_replay_20260924.py",
+        "ops/validation/a2_authority_manager_impact_20261213.py",
+        "ops/validation/a2_original_support_reconciliation_exec_20261210.py",
+        "ops/validation/ao_2027_a2_support_rehearsal_20261125.py",
+        "ops/validation/odds_acquisition_funnel_probe.py",
+        "ops/validation/oddspapi_account_check_20261128.py",
+        "ops/validation/oddspapi_capture_evidence_probe.py",
+        "ops/validation/oddspapi_history_direct_20261129.py",
+        "ops/validation/oddspapi_readiness_probe_local.py",
+        "ops/validation/p06_graph_manager_replay_export_20261213.py",
+        "ops/validation/proposals/private_agent2_input_evidence.sql",
+        "ops/validation/publish_work_product_receipt.py",
+        "src/sports_edge_tennis/agents/agent1_surface_elo.py",
+        "src/sports_edge_tennis/agents/agent2_hierarchical_markov.py",
+        "src/sports_edge_tennis/data/a2_stats_coverage.py",
+        "src/sports_edge_tennis/data/agent2_history.py",
+        "src/sports_edge_tennis/data/agent2_input_evidence.py",
+        "src/sports_edge_tennis/live/goalserve_odds.py",
+        "src/sports_edge_tennis/live/oddspapi.py",
+        "src/sports_edge_tennis/live/oddspapi_bootstrap.py"
+      ],
+      "path": "C:\\dev\\private-evidence\\execution_20261214\\handover_20261213_integrated_v2\\source\\brazzy365-source-0b2df3b.zip",
+      "sha256": "625da819914a6515a5600e5e26888273a12f8a8d105c34e1fbb548db509e95ef"
+    },
+    {
+      "bytes": 270714,
+      "matched_member_count": 0,
+      "matched_members": [],
+      "path": "C:\\Users\\Desktop 2\\AppData\\Local\\Temp\\opencode\\brian_20261207\\attachments\\Brazzy365_Production_Evidence_v3.zip",
+      "sha256": "973e779c3349f91e50ebce9b9375b26e30d2a5855a94c5314f2e21614dbc1469"
+    },
+    {
+      "bytes": 331589,
+      "matched_member_count": 4,
+      "matched_members": [
+        "02_TOOLKIT/MESSAGE_FOR_DEVELOPER.txt",
+        "02_TOOLKIT/audit_odds.py",
+        "02_TOOLKIT/diagnostics/trace_receipts.sql",
+        "02_TOOLKIT/examples/odds_archive.json"
+      ],
+      "path": "C:\\Users\\Desktop 2\\AppData\\Local\\Temp\\opencode\\brian_20261207\\Brazzy365_Developer_Handover.zip",
+      "sha256": "e687402054249e2c5e67a46e8102677d77690cad509bcd767d334d63b3d42001"
+    },
+    {
+      "bytes": 44618,
+      "matched_member_count": 0,
+      "matched_members": [],
+      "path": "C:\\Users\\Desktop 2\\AppData\\Local\\Temp\\opencode\\price_inner\\November_model_receipts.zip",
+      "sha256": "7917d41fcb988e13c8356086f3a2dc61fdf7a67f96fa2abc049cdebbd40d2d52"
+    },
+    {
+      "bytes": 662516,
+      "matched_member_count": 2,
+      "matched_members": [
+        "review_baseline/02_ci_receipt.json",
+        "private_baselines/05_ci_receipt.json"
+      ],
+      "path": "C:\\Users\\Desktop 2\\Downloads\\Brazzy365_Codex_Execution_Handoff_20261201.zip",
+      "sha256": "90ea0373025642e0763e0160fc56d771c25f45150bc02a18154bb70b6c8649cb"
+    },
+    {
+      "bytes": 504508,
+      "matched_member_count": 5,
+      "matched_members": [
+        "01_Brazzy365_Developer_Handover_04_Dec_2026.pdf",
+        "02_tests/checks/receipt_control.log",
+        "02_tests/receipt_control.py",
+        "03_supporting_studies/C/evidence/receipt_control.log",
+        "03_supporting_studies/C/receipt_control.py"
+      ],
+      "path": "C:\\Users\\Desktop 2\\Downloads\\Brazzy365_Complete_Developer_Pack_04_Dec_2026.zip",
+      "sha256": "6e53fde77aff7a4373f3233b010f63b1ef2457b4a837832934aa17212438aa07"
+    },
+    {
+      "bytes": 28070,
+      "matched_member_count": 1,
+      "matched_members": [
+        "acceptance_receipt_binding.json"
+      ],
+      "path": "C:\\Users\\Desktop 2\\Downloads\\Brazzy365_Dec15_Interim_Handover_Results.zip",
+      "sha256": "c73115259cb874074e3450ffaf63884f90f001d2960815e3376d82cc1a6815c9"
+    },
+    {
+      "bytes": 54465,
+      "matched_member_count": 0,
+      "matched_members": [],
+      "path": "C:\\Users\\Desktop 2\\Downloads\\Brazzy365_Final_Evidence_Package_5e571335_20261215.zip",
+      "sha256": "6d8053f451b1177773c750b49f9331005190bbbf091fc515766bba680a4ac604"
+    },
+    {
+      "bytes": 28711,
+      "matched_member_count": 1,
+      "matched_members": [
+        "original_module_sha256.txt"
+      ],
+      "path": "C:\\Users\\Desktop 2\\Downloads\\Brazzy365_Private_A2_Revision_Fix_20261213.zip",
+      "sha256": "bea39d4d4426efc9032e55ec3044fafec76d59162eb9f636d3e9a9da1ed711ea"
+    },
+    {
+      "bytes": 3493977,
+      "matched_member_count": 17,
+      "matched_members": [
+        "handover_20261213_integrated_v2/acquisition/odds_probe2.json",
+        "handover_20261213_integrated_v2/agent2/a2_authority_manager_impact_20261213.json",
+        "handover_20261213_integrated_v2/agent2/agent2_authority_implementation.patch",
+        "handover_20261213_integrated_v2/agent2/AGENT2_CORRECTION_20261213.md",
+        "handover_20261213_integrated_v2/agent2/manager_v1_recomputation_20261213.json",
+        "handover_20261213_integrated_v2/manager_c/simple_overall_elo.json",
+        "handover_20261213_integrated_v2/p06/export_summary.json",
+        "handover_20261213_integrated_v2/p06/grades.jsonl",
+        "handover_20261213_integrated_v2/p06/graph_report.json",
+        "handover_20261213_integrated_v2/p06/graph_seal.json",
+        "handover_20261213_integrated_v2/p06/issues.jsonl",
+        "handover_20261213_integrated_v2/p06/roster.jsonl",
+        "handover_20261213_integrated_v2/platform/priority5_a2_packet.json",
+        "handover_20261213_integrated_v2/platform/replay_agent2_packet.json",
+        "handover_20261213_integrated_v2/recovery_v3/validation_receipt.json",
+        "handover_20261213_integrated_v2/release/a2_package_manifest_verification_20261213.json",
+        "handover_20261213_integrated_v2/release/JANUARY_PILOT_OPERATING_PLAN_20261213.md"
+      ],
+      "path": "C:\\Users\\Desktop 2\\Downloads\\Brazzy365_Private_Handover_20261214_Integrated.zip",
+      "sha256": "a9e2c3455e513da1d815de28b8e93740e9787cbff03898ce430616af99a311a4"
+    }
+  ],
+  "checks": [],
+  "classification": "BOUNDED_LOCAL_SUPPLIED_MATERIAL_SEARCH_NOT_PROOF_OF_GLOBAL_ABSENCE",
+  "ignored_directories": [
+    ".git",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".venv",
+    "__pycache__",
+    "build",
+    "dist",
+    "node_modules",
+    "site-packages",
+    "venv"
+  ],
+  "missing_package_directories": {
+    "brian_dec15_implementation_and_research": {
+      "matches": [],
+      "present": false,
+      "target_name": "02_Implementation_and_Research"
+    }
+  },
+  "missing_package_exact_items": {
+    "brian_dec15_complete_handover_zip": {
+      "expected_sha256": null,
+      "matches": [],
+      "present": false,
+      "target_name": "Brazzy365_Joel_Complete_Handover_15_Dec_2026.zip"
+    },
+    "brian_dec15_research_increment_zip": {
+      "expected_sha256": null,
+      "matches": [],
+      "present": false,
+      "target_name": "SEND_TO_JOEL_Brazzy365_Research_Increment_15_Dec_2026.zip"
+    },
+    "brian_dec15_start_here_html": {
+      "expected_sha256": null,
+      "matches": [],
+      "present": false,
+      "target_name": "START_HERE.html"
+    },
+    "combined_operational_repair_patch": {
+      "expected_sha256": "406868765279f855f690c5f7fd011a4f44c403ea1be90836ac0dcf1df9a3a44c",
+      "matches": [],
+      "present": false,
+      "target_name": "Combined_Operational_Repair_5e571335.patch"
+    }
+  },
+  "p06_package_inventory": [
+    {
+      "export_summary_declared_files": [
+        "roster.jsonl",
+        "issues.jsonl",
+        "grades.jsonl"
+      ],
+      "export_summary_version": "P06_GRAPH_REPLAY_EXPORT_20261213_V1",
+      "files": [
+        {
+          "bytes": 193,
+          "name": "export_summary.json",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "8261ac74c91b07917f96f99ec64798ee106bf870602c98b267d3b240a8105fdd"
+        },
+        {
+          "bytes": 92169,
+          "name": "grades.jsonl",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9"
+        },
+        {
+          "bytes": 467862,
+          "name": "graph_report.json",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "8c18e431931c1914f8055ed605798a24c5162f52fd71cc121bf0b28347741ebe"
+        },
+        {
+          "bytes": 181,
+          "name": "graph_seal.json",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "5100119fb937c9c49809ee2d49ec4866af3c5cd636199f2c6d8ee3fead0c55cb"
+        },
+        {
+          "bytes": 426941,
+          "name": "issues.jsonl",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59"
+        },
+        {
+          "bytes": 82955,
+          "name": "roster.jsonl",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b"
+        }
+      ],
+      "package_path": "C:\\dev\\private-evidence\\execution_20261214\\handover_20261213_integrated_v2\\p06",
+      "request_or_price_file_present_by_name": false
+    },
+    {
+      "export_summary_declared_files": [
+        "roster.jsonl",
+        "issues.jsonl",
+        "grades.jsonl"
+      ],
+      "export_summary_version": "P06_GRAPH_REPLAY_EXPORT_20261213_V1",
+      "files": [
+        {
+          "bytes": 193,
+          "name": "export_summary.json",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "8261ac74c91b07917f96f99ec64798ee106bf870602c98b267d3b240a8105fdd"
+        },
+        {
+          "bytes": 92169,
+          "name": "grades.jsonl",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9"
+        },
+        {
+          "bytes": 467862,
+          "name": "graph_report.json",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "8c18e431931c1914f8055ed605798a24c5162f52fd71cc121bf0b28347741ebe"
+        },
+        {
+          "bytes": 181,
+          "name": "graph_seal.json",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "5100119fb937c9c49809ee2d49ec4866af3c5cd636199f2c6d8ee3fead0c55cb"
+        },
+        {
+          "bytes": 426941,
+          "name": "issues.jsonl",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59"
+        },
+        {
+          "bytes": 0,
+          "name": "report.err",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 82955,
+          "name": "roster.jsonl",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b"
+        },
+        {
+          "bytes": 0,
+          "name": "seal.err",
+          "name_suggests_original_requests_or_prices": false,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "package_path": "C:\\dev\\private-evidence\\execution_20261214\\p06_graph",
+      "request_or_price_file_present_by_name": false
+    }
+  ],
+  "reconciliation": {
+    "brian_dec15_companion_zip_present": false,
+    "brian_dec15_implementation_research_dir_present": false,
+    "brian_dec15_start_here_html_present": false,
+    "combined_operational_repair_patch_present": false,
+    "no_unseen_package_content_invented": true,
+    "p06_package_contains_original_request_or_price_file_by_name": false
+  },
+  "schema": "DEC22_MISSING_EVIDENCE_RECONCILIATION_V1",
+  "searched_roots": [
+    "C:\\dev\\private-evidence",
+    "C:\\dev\\brian-handover",
+    "C:\\dev\\worktrees",
+    "C:\\Users\\Desktop 2\\Downloads",
+    "C:\\Users\\Desktop 2\\Desktop",
+    "C:\\Users\\Desktop 2\\Documents",
+    "C:\\Users\\Desktop 2\\OneDrive",
+    "C:\\Users\\Desktop 2\\AppData\\Local\\Temp\\opencode"
+  ],
+  "snapshot_agent2_input_evidence": {
+    "distinct_prediction_runs": 46,
+    "max_prediction_run_id": 3400,
+    "max_recorded_at": "2026-12-13T01:09:44.028603+08:00",
+    "min_prediction_run_id": 3355,
+    "min_recorded_at": "2026-12-11T19:04:11.996699+08:00",
+    "note": "private_agent2_input_evidence retains recent experiment rows only; it is not a P06 original request archive.",
+    "p06_run_count": 124,
+    "p06_run_id_max": 2421,
+    "p06_run_id_min": 1810,
+    "p06_runs_with_original_agent2_input_evidence": 0,
+    "row_count": 346,
+    "table": "private_agent2_input_evidence"
+  }
+}

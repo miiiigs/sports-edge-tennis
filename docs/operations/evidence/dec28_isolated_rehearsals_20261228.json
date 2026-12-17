@@ -1,0 +1,138 @@
+{
+  "automated_acquisition_rehearsal": {
+    "command": "REHEARSAL_DATABASE_URL=<loopback disposable> python ops/validation/automated_acquisition_rehearsal_20261214.py --out-json <private-temp> --sink-dir <private-temp>",
+    "cycle_1": {
+      "durable_pending_rows": 1,
+      "manager_consensus_count": 1,
+      "odds_snapshots": 0,
+      "supplier_price_calls": 1
+    },
+    "cycle_2": {
+      "manager_consensus_count": 1,
+      "odds_snapshots": 2,
+      "supplier_price_calls": 2
+    },
+    "delivery": {
+      "duplicates": [],
+      "messages": 1,
+      "payload_sha256": "2f0161626327f3336ffdaf8467953ee224933e0dd5b21603b3572d2828fb714f",
+      "states": [
+        "PENDING",
+        "DELIVERY_UNCERTAIN",
+        "DELIVERED"
+      ]
+    },
+    "fixture_day": "2027-01-18",
+    "manager": {
+      "probability": "0.91313650000000000000000000000000000000000000000000",
+      "side": 1,
+      "status": "CONSENSUS"
+    },
+    "market": {
+      "new_decisions": 1,
+      "price": "2.050000",
+      "qualified": 1,
+      "reason": "NONE",
+      "side": 1,
+      "status": "BET"
+    },
+    "publication": {
+      "published_at": "2026-12-17T23:57:26.086786+08:00"
+    },
+    "reporting": {
+      "bet_decisions": 1,
+      "published": 1,
+      "settled": 1
+    },
+    "script": "ops/validation/automated_acquisition_rehearsal_20261214.py",
+    "settlement": {
+      "first_inserted": 1,
+      "second_inserted": 0,
+      "status": "WON"
+    },
+    "visibility": {
+      "customer_visible": [
+        1
+      ],
+      "withheld": []
+    }
+  },
+  "classification": "SYNTHETIC_ISOLATED_REHEARSAL_NOT_GENUINE_EXTERNAL_DELIVERY",
+  "environment": "disposable loopback PostgreSQL 18 cluster on 127.0.0.1:55442 database rehearsal; no provider network; synthesized supplier responses",
+  "limitations": [
+    "Supplier responses are simulated; not genuine external delivery or C48 closure.",
+    "Publication occurred only on an isolated disposable database with an explicitly synthetic publication-control ENABLE for the rehearsal.",
+    "No production connection, deployment, provider traffic or spend."
+  ],
+  "private_operational_journey": {
+    "command": "REHEARSAL_DATABASE_URL=<loopback disposable> python ops/validation/private_operational_journey_20261214.py --out-json <private-temp> --sink-dir <private-temp>",
+    "delivery": {
+      "attempts": 2,
+      "duplicate_message_ids": [],
+      "idempotent_retry_same_id": true,
+      "identifiers": {
+        "decision_id": "1",
+        "fixture_id": "1",
+        "offer_id": "JOURNEY_BOOK:1:MATCH_WINNER:1"
+      },
+      "message_id": "sink-41cb30cf9d7120bd994ef879",
+      "messages_after_delivery": 1,
+      "simulated_failure": "ConnectionError"
+    },
+    "fixture_day": "2027-01-18",
+    "http_calls": 0,
+    "manager": {
+      "abstaining": 1,
+      "active_agents": 2,
+      "consensus_probability": "0.55805050000000000000000000000000000000000000000000",
+      "reason": "NONE",
+      "selected_side": 1,
+      "status": "CONSENSUS"
+    },
+    "pricing": {
+      "bookmaker": "JOURNEY_BOOK",
+      "booksum": "1.014120667522464698331193838",
+      "decimal_price": "2.050000",
+      "publication_gate": "PUBLICATION_ALLOWED",
+      "status": "ADMISSIBLE"
+    },
+    "publication": {
+      "decision_id": 1,
+      "published_at": "2026-11-25T08:40:00+08:00",
+      "published_rows": 1,
+      "second_publish_same_timestamp": true
+    },
+    "publication_containment": {
+      "expired_offer": {
+        "reason": "offered quote expired before publication",
+        "refused": true
+      },
+      "halt": {
+        "refused": true
+      },
+      "one_sided": {
+        "reason": "two-sided offered offer unavailable at publication: INCOMPLETE_PAIR",
+        "refused": true
+      },
+      "other_side_suspended": {
+        "reason": "two-sided offered offer unavailable at publication: MARKET_SUSPENDED",
+        "refused": true
+      },
+      "published_rows_after_negatives": 1
+    },
+    "reporting": {
+      "decisions": 1,
+      "settled": 1,
+      "settlement_rate": 1.0,
+      "won": 1
+    },
+    "script": "ops/validation/private_operational_journey_20261214.py",
+    "settlement": {
+      "first_inserted": 1,
+      "second_inserted": 0,
+      "status": "WON"
+    }
+  },
+  "recorded_at_utc": "2026-12-17T16:00:00Z",
+  "schema": "DEC28_ISOLATED_REHEARSAL_RECEIPT_V1"
+}

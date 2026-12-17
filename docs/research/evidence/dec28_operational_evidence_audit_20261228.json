@@ -1,0 +1,162 @@
+{
+  "acquisition_attempt_accountability": {
+    "fixtures_with_raw_observations": 20,
+    "fixtures_without_raw_observations": 47,
+    "missing_response_classes": {
+      "NO_RAW_RESPONSE_ACQUISITION_ATTEMPT_NOT_PROVEN": 4,
+      "NO_RAW_RESPONSE_NEVER_SELECTED_NOT_ACQUISITION_PROOF": 43
+    },
+    "normalized_rows": 1260,
+    "post_start_inadmissible_fixtures": 1,
+    "pre_start_parsing_or_mapping_defects": 0,
+    "raw_observation_rows": 632,
+    "unmatched_raw_must_not_be_called_market_unavailability": true
+  },
+  "boundaries": {
+    "no_database_writes": true,
+    "no_production_policy_change": true,
+    "no_provider_calls": true,
+    "no_publication_change": true
+  },
+  "checks": [],
+  "classification": "RETROSPECTIVE_OPERATIONAL_RECONCILIATION_NOT_PROSPECTIVE",
+  "decision_summary": {
+    "decision_rows": 2469,
+    "distinct_fixtures": 67,
+    "published_decision_rows": 7,
+    "status_reason_counts": {
+      "BET:NONE": 7,
+      "NO_BET:EDGE_BELOW_THRESHOLD": 13,
+      "NO_BET:MISSING_MARKET": 1,
+      "NO_BET:MISSING_SHARP_REFERENCE": 311,
+      "NO_BET:NOT_MANAGER_ELIGIBLE": 2076,
+      "NO_BET:NO_MODEL_EDGE_VS_SHARP": 10,
+      "NO_BET:PROBABILITY_FLOOR": 32,
+      "NO_BET:STALE_MARKET": 19
+    }
+  },
+  "delivery_settlement_correlation": {
+    "bet_decisions_total": 7,
+    "checks": [],
+    "decision_rows_total": 2469,
+    "delivered_decisions": 0,
+    "delivered_without_settlement": [],
+    "delivery_receipt_unavailable_is_not_zero_delivery": true,
+    "delivery_table_note": "forward_delivery_events correlated by match_id to BET decisions; retained rows only. Empty retained rows are unavailable evidence, not proof of zero delivery.",
+    "expected_decisions": 7,
+    "published_decision_rows": 7,
+    "retained_delivery_rows": 0,
+    "settled_decisions": 7,
+    "settled_without_delivered_receipt": [
+      56153,
+      56213,
+      56265,
+      56316,
+      56362,
+      56389,
+      56413
+    ]
+  },
+  "evidence_completeness_vs_volume": {
+    "evidence_completeness_improved": true,
+    "original_time_executable_price_pairs": 0,
+    "price_qualified_selection_volume_increased": false,
+    "qualified_volume_delta": 0
+  },
+  "fixture_count": 67,
+  "mapping_provenance": {
+    "class_mismatch_rows": 0,
+    "distinct_mapping_identities": [
+      "API_TENNIS:10Bet->10BET:OFFERED:v1",
+      "API_TENNIS:1xBet->1XBET:OFFERED:v1",
+      "API_TENNIS:888Sport->888SPORT:OFFERED:v1",
+      "API_TENNIS:BetVictor->BETVICTOR:OFFERED:v1",
+      "API_TENNIS:Betano->BETANO:OFFERED:v1",
+      "API_TENNIS:Betfair->BETFAIR:OFFERED:v1",
+      "API_TENNIS:Marathon->MARATHON:OFFERED:v1",
+      "API_TENNIS:Pncl->PNCL:OFFERED:v1",
+      "API_TENNIS:Sbo->SBO:OFFERED:v1",
+      "API_TENNIS:Superbet->SUPERBET:OFFERED:v1",
+      "API_TENNIS:Unibet->UNIBET:OFFERED:v1",
+      "API_TENNIS:WilliamHill->WILLIAMHILL:OFFERED:v1",
+      "API_TENNIS:bet365->BET365:OFFERED:v1",
+      "ODDSPAPI:1xbet->1XBET:OFFERED:v1",
+      "ODDSPAPI:bet365->BET365:OFFERED:v1",
+      "ODDSPAPI:pinnacle+30->PINNACLE:SHARP:v1",
+      "ODDSPAPI:unibet->UNIBET:OFFERED:v1",
+      "PINNAPI:pinnacle->PINNACLE:SHARP:v1"
+    ],
+    "mapped_bookmakers": [
+      "1XBET:OFFERED",
+      "BET365:OFFERED",
+      "PINNACLE:SHARP"
+    ],
+    "mapped_rows": 1260,
+    "mapping_ids_present": 1260,
+    "provider_mapping_rows": 18,
+    "rows": 1260,
+    "status": "READY_WITH_MAPPING_PROVENANCE",
+    "unmapped_rows": 0
+  },
+  "negative_evidence_policy": {
+    "contract_examples": [
+      {
+        "reason": "VALID_NEGATIVE_EVIDENCE",
+        "valid": true
+      },
+      {
+        "reason": "EMPTY_OR_UNKNOWN_RESPONSE_IS_NOT_PROVEN_BOOK_ABSENCE",
+        "valid": false
+      }
+    ],
+    "existing_runtime_implementation": [
+      "src/sports_edge_tennis/live/oddspapi_odds.py",
+      "tests/test_cached_price_negative_evidence.py",
+      "tests/test_dec17_warm_fixture_omission.py"
+    ],
+    "note": "Negative evidence requires a successful covering response with returned rows; 404/empty/unknown responses are not proof of book absence.",
+    "retained_negative_evidence_ledger_present": false
+  },
+  "price_qualified_volume_boundary": {
+    "after_qualified": 1,
+    "before_qualified": 1,
+    "classification": "EVIDENCE_COMPLETENESS_ONLY_NO_VOLUME_INCREASE",
+    "delta": 0,
+    "note": "Audit improves evidence labels and accounting; it does not create original-time executable prices or increase qualified selection volume.",
+    "original_time_executable_price_pairs": 0,
+    "price_qualified_volume_increased": false
+  },
+  "raw_linkage": {
+    "fixture_level_request_evidence": "Request ledger has endpoint/bookmaker/correlation but no canonical fixture key; aggregate day-level attempt accounting is reported separately and not attributed to individual fixtures without proof.",
+    "fixtures_with_odds_snapshots": 20,
+    "fixtures_with_only_post_start_unmatched_rows": 1,
+    "fixtures_with_pre_start_parsing_or_mapping_defect": 0,
+    "fixtures_with_raw_observations": 20,
+    "fixtures_without_raw_observations": 47,
+    "odds_snapshot_rows": 1260,
+    "raw_observation_rows": 632,
+    "unmatched_raw_must_not_be_called_market_unavailability": true
+  },
+  "request_to_fixture_correlation": {
+    "classification": "AGGREGATE_ONLY_NOT_FIXTURE_LINKABLE",
+    "explicit_common_keys": 0,
+    "fixture_linkable": false,
+    "ledger_aggregate_note": "Request ledger attempts are aggregate day-level accounting only; without a provider request/response key or fixture key they are never assigned to individual fixtures by timestamp guessing.",
+    "ledger_attempts_20261201": 86,
+    "ledger_rows": 86,
+    "ledger_status_counts": {
+      "FAILURE|404|HTTP_404": 1,
+      "SUCCESS|200|": 85
+    },
+    "raw_rows": 632,
+    "raw_rows_with_provider_request_id": 0,
+    "raw_rows_with_provider_response_id": 632
+  },
+  "schema": "DEC28_OPERATIONAL_EVIDENCE_AUDIT_V1",
+  "source_csv_sha256": "a0f471b094d747e4358fe090af5006812b6000f8f0a66905f4ee425c5e984f65",
+  "stage_10_classification_counts": {
+    "ALL_RETAINED_RAW_NORMALIZED": 19,
+    "NO_RAW_RESPONSE_RETAINED_REQUEST_LEDGER_NOT_FIXTURE_LINKABLE": 47,
+    "RETAINED_RAW_NORMALIZED_POST_START_ROWS_NOT_ADMISSIBLE:2": 1
+  }
+}

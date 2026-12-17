@@ -1,0 +1,62 @@
+{
+  "activation_eligible": false,
+  "candidate_config": {
+    "coefficients": [
+      0.7859524435561616,
+      0.3828800022542088
+    ],
+    "development_split_utc": "2026-11-14T00:00:00+00:00",
+    "feature_names": [
+      "logit_a1",
+      "a2_active_logit_a2_minus_a1"
+    ],
+    "floor": "0.636272",
+    "probability_quantum": "0.000001",
+    "ridge_l2": 1.0,
+    "threshold_rule": "MAX_EARLIER_ACCURACY_SUBJECT_TO_40_50_COVERAGE",
+    "version": "MANAGER_RESEARCH_EVIDENCE_WEIGHTED_V1"
+  },
+  "created_at_utc": "2026-12-28T00:00:00Z",
+  "data_hashes": {
+    "grades.jsonl": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9",
+    "issues.jsonl": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59",
+    "roster.jsonl": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b"
+  },
+  "evaluation_protocol": {
+    "development_split_utc": "2026-11-14T00:00:00+00:00",
+    "fit_population": "earlier historical completed block only",
+    "later_block_role": "previously inspected historical sensitivity only, not independent validation",
+    "metrics": [
+      "selection_count",
+      "coverage",
+      "graded_accuracy",
+      "wilson_95",
+      "brier",
+      "log_loss",
+      "calibration",
+      "membership",
+      "stability"
+    ],
+    "no_later_block_tuning": true,
+    "source": "previously inspected fixed P06 graph replay export",
+    "threshold_rule": "MAX_EARLIER_ACCURACY_SUBJECT_TO_40_50_COVERAGE"
+  },
+  "independent_validation_available": false,
+  "manifest_sha256": "667c4edd84e7467d94982a67e28a57fe3be42418db63c6dd035c0d28945650bd",
+  "notes": [
+    "Configuration is frozen; later blocks are previously inspected historical development, not independent validation.",
+    "No retraining or threshold selection may use any post-split outcome.",
+    "Promotion requires a separate prospective, version-bound, externally attested acceptance."
+  ],
+  "production_policy_changed": false,
+  "schema": "MANAGER_RESEARCH_ACCEPTANCE_V1",
+  "source_commit": "833959383e3fc3df86c1ed590a089888a1791153",
+  "source_file_hashes": {
+    "ops/validation/dec22_manager_research_candidate.py": "b0a77d67d555fab2a893f7e7050be3d83e80be76135c661a38c0727e2896c5bd",
+    "ops/validation/dec28_manager_scientific_acceptance.py": "4b9ab22bc8afac14eba85542ac186e96c6b19dd6205bf04b2ea1bdb794ce6e52",
+    "src/sports_edge_tennis/validation/manager_acceptance.py": "d4f9b3a8bce70ae595819b6e6890ee2eb0aef294fc10ac3cc366554f301ea440",
+    "src/sports_edge_tennis/validation/manager_prospective_protocol.py": "aa4860137c22da8923fd6b150571bdf3e6fc66fc9d766fa64c5cdf0218a81214",
+    "src/sports_edge_tennis/validation/manager_research_candidate.py": "2e5a3df06084772d26fe9245b9ccdbbbcb93a83368e2728456faf62f778bab4d"
+  },
+  "status": "FROZEN_RESEARCH_CANDIDATE_NOT_PROMOTED"
+}

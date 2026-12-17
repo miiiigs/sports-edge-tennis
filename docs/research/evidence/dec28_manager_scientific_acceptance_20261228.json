@@ -1,0 +1,686 @@
+{
+  "boundaries": {
+    "activation_eligible": false,
+    "no_provider_or_database_writes": true,
+    "production_policy_changed": false,
+    "prospective_protocol_activated": false
+  },
+  "checks": [],
+  "classification": "PREVIOUSLY_INSPECTED_HISTORICAL_RESEARCH_NOT_INDEPENDENT_VALIDATION",
+  "comparator_summary": {
+    "actual_manager": {
+      "accuracy": 0.640625,
+      "accuracy_wilson_95": [
+        0.554523,
+        0.718533
+      ],
+      "brier_selected": 0.23631727840192968,
+      "correct": 82,
+      "coverage": 0.20444444444444446,
+      "eligible": 675,
+      "graded_completed": 128,
+      "incorrect": 46,
+      "log_loss_selected": 0.6643588568452501,
+      "selected": 138,
+      "ungraded_selected": 10
+    },
+    "candidate": {
+      "accuracy": 0.7509727626459144,
+      "accuracy_wilson_95": [
+        0.694666,
+        0.799887
+      ],
+      "brier": 0.18717906199803103,
+      "correct": 193,
+      "coverage": 0.4074074074074074,
+      "eligible": 675,
+      "graded": 257,
+      "log_loss": 0.5606865161626341,
+      "selected": 275
+    },
+    "candidate_brier_probability_quality": 0.22270506286092429,
+    "candidate_later": {
+      "accuracy": 0.7534246575342466,
+      "accuracy_wilson_95": [
+        0.643556,
+        0.837955
+      ],
+      "brier": 0.18745902538636985,
+      "correct": 55,
+      "coverage": 0.41116751269035534,
+      "eligible": 197,
+      "graded": 73,
+      "log_loss": 0.5611546345616378,
+      "selected": 81
+    },
+    "fixed_a1": {
+      "accuracy": 0.730909090909091,
+      "accuracy_wilson_95": [
+        0.675577,
+        0.779879
+      ],
+      "brier": 0.2015269257678656,
+      "correct": 201,
+      "coverage": 0.43555555555555553,
+      "eligible": 675,
+      "graded": 275,
+      "log_loss": 0.6015119716592343,
+      "selected": 294
+    },
+    "raw_fallback": {
+      "accuracy": 0.7344827586206897,
+      "accuracy_wilson_95": [
+        0.680832,
+        0.782003
+      ],
+      "brier": 0.19350378053919917,
+      "correct": 213,
+      "coverage": 0.46074074074074073,
+      "eligible": 675,
+      "graded": 290,
+      "log_loss": 0.5754276321346758,
+      "selected": 311
+    }
+  },
+  "created_at_utc": "2026-12-17T16:00:00Z",
+  "equal_coverage": {
+    "actual_manager": {
+      "accuracy": 0.640625,
+      "accuracy_wilson_95": [
+        0.554523,
+        0.718533
+      ],
+      "brier": 0.23631727840192968,
+      "correct": 82,
+      "coverage": 0.20444444444444446,
+      "eligible": 675,
+      "graded": 128,
+      "log_loss": 0.6643588568452501,
+      "selected": 138
+    },
+    "fixed_a1_top_k": {
+      "accuracy": 0.7315175097276264,
+      "correct": 188,
+      "graded": 257,
+      "requested_k": 275,
+      "selected": 275
+    },
+    "k": 275,
+    "raw_fallback_top_k": {
+      "accuracy": 0.7392996108949417,
+      "correct": 190,
+      "graded": 257,
+      "requested_k": 275,
+      "selected": 275
+    },
+    "research_candidate": {
+      "accuracy": 0.7509727626459144,
+      "accuracy_wilson_95": [
+        0.694666,
+        0.799887
+      ],
+      "brier": 0.18717906199803103,
+      "correct": 193,
+      "coverage": 0.4074074074074074,
+      "eligible": 675,
+      "graded": 257,
+      "log_loss": 0.5606865161626341,
+      "selected": 275
+    }
+  },
+  "frozen_configuration": {
+    "coefficients": [
+      0.7859524435561616,
+      0.3828800022542088
+    ],
+    "features": [
+      "logit_a1",
+      "a2_active_logit_a2_minus_a1"
+    ],
+    "fit_population": "earlier historical P06 completed fixtures only",
+    "floor": "0.636272",
+    "floor_matches_declared_rule": true,
+    "probability_quantum": "0.000001",
+    "refit_matches_frozen": true,
+    "ridge_l2": 1.0,
+    "threshold_rule": "MAX_EARLIER_ACCURACY_SUBJECT_TO_40_50_COVERAGE",
+    "version": "MANAGER_RESEARCH_EVIDENCE_WEIGHTED_V1"
+  },
+  "frozen_manifest": {
+    "activation_eligible": false,
+    "candidate_config": {
+      "coefficients": [
+        0.7859524435561616,
+        0.3828800022542088
+      ],
+      "development_split_utc": "2026-11-14T00:00:00+00:00",
+      "feature_names": [
+        "logit_a1",
+        "a2_active_logit_a2_minus_a1"
+      ],
+      "floor": "0.636272",
+      "probability_quantum": "0.000001",
+      "ridge_l2": 1.0,
+      "threshold_rule": "MAX_EARLIER_ACCURACY_SUBJECT_TO_40_50_COVERAGE",
+      "version": "MANAGER_RESEARCH_EVIDENCE_WEIGHTED_V1"
+    },
+    "created_at_utc": "2026-12-28T00:00:00Z",
+    "data_hashes": {
+      "grades.jsonl": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9",
+      "issues.jsonl": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59",
+      "roster.jsonl": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b"
+    },
+    "evaluation_protocol": {
+      "development_split_utc": "2026-11-14T00:00:00+00:00",
+      "fit_population": "earlier historical completed block only",
+      "later_block_role": "previously inspected historical sensitivity only, not independent validation",
+      "metrics": [
+        "selection_count",
+        "coverage",
+        "graded_accuracy",
+        "wilson_95",
+        "brier",
+        "log_loss",
+        "calibration",
+        "membership",
+        "stability"
+      ],
+      "no_later_block_tuning": true,
+      "source": "previously inspected fixed P06 graph replay export",
+      "threshold_rule": "MAX_EARLIER_ACCURACY_SUBJECT_TO_40_50_COVERAGE"
+    },
+    "independent_validation_available": false,
+    "manifest_sha256": "667c4edd84e7467d94982a67e28a57fe3be42418db63c6dd035c0d28945650bd",
+    "notes": [
+      "Configuration is frozen; later blocks are previously inspected historical development, not independent validation.",
+      "No retraining or threshold selection may use any post-split outcome.",
+      "Promotion requires a separate prospective, version-bound, externally attested acceptance."
+    ],
+    "production_policy_changed": false,
+    "schema": "MANAGER_RESEARCH_ACCEPTANCE_V1",
+    "source_commit": "833959383e3fc3df86c1ed590a089888a1791153",
+    "source_file_hashes": {
+      "ops/validation/dec22_manager_research_candidate.py": "b0a77d67d555fab2a893f7e7050be3d83e80be76135c661a38c0727e2896c5bd",
+      "ops/validation/dec28_manager_scientific_acceptance.py": "4b9ab22bc8afac14eba85542ac186e96c6b19dd6205bf04b2ea1bdb794ce6e52",
+      "src/sports_edge_tennis/validation/manager_acceptance.py": "d4f9b3a8bce70ae595819b6e6890ee2eb0aef294fc10ac3cc366554f301ea440",
+      "src/sports_edge_tennis/validation/manager_prospective_protocol.py": "aa4860137c22da8923fd6b150571bdf3e6fc66fc9d766fa64c5cdf0218a81214",
+      "src/sports_edge_tennis/validation/manager_research_candidate.py": "2e5a3df06084772d26fe9245b9ccdbbbcb93a83368e2728456faf62f778bab4d"
+    },
+    "status": "FROZEN_RESEARCH_CANDIDATE_NOT_PROMOTED"
+  },
+  "independent_population_status": {
+    "genuinely_independent_authorized_populations_found": 0,
+    "out_of_time_cohort_note": "The 67-fixture 2026-12-01 operational roster was not used to fit or select the candidate, but it was previously inspected for operational conversion accounting and is small; it is supportive out-of-time evidence only, not independent prospective validation.",
+    "out_of_time_operational_cohort_evaluated": true,
+    "p06_earlier_block_used_for_fit": true,
+    "p06_later_block_previously_inspected_not_independent": true,
+    "prospective_protocol_activated": false,
+    "searched_sources": [
+      "fixed P06 export (earlier block used for fit; later block previously inspected)",
+      "prior 656/599 aggregate comparator population (previously inspected)",
+      "2026-12-01 67-fixture operational roster (previously inspected operationally, out-of-time check)",
+      "retained local snapshot and supplied private archives; no untouched authorized population found"
+    ],
+    "version_bound_prospective_protocol_required": true
+  },
+  "l2_rationale": {
+    "accuracy_difference_best_minus_frozen": 0.0068590000000000595,
+    "best_cv": {
+      "cv_accuracy": 0.731183,
+      "cv_correct": 136,
+      "cv_coverage": 0.410042,
+      "cv_graded": 186,
+      "family": "a1_a2_diff",
+      "fold_accuracy": [
+        0.72,
+        0.7727,
+        0.7,
+        0.7381
+      ],
+      "fold_coverage": [
+        0.4286,
+        0.4,
+        0.437,
+        0.375
+      ],
+      "ridge_l2": 0.01
+    },
+    "folds_favoring_best": 3,
+    "folds_favoring_frozen": 0,
+    "frozen_configuration_unchanged": true,
+    "frozen_cv": {
+      "cv_accuracy": 0.724324,
+      "cv_correct": 134,
+      "cv_coverage": 0.40795,
+      "cv_graded": 185,
+      "family": "a1_a2_diff",
+      "fold_accuracy": [
+        0.7059,
+        0.7727,
+        0.6939,
+        0.7317
+      ],
+      "fold_coverage": [
+        0.437,
+        0.4,
+        0.4286,
+        0.3667
+      ],
+      "ridge_l2": 1.0
+    },
+    "per_fold_accuracy_delta_best_minus_frozen": [
+      0.0141,
+      0.0,
+      0.0061,
+      0.0064
+    ],
+    "predeclared_reason": "L2=1.0 was the predeclared moderate ridge value for the two-feature parity-invariant family, chosen to shrink coefficients on the small earlier development block and avoid winner's-curse selection from the inspected CV leaderboard. The nominal L2=0.01 maximum was reported transparently and is not used to alter the frozen candidate."
+  },
+  "leakage_audit": {
+    "features_use_only_original_first_issue_a1_a2_probabilities": true,
+    "fit_block": "earlier P06 completed block only (lock < 2026-11-14T00:00:00Z)",
+    "floor_matches_declared_rule": true,
+    "independent_validation_available": false,
+    "later_block_used_for_fit_or_threshold": false,
+    "no_outcome_or_future_feature_in_model": true,
+    "player_swap_parity_exact": true,
+    "previously_inspected_historical": true,
+    "refit_matches_frozen": true,
+    "repeated_inspection": "P06 was inspected across December 17, 18 and 22 review cycles; the frozen candidate was defined after earlier-block inspection and the later block was previously seen in aggregate. This is not an untouched confirmatory test.",
+    "threshold_fitted_on": "earlier P06 block only under declared coverage rule"
+  },
+  "multiplicity": {
+    "best_cv_leaderboard_row": {
+      "cv_accuracy": 0.731183,
+      "cv_correct": 136,
+      "cv_coverage": 0.410042,
+      "cv_graded": 186,
+      "family": "a1_a2_diff",
+      "ridge_l2": 0.01
+    },
+    "chronological_folds": 4,
+    "families_evaluated": 8,
+    "frozen_cv_row": {
+      "cv_accuracy": 0.724324,
+      "cv_correct": 134,
+      "cv_coverage": 0.40795,
+      "cv_graded": 185,
+      "family": "a1_a2_diff",
+      "ridge_l2": 1.0
+    },
+    "frozen_minus_best_cv_accuracy": -0.0068590000000000595,
+    "grid_configurations_evaluated": 32,
+    "later_block_used_for_selection": false,
+    "model_fits_on_development_only": 128,
+    "multiplicity_note": "The full earlier-block grid was inspected; selecting the nominal leaderboard maximum post hoc would carry winner's-curse risk. The predeclared moderate-ridge candidate is retained unchanged and this entire historical grid remains acknowledged as inspected research.",
+    "ridge_values_evaluated": 4,
+    "threshold_selection_performed_within_each_training_fold": true
+  },
+  "out_of_time_cohort": {
+    "candidate_accuracy": 0.7941176470588235,
+    "candidate_accuracy_wilson_95": [
+      0.632016,
+      0.896505
+    ],
+    "candidate_correct": 27,
+    "candidate_coverage": 0.5074626865671642,
+    "candidate_graded": 34,
+    "candidate_selected": 34,
+    "classification": "OUT_OF_TIME_OPERATIONAL_COHORT_PREVIOUSLY_INSPECTED_NOT_PROSPECTIVE",
+    "comparators": {
+      "all_a1": {
+        "accuracy": 0.639344262295082,
+        "accuracy_wilson_95": [
+          0.513919,
+          0.748259
+        ],
+        "brier": 0.19532519690268854,
+        "correct": 39,
+        "coverage": 1.0,
+        "eligible": 67,
+        "graded": 61,
+        "log_loss": 0.5673362035438722,
+        "selected": 67
+      },
+      "all_a2": {
+        "accuracy": 0.75,
+        "accuracy_wilson_95": [
+          0.578934,
+          0.867476
+        ],
+        "brier": 0.20282962262918747,
+        "correct": 24,
+        "coverage": 0.5373134328358209,
+        "eligible": 67,
+        "graded": 32,
+        "log_loss": 0.5919181348451932,
+        "selected": 36
+      }
+    },
+    "completed_graded_rows": 61,
+    "cutoff_boundary_problems": [],
+    "note": "The 67-fixture 2026-12-01 operational roster was not used to fit or select the candidate, but it was previously inspected for operational conversion and is small. Report as out-of-time operational support only; do not call it independent validation.",
+    "outcome_counts": {
+      "COMPLETED": 61,
+      "RETIRED": 6
+    },
+    "roster_rows": 67,
+    "source_csv_sha256": "a0f471b094d747e4358fe090af5006812b6000f8f0a66905f4ee425c5e984f65",
+    "supportive_not_independent_validation": true
+  },
+  "population": {
+    "completed": 624,
+    "earlier_completed": 448,
+    "earlier_eligible": 478,
+    "eligible": 675,
+    "later_completed": 176,
+    "later_eligible": 197,
+    "split_utc": "2026-11-14T00:00:00+00:00"
+  },
+  "prospective_protocol": {
+    "activated": false,
+    "activation_eligible": false,
+    "candidate_config": {
+      "coefficients": [
+        0.7859524435561616,
+        0.3828800022542088
+      ],
+      "development_split_utc": "2026-11-14T00:00:00+00:00",
+      "feature_names": [
+        "logit_a1",
+        "a2_active_logit_a2_minus_a1"
+      ],
+      "floor": "0.636272",
+      "probability_quantum": "0.000001",
+      "ridge_l2": 1.0,
+      "threshold_rule": "MAX_EARLIER_ACCURACY_SUBJECT_TO_40_50_COVERAGE",
+      "version": "MANAGER_RESEARCH_EVIDENCE_WEIGHTED_V1"
+    },
+    "candidate_rules": {
+      "fixed_comparators": [
+        "original_manager_v1",
+        "fixed_a1_threshold",
+        "raw_a1_a2_fallback"
+      ],
+      "no_feature_change": true,
+      "no_refit": true,
+      "no_threshold_or_floor_change": true,
+      "player_swap_parity_preserved": true,
+      "probability_quantum": "0.000001",
+      "selection_floor": "0.636272"
+    },
+    "changes_to_manager_or_thresholds": false,
+    "created_at_utc": "2026-12-17T16:00:00Z",
+    "data_provenance_hashes": {
+      "grades.jsonl": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9",
+      "issues.jsonl": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59",
+      "roster.jsonl": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b"
+    },
+    "evaluation_end_utc": "2027-02-01T00:00:00Z",
+    "evaluation_metrics": [
+      "selected_count",
+      "coverage",
+      "graded_count",
+      "accuracy",
+      "wilson_95_interval",
+      "brier",
+      "log_loss",
+      "calibration_bins",
+      "equal_coverage_accuracy",
+      "fixed_threshold_comparisons",
+      "paired_differences_with_uncertainty",
+      "chronological_stability"
+    ],
+    "external_attestation": null,
+    "freeze_boundary_utc": "2027-01-04T00:00:00Z",
+    "freeze_manifest_sha256": "667c4edd84e7467d94982a67e28a57fe3be42418db63c6dd035c0d28945650bd",
+    "independent_validation_claimed": false,
+    "population": {
+      "exclude_experiments_and_nonproduction_runs": true,
+      "first_issued_only": true,
+      "grade_source": "canonical persisted result observations only",
+      "issued_at_or_after_boundary": true,
+      "main_draw_verified_required": true,
+      "missing_abstained_and_ungraded_retained_in_denominator": true,
+      "missing_outcome_not_imputed": true,
+      "scheduled_start_window": "[freeze_boundary_utc, evaluation_end_utc)"
+    },
+    "prerequisites": [
+      "written owner approval for the bounded prospective evaluation",
+      "independent external timestamp/attestation of this protocol and freeze manifest before boundary_utc",
+      "authorized original-forecast capture with exact source/config revisions",
+      "authorized price/operational evidence path; no ROI without executable two-sided prices"
+    ],
+    "production_or_publication_change": false,
+    "protocol_sha256": "09376b91b3acffcf8cd9e87c9712a249b4e4d680ae6cdd6a8ac208ed919a5cfc",
+    "settlement_as_of_utc": "2027-02-08T00:00:00Z",
+    "settlement_grace_days": 7,
+    "source_commit": "833959383e3fc3df86c1ed590a089888a1791153",
+    "source_tree": "b7f303300b96628d38c4bd553a8ba34f6d2451db",
+    "status": "PREPARED_NOT_ACTIVATED",
+    "version": "MANAGER_FROZEN_PROSPECTIVE_PROTOCOL_V1",
+    "window_days": 28
+  },
+  "schema": "DEC28_MANAGER_SCIENTIFIC_ACCEPTANCE_V1",
+  "selection_stability": {
+    "accuracy_per_block": [
+      0.753846,
+      0.75,
+      0.731343,
+      0.77193
+    ],
+    "accuracy_range": 0.040587,
+    "chronological_blocks": 4,
+    "coverage_per_block": [
+      0.410714,
+      0.420118,
+      0.414201,
+      0.384615
+    ],
+    "coverage_range": 0.035503,
+    "graded_per_block": [
+      65,
+      68,
+      67,
+      57
+    ],
+    "selected_per_block": [
+      69,
+      71,
+      70,
+      65
+    ]
+  },
+  "status": "FROZEN_RESEARCH_ACCEPTANCE_PREPARED_NOT_PROMOTED",
+  "uncertainty": {
+    "calibration_probability_candidate": [
+      {
+        "bin": "0.5-0.6",
+        "gap": -0.026652,
+        "mean_confidence": 0.545838,
+        "n": 269,
+        "observed_win_rate": 0.572491
+      },
+      {
+        "bin": "0.6-0.7",
+        "gap": 0.000626,
+        "mean_confidence": 0.643798,
+        "n": 227,
+        "observed_win_rate": 0.643172
+      },
+      {
+        "bin": "0.7-0.8",
+        "gap": -0.027294,
+        "mean_confidence": 0.74354,
+        "n": 96,
+        "observed_win_rate": 0.770833
+      },
+      {
+        "bin": "0.8-0.9",
+        "gap": 0.014242,
+        "mean_confidence": 0.83567,
+        "n": 28,
+        "observed_win_rate": 0.821429
+      },
+      {
+        "bin": "0.9-1.01",
+        "gap": 0.162171,
+        "mean_confidence": 0.912171,
+        "n": 4,
+        "observed_win_rate": 0.75
+      }
+    ],
+    "calibration_selected_candidate": [
+      {
+        "bin": "0.6-0.7",
+        "gap": -0.057527,
+        "mean_confidence": 0.663403,
+        "n": 129,
+        "observed_win_rate": 0.72093
+      },
+      {
+        "bin": "0.7-0.8",
+        "gap": -0.027294,
+        "mean_confidence": 0.74354,
+        "n": 96,
+        "observed_win_rate": 0.770833
+      },
+      {
+        "bin": "0.8-0.9",
+        "gap": 0.014242,
+        "mean_confidence": 0.83567,
+        "n": 28,
+        "observed_win_rate": 0.821429
+      },
+      {
+        "bin": "0.9-1.01",
+        "gap": 0.162171,
+        "mean_confidence": 0.912171,
+        "n": 4,
+        "observed_win_rate": 0.75
+      }
+    ],
+    "candidate_all": {
+      "accuracy_bootstrap_95": [
+        0.696498,
+        0.801556
+      ],
+      "accuracy_wilson_95": [
+        0.694666,
+        0.799887
+      ],
+      "brier": 0.18717906199803103,
+      "log_loss": 0.5606865161626341
+    },
+    "candidate_chronological_blocks": [
+      {
+        "accuracy": 0.7538461538461538,
+        "accuracy_wilson_95": [
+          0.636942,
+          0.84242
+        ],
+        "brier": 0.19543248144226155,
+        "correct": 49,
+        "coverage": 0.4107142857142857,
+        "eligible": 168,
+        "graded": 65,
+        "log_loss": 0.5855945765246692,
+        "selected": 69
+      },
+      {
+        "accuracy": 0.75,
+        "accuracy_wilson_95": [
+          0.635614,
+          0.83765
+        ],
+        "brier": 0.17600294978845588,
+        "correct": 51,
+        "coverage": 0.42011834319526625,
+        "eligible": 169,
+        "graded": 68,
+        "log_loss": 0.5310823334116118,
+        "selected": 71
+      },
+      {
+        "accuracy": 0.7313432835820896,
+        "accuracy_wilson_95": [
+          0.614819,
+          0.822778
+        ],
+        "brier": 0.20396019032589552,
+        "correct": 49,
+        "coverage": 0.41420118343195267,
+        "eligible": 169,
+        "graded": 67,
+        "log_loss": 0.5988675144123027,
+        "selected": 70
+      },
+      {
+        "accuracy": 0.7719298245614035,
+        "accuracy_wilson_95": [
+          0.64794,
+          0.861581
+        ],
+        "brier": 0.17137498775959645,
+        "correct": 44,
+        "coverage": 0.38461538461538464,
+        "eligible": 169,
+        "graded": 57,
+        "log_loss": 0.5227204393347291,
+        "selected": 65
+      }
+    ],
+    "candidate_earlier": {
+      "accuracy": 0.75,
+      "accuracy_wilson_95": [
+        0.682754,
+        0.807021
+      ],
+      "brier": 0.18706798956678797,
+      "correct": 138,
+      "coverage": 0.40585774058577406,
+      "eligible": 478,
+      "graded": 184,
+      "log_loss": 0.5605007952760725,
+      "selected": 194
+    },
+    "candidate_later": {
+      "accuracy": 0.7534246575342466,
+      "accuracy_wilson_95": [
+        0.643556,
+        0.837955
+      ],
+      "brier": 0.18745902538636985,
+      "correct": 55,
+      "coverage": 0.41116751269035534,
+      "eligible": 197,
+      "graded": 73,
+      "log_loss": 0.5611546345616378,
+      "selected": 81
+    },
+    "candidate_later_wilson_95": [
+      0.643556,
+      0.837955
+    ],
+    "paired_accuracy_candidate_minus_fixed_a1": {
+      "ci95": [
+        -0.038462,
+        0.012821
+      ],
+      "mean_delta": -0.01282051282051282,
+      "n": 624
+    },
+    "paired_accuracy_candidate_minus_raw_fallback": {
+      "ci95": [
+        -0.048077,
+        -0.017628
+      ],
+      "mean_delta": -0.03205128205128205,
+      "n": 624
+    },
+    "probability_brier_bootstrap_95": [
+      0.212559,
+      0.233063
+    ]
+  }
+}

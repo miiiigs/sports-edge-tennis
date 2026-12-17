@@ -1,0 +1,195 @@
+{
+  "boundaries": {
+    "no_halt_release": true,
+    "no_provider_calls": true,
+    "no_public_publication": true,
+    "no_spend": true,
+    "synthetic_control_not_genuine_external_delivery": true
+  },
+  "candidate_commit": "833959383e3fc3df86c1ed590a089888a1791153",
+  "candidate_tree": "b7f303300b96628d38c4bd553a8ba34f6d2451db",
+  "classification": "PREPARED_NOT_ACTIVATED_SYNTHETIC_CONTROL_ONLY",
+  "created_at_utc": "2026-12-17T15:57:09.357003+00:00",
+  "execution_commands": [
+    {
+      "command": "Populate private approved manifest from template; never commit real credentials/fixture authorization.",
+      "expected": "preflight ready=true, synthetic_rehearsal_only=false, live_cycle_authorized=false until operator separately activates",
+      "step": "authorization_and_manifest"
+    },
+    {
+      "command": "python ops/validation/dec28_c48_private_cycle_readiness.py --manifest <approved-manifest.json> --candidate-commit <sha> --candidate-tree <tree> --out-json <private-preflight.json> --out-markdown <private-preflight.md> --check",
+      "expected": "zero provider calls; ready=true only with written authority, fixture, receipt, budget and HALT controls",
+      "step": "preflight_no_traffic"
+    },
+    {
+      "command": "python -m sports_edge_tennis.live.preissue_acquisition --plan <approved-plan-args>",
+      "expected": "entitled=true; estimated_requests <= 6; monthly_remaining >= reserve + max_attempts",
+      "step": "plan_no_traffic"
+    },
+    {
+      "command": "python -m sports_edge_tennis.live.batch --days 1 --preissue-manifest <approved-manifest.json> --preissue-evidence-dir <private-dir>",
+      "expected": "exact commits/models, raw-first observation with provider/local clocks, original forecast before first issue, private receipt and no public publication",
+      "step": "bounded_execution"
+    },
+    {
+      "command": "Use existing two-sided gate, publication boundary (HALT unless dated release), isolated private delivery and settlement pipeline.",
+      "expected": "price-qualified or explicit refusal reason; delivery idempotent; settlement exactly once; no publication after HALT",
+      "step": "qualification_and_delivery"
+    },
+    {
+      "command": "Retain manifest, raw payload hashes, provider request/response ids, independent receipt, forecast lock, gate result, result observation and settlement receipt in private evidence directory.",
+      "expected": "all expected_receipts present or explicit failure class; no fabricated receipt",
+      "step": "reconciliation"
+    }
+  ],
+  "existing_verified_components": [
+    "src/sports_edge_tennis/live/approved_preissue_collection.py",
+    "src/sports_edge_tennis/live/preissue_manifest.py",
+    "src/sports_edge_tennis/live/acquisition_runtime.py",
+    "src/sports_edge_tennis/live/genuine_bookmaker_verification.py",
+    "src/sports_edge_tennis/odds/offer_lifecycle.py",
+    "src/sports_edge_tennis/publication.py",
+    "src/sports_edge_tennis/validation/forward_evidence_outbox.py",
+    "src/sports_edge_tennis/validation/forward_evidence_settlement.py",
+    "src/sports_edge_tennis/validation/isolated_delivery_sink.py",
+    "ops/validation/private_operational_journey_20261214.py",
+    "ops/validation/automated_acquisition_rehearsal_20261214.py",
+    "tests/test_approved_preissue_collection.py",
+    "tests/test_approved_preissue_collection_postgres.py",
+    "tests/test_genuine_verification_full_run.py",
+    "tests/test_cached_price_negative_evidence.py"
+  ],
+  "expected_receipts": [],
+  "live_cycle_authorized": false,
+  "prepared_manifest_template": {
+    "authorization": {
+      "authorized_at_utc": null,
+      "authorizer": null,
+      "budget_reference": null,
+      "expires_at_utc": null,
+      "fixture_id": null,
+      "max_requests": null,
+      "new_spend_allowed": false,
+      "reference": null
+    },
+    "budget": {
+      "monthly_limit": null,
+      "monthly_reserve": null,
+      "monthly_used": null
+    },
+    "candidate_commit": "833959383e3fc3df86c1ed590a089888a1791153",
+    "candidate_tree": "b7f303300b96628d38c4bd553a8ba34f6d2451db",
+    "execution": {
+      "bookmakers": [],
+      "configured_cycle_limit": 6,
+      "existing_entitlement_only": false,
+      "max_attempts": null,
+      "planned_requests": null,
+      "provider": "ODDSPAPI"
+    },
+    "fixture": {
+      "canonical_match_id": null,
+      "competition_tier": null,
+      "identity_resolved": false,
+      "main_draw_verified": false,
+      "not_previously_evaluated": false,
+      "scheduled_start_utc": null,
+      "surface": null,
+      "tour_scope": null
+    },
+    "independent_receipt": {
+      "channel": null,
+      "custodian": null,
+      "method": null,
+      "planned": false
+    },
+    "preflight_checked_at_utc": null,
+    "publication": {
+      "halt_active": true,
+      "private_delivery_only": true,
+      "public_publication_allowed": false,
+      "publication_release_reference": null
+    },
+    "reconciliation": {
+      "evidence_directory": null,
+      "expected_receipts": [],
+      "rollback_steps": [],
+      "stop_conditions": []
+    },
+    "source_and_models": {
+      "candidate_artifact_sha256": null,
+      "feature_version": null,
+      "model_revisions": {
+        "agent1": null,
+        "agent2": null,
+        "agent3": null,
+        "manager_policy": null
+      },
+      "source_commit": "833959383e3fc3df86c1ed590a089888a1791153",
+      "source_tree": "b7f303300b96628d38c4bd553a8ba34f6d2451db"
+    },
+    "status": "PREPARED_NOT_AUTHORIZED",
+    "synthetic_rehearsal_only": false,
+    "version": "C48_PRIVATE_FORWARD_PREFLIGHT_V1"
+  },
+  "rollback_steps": [],
+  "schema": "DEC28_C48_PRIVATE_CYCLE_READINESS_V1",
+  "stop_conditions": [],
+  "supplier_calls_made": 0,
+  "synthetic_control_preflight": {
+    "blocked_reasons": [],
+    "checks": {
+      "authorization_window_valid": true,
+      "budget_contained": true,
+      "ceiling_contained": true,
+      "fixture_bound": true,
+      "halt_preserved": true,
+      "independent_receipt_planned": true,
+      "synthetic_rehearsal_only": true
+    },
+    "evaluated_at_utc": "2026-12-17T15:57:09.357003+00:00",
+    "live_cycle_authorized": false,
+    "ready": true,
+    "synthetic_rehearsal_only": true
+  },
+  "template_preflight": {
+    "blocked_reasons": [
+      "AUTHORIZATION_TIMESTAMPS_MISSING_OR_INVALID",
+      "BOOKMAKERS_NOT_SELECTED",
+      "EVIDENCE_DIRECTORY_MISSING",
+      "EXISTING_ENTITLEMENT_NOT_CONFIRMED",
+      "EXPECTED_RECEIPT_CHECKLIST_MISSING",
+      "FIXTURE_IDENTITY_NOT_RESOLVED",
+      "FIXTURE_PREVIOUSLY_EVALUATED_OR_UNPROVEN",
+      "FIXTURE_START_MISSING_OR_INVALID",
+      "FIXTURE_TOUR_OUT_OF_SCOPE",
+      "INDEPENDENT_RECEIPT_NOT_PLANNED",
+      "INVALID_FIXTURE_ID",
+      "INVALID_MONTHLY_BUDGET",
+      "INVALID_REQUEST_CEILING_OR_PLAN",
+      "MAIN_DRAW_NOT_VERIFIED",
+      "MISSING_AUTHORIZATION_REFERENCE_OR_AUTHORIZER",
+      "MISSING_MODEL_OR_FEATURE_REVISION:agent1",
+      "MISSING_MODEL_OR_FEATURE_REVISION:agent2",
+      "MISSING_MODEL_OR_FEATURE_REVISION:agent3",
+      "MISSING_MODEL_OR_FEATURE_REVISION:feature_version",
+      "MISSING_MODEL_OR_FEATURE_REVISION:manager_policy",
+      "MISSING_OR_INVALID_CANDIDATE_ARTIFACT_SHA256",
+      "ROLLBACK_STEPS_MISSING",
+      "STOP_CONDITIONS_MISSING"
+    ],
+    "checks": {
+      "authorization_window_valid": false,
+      "budget_contained": true,
+      "ceiling_contained": true,
+      "fixture_bound": false,
+      "halt_preserved": true,
+      "independent_receipt_planned": false,
+      "synthetic_rehearsal_only": false
+    },
+    "evaluated_at_utc": "2026-12-17T15:57:09.357003+00:00",
+    "live_cycle_authorized": false,
+    "ready": false,
+    "synthetic_rehearsal_only": false
+  }
+}
