@@ -1,0 +1,46 @@
+name: Dec17 integrated selection scorecard regression
+
+on:
+  push:
+    branches: [review/dec16-release-boundary-reconciliation]
+    paths: ['.github/workflows/dec17-integrated-scorecard-review.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  scorecard-synthetic-regression:
+    if: github.ref == 'refs/heads/review/dec16-release-boundary-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f1e5b1277d817a0543fa532064057e51958b09f2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49793122372
+          github-token: ${{ github.token }}
+          name: dec16-candidate-41ab593688671f4dab11b149f85a6a98631f24b8
+          path: candidate-wheel
+      - name: Install exact candidate wheel and check pinned dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f1e5b1277d817a0543fa532064057e51958b09f2"
+          (cd candidate-wheel && echo "104ee7b957c95c896af2f4d419cef955cf7032756f81ef4c190ab0a8017456e4  sports_edge_tennis-0.1.0-py3-none-any.whl" | sha256sum -c -)
+          python -m venv "$RUNNER_TEMP/scorecard-venv"
+          "$RUNNER_TEMP/scorecard-venv/bin/python" -m pip install -c ops/validation/runner_release_review_constraints.txt candidate-wheel/*.whl
+          "$RUNNER_TEMP/scorecard-venv/bin/python" -m pip check
+      - name: Execute synthetic regression against installed native Manager
+        shell: bash
+        run: |
+          set -euo pipefail
+          env -u DATABASE_URL -u TENNIS_DATABASE_URL -u API_TENNIS_API_KEY -u ODDSPAPI_API_KEY -u PINNAPI_KEY -u SPORTRADAR_TENNIS_API_KEY "$RUNNER_TEMP/scorecard-venv/bin/python" -I -m unittest discover -s tests -p test_dec17_integrated_selection_scorecard.py -v
+          echo "SYNTHETIC REGRESSION ONLY; private P06 inputs not uploaded"
