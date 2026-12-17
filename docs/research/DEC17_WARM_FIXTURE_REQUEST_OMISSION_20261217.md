@@ -17,3 +17,13 @@ This is an additional proposed hardening change, not a release of the accepted i
 ## Exact review-head focused CI receipt
 
 On commit `988719c27704ac47964a6b1126fcff252b9592ab`, the real PostgreSQL 18 focused job completed SUCCESS: **129 passed in 9.43s**, zero failures/skips reported. This includes the real cutoff and raw-only storage/idempotency acceptance that was deselected locally. The separate complete project acceptance job was still running when this receipt was recorded. PR #459 retained the original 41ab5936 head. Run: https://github.com/miiiigs/sports-edge-tennis/actions/runs/49978193984 ; exact focused job https://github.com/miiiigs/sports-edge-tennis/actions/runs/49978193984/job/154052645149 .
+
+## Full suite and immutable installed-artifact receipt
+
+Exact source `988719c27704ac47964a6b1126fcff252b9592ab`, tree `b7b9d48e1abf4f71d98e5eba3e1ceac2d2cfbe35`: PostgreSQL 18 full project CI **4050 passed, 4 subtests passed, 1 skipped, zero failures/errors**, 386.10 seconds, 31 warnings (pytest JUnit property-format warnings and known disposable schema-harness rebuild warning). JUnit artifact 17082685006 independently downloaded and verified ZIP SHA-256 `eba616320b43ba890573706679c1e533a6568068acdcc30c41de8ddd06677c07`; XML records 4055 tests including subtests, 1 skip, 0 failures, 0 errors. The sole skip is `tests.test_credential_rotation_rehearsal::test_rotation_accepts_new_and_rejects_old` because the disposable PostgreSQL loopback uses trust; separately scheduled exact-source SCRAM TCP test. This does not mean production credential rotation occurred.
+
+Full suite: https://github.com/miiiigs/sports-edge-tennis/actions/runs/49978193984/job/154052644738 . JUnit artifact: https://github.com/miiiigs/sports-edge-tennis/actions/runs/49978193984/artifacts/17082685006 .
+
+Exact-source wheel built/installed with prior accepted runtime constraints. Independent artifact download verified outer archive hash `cf1e1fc8658420b02456296591774049b38935fb5f4d79c10052a7282130579d` and inner wheel SHA-256 `2b7b8abd32233c8e571777a6b62858bee0890297c1d6e38748e562085bb45175` (1,428,526 bytes), source and tree text matches. Runtime imports/pip check succeeded, installed wheel 22/22 synthetic tests passed, one native PostgreSQL test intentionally deselected in this artifact-only lane and already passed in focused PostgreSQL CI. Run https://github.com/miiiigs/sports-edge-tennis/actions/runs/49979430774 ; artifact https://github.com/miiiigs/sports-edge-tennis/actions/runs/49979430774/artifacts/17082845902 .
+
+This supplies native and independently hash-checked artifact acceptance of the review hardening, not authority to change PR #459, production, migration, security configuration, commercial policy or HALT.

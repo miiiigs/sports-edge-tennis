@@ -1,0 +1,66 @@
+name: Dec17 isolated SCRAM credential rehearsal reconciliation
+on:
+  push:
+    branches: [review/dec16-release-boundary-reconciliation]
+    paths: ['.github/workflows/dec17-scram-skip-reconciliation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-scram:
+    if: github.ref == 'refs/heads/review/dec16-release-boundary-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: isolated_scram
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: only-disposable-ci
+          POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+          POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d isolated_scram"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      REVIEW_SOURCE_SHA: 988719c27704ac47964a6b1126fcff252b9592ab
+      TEST_POSTGRES_DSN: postgresql://postgres:only-disposable-ci@127.0.0.1:5432/isolated_scram
+      DATABASE_URL: postgresql://postgres:only-disposable-ci@127.0.0.1:5432/isolated_scram
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REVIEW_SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install exact candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVIEW_SOURCE_SHA"
+          python -m pip install -e '.[dev]'
+      - name: Prove the isolated TCP authentication boundary
+        run: |
+          python - <<'PY'
+          import os, psycopg
+          with psycopg.connect(os.environ['TEST_POSTGRES_DSN']) as c:
+              assert c.execute("SELECT NOT EXISTS (SELECT 1 FROM pg_hba_file_rules WHERE type='host' AND auth_method='trust' AND address IN ('127.0.0.1','::1'))").fetchone()[0]
+              assert c.execute("SHOW password_encryption").fetchone()[0] == 'scram-sha-256'
+          print("Isolated SCRAM TCP path proved; no loopback trust")
+          PY
+      - name: Rerun credential rehearsal including the original skip
+        run: |
+          python -m pytest -q -rs tests/test_credential_rotation_rehearsal.py --junitxml=scram.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as E
+          suite=E.parse('scram.xml').getroot().find('testsuite')
+          assert suite is not None and int(suite.attrib['tests'])==4 and all(int(suite.attrib[k])==0 for k in ('errors','failures','skipped')), suite.attrib
+          print('4/4 exact-source credential rehearsal; no skips')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-scram-rehearsal
+          path: scram.xml
