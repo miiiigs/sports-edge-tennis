@@ -1,0 +1,1413 @@
+{
+  "boundaries": {
+    "current_production_policy_claim": false,
+    "database_calls": 0,
+    "full_model_replay": false,
+    "new_prospective_validation": false,
+    "note": "The original ballot representation is mapped to canonical contract for native evaluation. No per-agent original history/config snapshot or proprietary rows are reconstructed. Candidate code identity requires external verification of installed wheel; expected hashes are not self-attestation.",
+    "policy_changed": false,
+    "provider_calls": 0
+  },
+  "candidate_expected": "41ab593688671f4dab11b149f85a6a98631f24b8",
+  "candidate_wheel_expected_sha256": "104ee7b957c95c896af2f4d419cef955cf7032756f81ef4c190ab0a8017456e4",
+  "classification": "PREVIOUSLY_INSPECTED_HISTORICAL_DECISION_LAYER_ONLY",
+  "cutoffs": {
+    "a1_floor": "0.692287",
+    "fallback_floor": "0.6478905",
+    "grade_cutoff": "2026-12-13T00:00:00+00:00",
+    "minimum_lead_minutes": 30,
+    "period_split": "2026-11-14T00:00:00+00:00"
+  },
+  "native_replay_all_original_issues": {
+    "replayed": 681,
+    "selected_confidence_mismatches_exact_decimal": 0,
+    "status_reason_side_mismatches": 0
+  },
+  "population": {
+    "completed_eligible": 624,
+    "eligible": 675,
+    "excluded": {
+      "lock_less_than_30_minutes_before_retained_start": 6
+    },
+    "grades": 663,
+    "issues": 681,
+    "manager_reason_counts": {
+      "AGENT3_ABSTENTION_SPREAD_EXCEEDED": 230,
+      "DIRECTIONAL_DISAGREEMENT": 153,
+      "NONE": 138,
+      "TWO_OR_MORE_ABSTENTIONS": 154
+    },
+    "retained_grade_before_scheduled_start_anomalies": 3,
+    "roster": 681
+  },
+  "product_stages": {
+    "delivery": null,
+    "executable_price_qualification": null,
+    "model_picks": null,
+    "publication": null,
+    "reason": "P06 has no original executable prices, offers/sharp pair binding, decision or delivery ledger, customer fills or commercial settlement.",
+    "roi": null
+  },
+  "python": "3.12.16",
+  "schema": "DEC17_INTEGRATED_SELECTION_SCORECARD_V1",
+  "source_hashes": {
+    "grades.jsonl": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9",
+    "issues.jsonl": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59",
+    "roster.jsonl": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b"
+  },
+  "subsets": {
+    "all": {
+      "arms": {
+        "fixed_a1": {
+          "accuracy": 0.730909090909091,
+          "brier_selected": 0.20152692576786546,
+          "correct": 201,
+          "coverage": 0.43555555555555553,
+          "eligible": 675,
+          "graded_completed": 275,
+          "incorrect": 74,
+          "log_loss_selected": 0.6015119716592345,
+          "selected": 294,
+          "ungraded_selected": 19
+        },
+        "fixed_raw_fallback": {
+          "accuracy": 0.7344827586206897,
+          "brier_selected": 0.19350378053919914,
+          "correct": 213,
+          "coverage": 0.46074074074074073,
+          "eligible": 675,
+          "graded_completed": 290,
+          "incorrect": 77,
+          "log_loss_selected": 0.5754276321346761,
+          "selected": 311,
+          "ungraded_selected": 21
+        },
+        "native_v1_replay": {
+          "accuracy": 0.640625,
+          "brier_selected": 0.23631727840192968,
+          "correct": 82,
+          "coverage": 0.20444444444444446,
+          "eligible": 675,
+          "graded_completed": 128,
+          "incorrect": 46,
+          "log_loss_selected": 0.6643588568452499,
+          "selected": 138,
+          "ungraded_selected": 10
+        },
+        "stored_manager": {
+          "accuracy": 0.640625,
+          "brier_selected": 0.23631727840192968,
+          "correct": 82,
+          "coverage": 0.20444444444444446,
+          "eligible": 675,
+          "graded_completed": 128,
+          "incorrect": 46,
+          "log_loss_selected": 0.6643588568452499,
+          "selected": 138,
+          "ungraded_selected": 10
+        }
+      },
+      "completed": 624,
+      "eligible": 675,
+      "vs_stored_manager": {
+        "fixed_a1": {
+          "added": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 255,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": 0.7447698744769874,
+              "brier_selected": 0.19613014366141424,
+              "correct": 178,
+              "coverage": 1.0,
+              "eligible": 255,
+              "graded_completed": 239,
+              "incorrect": 61,
+              "log_loss_selected": 0.591652842760003,
+              "selected": 255,
+              "ungraded_selected": 16
+            },
+            "completed": 239,
+            "fixtures": 255
+          },
+          "added_original_manager_reasons": {
+            "AGENT3_ABSTENTION_SPREAD_EXCEEDED": {
+              "correct": 98,
+              "fixtures": 144,
+              "graded": 134
+            },
+            "DIRECTIONAL_DISAGREEMENT": {
+              "correct": 29,
+              "fixtures": 41,
+              "graded": 40
+            },
+            "TWO_OR_MORE_ABSTENTIONS": {
+              "correct": 51,
+              "fixtures": 70,
+              "graded": 65
+            }
+          },
+          "neither": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 282,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 282,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 257,
+            "fixtures": 282
+          },
+          "net_correct": 119,
+          "net_incorrect": 28,
+          "net_selected": 156,
+          "removed": {
+            "baseline": {
+              "accuracy": 0.6413043478260869,
+              "brier_selected": 0.23744268706701632,
+              "correct": 59,
+              "coverage": 1.0,
+              "eligible": 99,
+              "graded_completed": 92,
+              "incorrect": 33,
+              "log_loss_selected": 0.6676182204030069,
+              "selected": 99,
+              "ungraded_selected": 7
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 99,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 92,
+            "fixtures": 99
+          },
+          "retained": {
+            "baseline": {
+              "accuracy": 0.6388888888888888,
+              "brier_selected": 0.23344123403559724,
+              "correct": 23,
+              "coverage": 1.0,
+              "eligible": 39,
+              "graded_completed": 36,
+              "incorrect": 13,
+              "log_loss_selected": 0.6560293721976487,
+              "selected": 39,
+              "ungraded_selected": 3
+            },
+            "comparison": {
+              "accuracy": 0.6388888888888888,
+              "brier_selected": 0.2373555625301389,
+              "correct": 23,
+              "coverage": 1.0,
+              "eligible": 39,
+              "graded_completed": 36,
+              "incorrect": 13,
+              "log_loss_selected": 0.6669656329624661,
+              "selected": 39,
+              "ungraded_selected": 3
+            },
+            "completed": 36,
+            "fixtures": 39
+          },
+          "shared_right_to_wrong": 0,
+          "shared_side_changes": 0,
+          "shared_wrong_to_right": 0
+        },
+        "fixed_raw_fallback": {
+          "added": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 255,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": 0.7531380753138075,
+              "brier_selected": 0.1859093077045,
+              "correct": 180,
+              "coverage": 1.0,
+              "eligible": 255,
+              "graded_completed": 239,
+              "incorrect": 59,
+              "log_loss_selected": 0.5599703670587189,
+              "selected": 255,
+              "ungraded_selected": 16
+            },
+            "completed": 239,
+            "fixtures": 255
+          },
+          "added_original_manager_reasons": {
+            "AGENT3_ABSTENTION_SPREAD_EXCEEDED": {
+              "correct": 114,
+              "fixtures": 164,
+              "graded": 154
+            },
+            "DIRECTIONAL_DISAGREEMENT": {
+              "correct": 7,
+              "fixtures": 8,
+              "graded": 7
+            },
+            "TWO_OR_MORE_ABSTENTIONS": {
+              "correct": 59,
+              "fixtures": 83,
+              "graded": 78
+            }
+          },
+          "neither": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 282,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 282,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 257,
+            "fixtures": 282
+          },
+          "net_correct": 131,
+          "net_incorrect": 31,
+          "net_selected": 173,
+          "removed": {
+            "baseline": {
+              "accuracy": 0.6363636363636364,
+              "brier_selected": 0.24110181585006168,
+              "correct": 49,
+              "coverage": 1.0,
+              "eligible": 82,
+              "graded_completed": 77,
+              "incorrect": 28,
+              "log_loss_selected": 0.6752836114827242,
+              "selected": 82,
+              "ungraded_selected": 5
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 82,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 77,
+            "fixtures": 82
+          },
+          "retained": {
+            "baseline": {
+              "accuracy": 0.6470588235294118,
+              "brier_selected": 0.22909356499984804,
+              "correct": 33,
+              "coverage": 1.0,
+              "eligible": 56,
+              "graded_completed": 51,
+              "incorrect": 18,
+              "log_loss_selected": 0.647864619451416,
+              "selected": 56,
+              "ungraded_selected": 5
+            },
+            "comparison": {
+              "accuracy": 0.6470588235294118,
+              "brier_selected": 0.22909356499984804,
+              "correct": 33,
+              "coverage": 1.0,
+              "eligible": 56,
+              "graded_completed": 51,
+              "incorrect": 18,
+              "log_loss_selected": 0.647864619451416,
+              "selected": 56,
+              "ungraded_selected": 5
+            },
+            "completed": 51,
+            "fixtures": 56
+          },
+          "shared_right_to_wrong": 0,
+          "shared_side_changes": 0,
+          "shared_wrong_to_right": 0
+        },
+        "native_v1_replay": {
+          "added": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 0,
+            "fixtures": 0
+          },
+          "added_original_manager_reasons": {},
+          "neither": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 537,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 537,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 496,
+            "fixtures": 537
+          },
+          "net_correct": 0,
+          "net_incorrect": 0,
+          "net_selected": 0,
+          "removed": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 0,
+            "fixtures": 0
+          },
+          "retained": {
+            "baseline": {
+              "accuracy": 0.640625,
+              "brier_selected": 0.23631727840192968,
+              "correct": 82,
+              "coverage": 1.0,
+              "eligible": 138,
+              "graded_completed": 128,
+              "incorrect": 46,
+              "log_loss_selected": 0.6643588568452499,
+              "selected": 138,
+              "ungraded_selected": 10
+            },
+            "comparison": {
+              "accuracy": 0.640625,
+              "brier_selected": 0.23631727840192968,
+              "correct": 82,
+              "coverage": 1.0,
+              "eligible": 138,
+              "graded_completed": 128,
+              "incorrect": 46,
+              "log_loss_selected": 0.6643588568452499,
+              "selected": 138,
+              "ungraded_selected": 10
+            },
+            "completed": 128,
+            "fixtures": 138
+          },
+          "shared_right_to_wrong": 0,
+          "shared_side_changes": 0,
+          "shared_wrong_to_right": 0
+        }
+      }
+    },
+    "earlier": {
+      "arms": {
+        "fixed_a1": {
+          "accuracy": 0.7170731707317073,
+          "brier_selected": 0.20753720734829267,
+          "correct": 147,
+          "coverage": 0.45188284518828453,
+          "eligible": 478,
+          "graded_completed": 205,
+          "incorrect": 58,
+          "log_loss_selected": 0.6123689115857168,
+          "selected": 216,
+          "ungraded_selected": 11
+        },
+        "fixed_raw_fallback": {
+          "accuracy": 0.7205882352941176,
+          "brier_selected": 0.19760534557079779,
+          "correct": 147,
+          "coverage": 0.45188284518828453,
+          "eligible": 478,
+          "graded_completed": 204,
+          "incorrect": 57,
+          "log_loss_selected": 0.5842085274701286,
+          "selected": 216,
+          "ungraded_selected": 12
+        },
+        "native_v1_replay": {
+          "accuracy": 0.6067415730337079,
+          "brier_selected": 0.24799810766450564,
+          "correct": 54,
+          "coverage": 0.20292887029288703,
+          "eligible": 478,
+          "graded_completed": 89,
+          "incorrect": 35,
+          "log_loss_selected": 0.690962579781867,
+          "selected": 97,
+          "ungraded_selected": 8
+        },
+        "stored_manager": {
+          "accuracy": 0.6067415730337079,
+          "brier_selected": 0.24799810766450564,
+          "correct": 54,
+          "coverage": 0.20292887029288703,
+          "eligible": 478,
+          "graded_completed": 89,
+          "incorrect": 35,
+          "log_loss_selected": 0.690962579781867,
+          "selected": 97,
+          "ungraded_selected": 8
+        }
+      },
+      "completed": 448,
+      "eligible": 478,
+      "vs_stored_manager": {
+        "fixed_a1": {
+          "added": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 188,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": 0.7318435754189944,
+              "brier_selected": 0.20092243004708937,
+              "correct": 131,
+              "coverage": 1.0,
+              "eligible": 188,
+              "graded_completed": 179,
+              "incorrect": 48,
+              "log_loss_selected": 0.5982848826858265,
+              "selected": 188,
+              "ungraded_selected": 9
+            },
+            "completed": 179,
+            "fixtures": 188
+          },
+          "added_original_manager_reasons": {
+            "AGENT3_ABSTENTION_SPREAD_EXCEEDED": {
+              "correct": 70,
+              "fixtures": 107,
+              "graded": 100
+            },
+            "DIRECTIONAL_DISAGREEMENT": {
+              "correct": 25,
+              "fixtures": 34,
+              "graded": 33
+            },
+            "TWO_OR_MORE_ABSTENTIONS": {
+              "correct": 36,
+              "fixtures": 47,
+              "graded": 46
+            }
+          },
+          "neither": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 193,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 193,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 180,
+            "fixtures": 193
+          },
+          "net_correct": 93,
+          "net_incorrect": 23,
+          "net_selected": 119,
+          "removed": {
+            "baseline": {
+              "accuracy": 0.6031746031746031,
+              "brier_selected": 0.24723951004935715,
+              "correct": 38,
+              "coverage": 1.0,
+              "eligible": 69,
+              "graded_completed": 63,
+              "incorrect": 25,
+              "log_loss_selected": 0.687718587189477,
+              "selected": 69,
+              "ungraded_selected": 6
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 69,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 63,
+            "fixtures": 69
+          },
+          "retained": {
+            "baseline": {
+              "accuracy": 0.6153846153846154,
+              "brier_selected": 0.24983624803967308,
+              "correct": 16,
+              "coverage": 1.0,
+              "eligible": 28,
+              "graded_completed": 26,
+              "incorrect": 10,
+              "log_loss_selected": 0.6988230233711202,
+              "selected": 28,
+              "ungraded_selected": 2
+            },
+            "comparison": {
+              "accuracy": 0.6153846153846154,
+              "brier_selected": 0.25307740492196157,
+              "correct": 16,
+              "coverage": 1.0,
+              "eligible": 28,
+              "graded_completed": 26,
+              "incorrect": 10,
+              "log_loss_selected": 0.7093320336272695,
+              "selected": 28,
+              "ungraded_selected": 2
+            },
+            "completed": 26,
+            "fixtures": 28
+          },
+          "shared_right_to_wrong": 0,
+          "shared_side_changes": 0,
+          "shared_wrong_to_right": 0
+        },
+        "fixed_raw_fallback": {
+          "added": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 177,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": 0.7455621301775148,
+              "brier_selected": 0.18666157851561982,
+              "correct": 126,
+              "coverage": 1.0,
+              "eligible": 177,
+              "graded_completed": 169,
+              "incorrect": 43,
+              "log_loss_selected": 0.5605370639514556,
+              "selected": 177,
+              "ungraded_selected": 8
+            },
+            "completed": 169,
+            "fixtures": 177
+          },
+          "added_original_manager_reasons": {
+            "AGENT3_ABSTENTION_SPREAD_EXCEEDED": {
+              "correct": 79,
+              "fixtures": 117,
+              "graded": 110
+            },
+            "DIRECTIONAL_DISAGREEMENT": {
+              "correct": 6,
+              "fixtures": 6,
+              "graded": 6
+            },
+            "TWO_OR_MORE_ABSTENTIONS": {
+              "correct": 41,
+              "fixtures": 54,
+              "graded": 53
+            }
+          },
+          "neither": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 204,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 204,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 190,
+            "fixtures": 204
+          },
+          "net_correct": 93,
+          "net_incorrect": 22,
+          "net_selected": 119,
+          "removed": {
+            "baseline": {
+              "accuracy": 0.6111111111111112,
+              "brier_selected": 0.24641014545996298,
+              "correct": 33,
+              "coverage": 1.0,
+              "eligible": 58,
+              "graded_completed": 54,
+              "incorrect": 21,
+              "log_loss_selected": 0.6860721074902948,
+              "selected": 58,
+              "ungraded_selected": 4
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 58,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 54,
+            "fixtures": 58
+          },
+          "retained": {
+            "baseline": {
+              "accuracy": 0.6,
+              "brier_selected": 0.2504481064943714,
+              "correct": 21,
+              "coverage": 1.0,
+              "eligible": 39,
+              "graded_completed": 35,
+              "incorrect": 14,
+              "log_loss_selected": 0.6985078798888643,
+              "selected": 39,
+              "ungraded_selected": 4
+            },
+            "comparison": {
+              "accuracy": 0.6,
+              "brier_selected": 0.2504481064943714,
+              "correct": 21,
+              "coverage": 1.0,
+              "eligible": 39,
+              "graded_completed": 35,
+              "incorrect": 14,
+              "log_loss_selected": 0.6985078798888643,
+              "selected": 39,
+              "ungraded_selected": 4
+            },
+            "completed": 35,
+            "fixtures": 39
+          },
+          "shared_right_to_wrong": 0,
+          "shared_side_changes": 0,
+          "shared_wrong_to_right": 0
+        },
+        "native_v1_replay": {
+          "added": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 0,
+            "fixtures": 0
+          },
+          "added_original_manager_reasons": {},
+          "neither": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 381,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 381,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 359,
+            "fixtures": 381
+          },
+          "net_correct": 0,
+          "net_incorrect": 0,
+          "net_selected": 0,
+          "removed": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 0,
+            "fixtures": 0
+          },
+          "retained": {
+            "baseline": {
+              "accuracy": 0.6067415730337079,
+              "brier_selected": 0.24799810766450564,
+              "correct": 54,
+              "coverage": 1.0,
+              "eligible": 97,
+              "graded_completed": 89,
+              "incorrect": 35,
+              "log_loss_selected": 0.690962579781867,
+              "selected": 97,
+              "ungraded_selected": 8
+            },
+            "comparison": {
+              "accuracy": 0.6067415730337079,
+              "brier_selected": 0.24799810766450564,
+              "correct": 54,
+              "coverage": 1.0,
+              "eligible": 97,
+              "graded_completed": 89,
+              "incorrect": 35,
+              "log_loss_selected": 0.690962579781867,
+              "selected": 97,
+              "ungraded_selected": 8
+            },
+            "completed": 89,
+            "fixtures": 97
+          },
+          "shared_right_to_wrong": 0,
+          "shared_side_changes": 0,
+          "shared_wrong_to_right": 0
+        }
+      }
+    },
+    "later": {
+      "arms": {
+        "fixed_a1": {
+          "accuracy": 0.7714285714285715,
+          "brier_selected": 0.18392538685375714,
+          "correct": 54,
+          "coverage": 0.39593908629441626,
+          "eligible": 197,
+          "graded_completed": 70,
+          "incorrect": 16,
+          "log_loss_selected": 0.5697166475888222,
+          "selected": 78,
+          "ungraded_selected": 8
+        },
+        "fixed_raw_fallback": {
+          "accuracy": 0.7674418604651163,
+          "brier_selected": 0.18377448674331395,
+          "correct": 66,
+          "coverage": 0.48223350253807107,
+          "eligible": 197,
+          "graded_completed": 86,
+          "incorrect": 20,
+          "log_loss_selected": 0.5545985315715093,
+          "selected": 95,
+          "ungraded_selected": 9
+        },
+        "native_v1_replay": {
+          "accuracy": 0.717948717948718,
+          "brier_selected": 0.20966102700784617,
+          "correct": 28,
+          "coverage": 0.20812182741116753,
+          "eligible": 197,
+          "graded_completed": 39,
+          "incorrect": 11,
+          "log_loss_selected": 0.6036477968104054,
+          "selected": 41,
+          "ungraded_selected": 2
+        },
+        "stored_manager": {
+          "accuracy": 0.717948717948718,
+          "brier_selected": 0.20966102700784617,
+          "correct": 28,
+          "coverage": 0.20812182741116753,
+          "eligible": 197,
+          "graded_completed": 39,
+          "incorrect": 11,
+          "log_loss_selected": 0.6036477968104054,
+          "selected": 41,
+          "ungraded_selected": 2
+        }
+      },
+      "completed": 176,
+      "eligible": 197,
+      "vs_stored_manager": {
+        "fixed_a1": {
+          "added": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 67,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": 0.7833333333333333,
+              "brier_selected": 0.18183315594415,
+              "correct": 47,
+              "coverage": 1.0,
+              "eligible": 67,
+              "graded_completed": 60,
+              "incorrect": 13,
+              "log_loss_selected": 0.5718672569812963,
+              "selected": 67,
+              "ungraded_selected": 7
+            },
+            "completed": 60,
+            "fixtures": 67
+          },
+          "added_original_manager_reasons": {
+            "AGENT3_ABSTENTION_SPREAD_EXCEEDED": {
+              "correct": 28,
+              "fixtures": 37,
+              "graded": 34
+            },
+            "DIRECTIONAL_DISAGREEMENT": {
+              "correct": 4,
+              "fixtures": 7,
+              "graded": 7
+            },
+            "TWO_OR_MORE_ABSTENTIONS": {
+              "correct": 15,
+              "fixtures": 23,
+              "graded": 19
+            }
+          },
+          "neither": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 89,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 89,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 77,
+            "fixtures": 89
+          },
+          "net_correct": 26,
+          "net_incorrect": 5,
+          "net_selected": 37,
+          "removed": {
+            "baseline": {
+              "accuracy": 0.7241379310344828,
+              "brier_selected": 0.2161599336915862,
+              "correct": 21,
+              "coverage": 1.0,
+              "eligible": 30,
+              "graded_completed": 29,
+              "incorrect": 8,
+              "log_loss_selected": 0.6239519063496409,
+              "selected": 30,
+              "ungraded_selected": 1
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 30,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 29,
+            "fixtures": 30
+          },
+          "retained": {
+            "baseline": {
+              "accuracy": 0.7,
+              "brier_selected": 0.19081419762500001,
+              "correct": 7,
+              "coverage": 1.0,
+              "eligible": 11,
+              "graded_completed": 10,
+              "incorrect": 3,
+              "log_loss_selected": 0.5447658791466228,
+              "selected": 11,
+              "ungraded_selected": 1
+            },
+            "comparison": {
+              "accuracy": 0.7,
+              "brier_selected": 0.19647877231139999,
+              "correct": 7,
+              "coverage": 1.0,
+              "eligible": 11,
+              "graded_completed": 10,
+              "incorrect": 3,
+              "log_loss_selected": 0.5568129912339776,
+              "selected": 11,
+              "ungraded_selected": 1
+            },
+            "completed": 10,
+            "fixtures": 11
+          },
+          "shared_right_to_wrong": 0,
+          "shared_side_changes": 0,
+          "shared_wrong_to_right": 0
+        },
+        "fixed_raw_fallback": {
+          "added": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 78,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": 0.7714285714285715,
+              "brier_selected": 0.1840931110319393,
+              "correct": 54,
+              "coverage": 1.0,
+              "eligible": 78,
+              "graded_completed": 70,
+              "incorrect": 16,
+              "log_loss_selected": 0.5586021988462547,
+              "selected": 78,
+              "ungraded_selected": 8
+            },
+            "completed": 70,
+            "fixtures": 78
+          },
+          "added_original_manager_reasons": {
+            "AGENT3_ABSTENTION_SPREAD_EXCEEDED": {
+              "correct": 35,
+              "fixtures": 47,
+              "graded": 44
+            },
+            "DIRECTIONAL_DISAGREEMENT": {
+              "correct": 1,
+              "fixtures": 2,
+              "graded": 1
+            },
+            "TWO_OR_MORE_ABSTENTIONS": {
+              "correct": 18,
+              "fixtures": 29,
+              "graded": 25
+            }
+          },
+          "neither": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 78,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 78,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 67,
+            "fixtures": 78
+          },
+          "net_correct": 38,
+          "net_incorrect": 9,
+          "net_selected": 54,
+          "removed": {
+            "baseline": {
+              "accuracy": 0.6956521739130435,
+              "brier_selected": 0.22863878111377173,
+              "correct": 16,
+              "coverage": 1.0,
+              "eligible": 24,
+              "graded_completed": 23,
+              "incorrect": 7,
+              "log_loss_selected": 0.6499540991171235,
+              "selected": 24,
+              "ungraded_selected": 1
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 24,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 23,
+            "fixtures": 24
+          },
+          "retained": {
+            "baseline": {
+              "accuracy": 0.75,
+              "brier_selected": 0.18238050548057813,
+              "correct": 12,
+              "coverage": 1.0,
+              "eligible": 17,
+              "graded_completed": 16,
+              "incorrect": 4,
+              "log_loss_selected": 0.5370824872444981,
+              "selected": 17,
+              "ungraded_selected": 1
+            },
+            "comparison": {
+              "accuracy": 0.75,
+              "brier_selected": 0.18238050548057813,
+              "correct": 12,
+              "coverage": 1.0,
+              "eligible": 17,
+              "graded_completed": 16,
+              "incorrect": 4,
+              "log_loss_selected": 0.5370824872444981,
+              "selected": 17,
+              "ungraded_selected": 1
+            },
+            "completed": 16,
+            "fixtures": 17
+          },
+          "shared_right_to_wrong": 0,
+          "shared_side_changes": 0,
+          "shared_wrong_to_right": 0
+        },
+        "native_v1_replay": {
+          "added": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 0,
+            "fixtures": 0
+          },
+          "added_original_manager_reasons": {},
+          "neither": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 156,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": 0.0,
+              "eligible": 156,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 137,
+            "fixtures": 156
+          },
+          "net_correct": 0,
+          "net_incorrect": 0,
+          "net_selected": 0,
+          "removed": {
+            "baseline": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "comparison": {
+              "accuracy": null,
+              "brier_selected": null,
+              "correct": 0,
+              "coverage": null,
+              "eligible": 0,
+              "graded_completed": 0,
+              "incorrect": 0,
+              "log_loss_selected": null,
+              "selected": 0,
+              "ungraded_selected": 0
+            },
+            "completed": 0,
+            "fixtures": 0
+          },
+          "retained": {
+            "baseline": {
+              "accuracy": 0.717948717948718,
+              "brier_selected": 0.20966102700784617,
+              "correct": 28,
+              "coverage": 1.0,
+              "eligible": 41,
+              "graded_completed": 39,
+              "incorrect": 11,
+              "log_loss_selected": 0.6036477968104054,
+              "selected": 41,
+              "ungraded_selected": 2
+            },
+            "comparison": {
+              "accuracy": 0.717948717948718,
+              "brier_selected": 0.20966102700784617,
+              "correct": 28,
+              "coverage": 1.0,
+              "eligible": 41,
+              "graded_completed": 39,
+              "incorrect": 11,
+              "log_loss_selected": 0.6036477968104054,
+              "selected": 41,
+              "ungraded_selected": 2
+            },
+            "completed": 39,
+            "fixtures": 41
+          },
+          "shared_right_to_wrong": 0,
+          "shared_side_changes": 0,
+          "shared_wrong_to_right": 0
+        }
+      }
+    }
+  }
+}
