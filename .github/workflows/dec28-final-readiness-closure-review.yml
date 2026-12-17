@@ -376,7 +376,7 @@ jobs:
           cd "$RUNNER_TEMP/wheel-tests"
           specs_target="$("$py" -c 'import pathlib, sysconfig; print(pathlib.Path(sysconfig.get_paths()["purelib"]).parent / "specs")')"
           mkdir -p "$(dirname "$specs_target")"
-          cp -r specs "$specs_target"
+          cp -r "$GITHUB_WORKSPACE/specs" "$specs_target"
           env -u PYTHONPATH -u DATABASE_URL -u TEST_POSTGRES_DSN -u TENNIS_DATABASE_URL -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
             "$py" -I -c 'from sports_edge_tennis.live import production_batch, batch, oddspapi_odds, forward_acceptance_preflight; from sports_edge_tennis.validation import manager_acceptance, manager_prospective_protocol, agent2_selective_participation, agent3_conditional_policy, operational_evidence, commercial_evaluation, hosted_release_acceptance; assert callable(production_batch.main); print("installed artifact runtime imports OK")'
           env -u PYTHONPATH -u DATABASE_URL -u TEST_POSTGRES_DSN -u TENNIS_DATABASE_URL -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
