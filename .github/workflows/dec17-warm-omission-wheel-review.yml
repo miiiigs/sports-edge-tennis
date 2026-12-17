@@ -1,0 +1,58 @@
+name: Dec17 warm omission immutable wheel review
+on:
+  push:
+    branches: [review/dec16-release-boundary-reconciliation]
+    paths: ['.github/workflows/dec17-warm-omission-wheel-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-install-review:
+    if: github.ref == 'refs/heads/review/dec16-release-boundary-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REVIEW_SOURCE_SHA: 988719c27704ac47964a6b1126fcff252b9592ab
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REVIEW_SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build wheel from exact hardening source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVIEW_SOURCE_SHA"
+          mkdir -p wheel-review
+          python -m pip wheel . --no-deps --wheel-dir wheel-review
+          (cd wheel-review && sha256sum *.whl > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          git rev-parse HEAD > wheel-review/SOURCE_SHA.txt
+          git rev-parse HEAD^{tree} > wheel-review/SOURCE_TREE.txt
+      - name: Install artifact with accepted runtime constraints
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/warm-wheel"
+          py="$RUNNER_TEMP/warm-wheel/bin/python"
+          "$py" -m pip install -c ops/validation/runner_release_review_constraints.txt wheel-review/*.whl
+          "$py" -m pip check
+          "$py" -m pip freeze > wheel-review/RUNTIME_FREEZE.txt
+          grep -v '^#' ops/validation/runner_release_review_constraints.txt | sort > "$RUNNER_TEMP/expected-pins.txt"
+          grep -vi '^sports.edge.tennis' wheel-review/RUNTIME_FREEZE.txt | sort > "$RUNNER_TEMP/actual-pins.txt"
+          diff -u "$RUNNER_TEMP/expected-pins.txt" "$RUNNER_TEMP/actual-pins.txt"
+          "$py" -m pip install pytest
+      - name: Run isolated artifact imports and synthetic hold regressions
+        run: |
+          set -euo pipefail
+          py="$RUNNER_TEMP/warm-wheel/bin/python"
+          mkdir -p "$RUNNER_TEMP/warm-wheel-tests"
+          cp tests/test_dec17_warm_fixture_omission.py "$RUNNER_TEMP/warm-wheel-tests/"
+          cd "$RUNNER_TEMP/warm-wheel-tests"
+          env -u PYTHONPATH -u DATABASE_URL -u TEST_POSTGRES_DSN -u TENNIS_DATABASE_URL -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY "$py" -I -c 'from sports_edge_tennis.live import batch, oddspapi_odds, pending_acquisition_review, production_batch; assert callable(oddspapi_odds.warm_fixture_omission_holds); assert callable(production_batch.main); print("installed artifact runtime imports OK")'
+          env -u PYTHONPATH -u DATABASE_URL -u TEST_POSTGRES_DSN -u TENNIS_DATABASE_URL -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY "$py" -I -m pytest -q test_dec17_warm_fixture_omission.py -k 'not native_postgres' --junitxml="$GITHUB_WORKSPACE/wheel-review/INSTALLED_SYNTHETIC_JUNIT.xml"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dec17-warm-omission-wheel-988719c27704ac47964a6b1126fcff252b9592ab
+          path: wheel-review/
+          if-no-files-found: error
