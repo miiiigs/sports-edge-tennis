@@ -1,0 +1,187 @@
+{
+  "checks": [],
+  "classification": "HISTORICAL_OPERATIONAL_RECONCILIATION_NOT_PROSPECTIVE",
+  "crosswalk_eligible_arm_price_evidence": {
+    "fixed_a1": {
+      "commercial_return": null,
+      "correct": 201,
+      "evidence_classes": {
+        "composite_after_original_lock": 42,
+        "no_diagnostic_fixture": 24,
+        "other_run_or_cutoff_no_composite": 228
+      },
+      "fixtures": 294,
+      "graded": 275,
+      "original_executable_price_rows_established": 0
+    },
+    "fixed_raw_fallback": {
+      "commercial_return": null,
+      "correct": 213,
+      "evidence_classes": {
+        "composite_after_original_lock": 55,
+        "no_diagnostic_fixture": 25,
+        "other_run_or_cutoff_no_composite": 230,
+        "same_run_and_cutoff_no_composite": 1
+      },
+      "fixtures": 311,
+      "graded": 290,
+      "original_executable_price_rows_established": 0
+    },
+    "original_manager": {
+      "commercial_return": null,
+      "correct": 82,
+      "evidence_classes": {
+        "composite_after_original_lock": 36,
+        "no_diagnostic_fixture": 10,
+        "other_run_or_cutoff_no_composite": 89,
+        "same_run_and_cutoff_no_composite": 3
+      },
+      "fixtures": 138,
+      "graded": 128,
+      "original_executable_price_rows_established": 0
+    }
+  },
+  "crosswalk_source_counts": {
+    "decision_lineage_fixtures": 687,
+    "decision_lineage_rows": 15,
+    "diagnostic_rows": 1003,
+    "named_two_price_fixtures": 10,
+    "retained_roster": 681,
+    "survivor_rows": 501
+  },
+  "crosswalk_source_hashes": {
+    "direct_decision_lineage.csv": "cc8dc092b7f5b4707db80235b8c102d40cd32f30bdbf3f92341bef597e7f8cea",
+    "grades.jsonl": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9",
+    "issues.jsonl": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59",
+    "named_prices.json": "f5789ec80d064f539b6d8081050da8fe18ba1a74dc73b4b54af37127625b7455",
+    "november.csv": "0a127d4f7a3f14f2b3f1fe952ddaa9b5fbd3e58e9e3a57bbe0a691622dc26c43",
+    "roster.jsonl": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b",
+    "survivor_501_reconciliation.csv": "4a5b2633fefc83edbf308ddd9c9aca54a426de3a84f98c8e03d52a8506d00055"
+  },
+  "eligible_fixture_rows": 675,
+  "eligible_rows": 675,
+  "first_unsupported_reason_counts": {},
+  "first_unsupported_stage_counts": {
+    "MANAGER_SELECTION": 537,
+    "MANAGER_SELECTION_OR_PRICE_EVIDENCE_MISSING": 138,
+    "ORIGINAL_ELIGIBILITY_LATE_LOCK": 6
+  },
+  "fixture_rows": 681,
+  "missing_source_notes": {
+    "http_parsing_stage": "Original HTTP/parsing outcomes are not present in the P06 or price-capsule archives.",
+    "independent_delivery_receipt": "No P06 fixture-level delivery ledger or independent receipt is retained.",
+    "original_executable_prices": "Zero original-time executable two-sided price pairs established from supplied archives; not zero historical market availability.",
+    "warm_cache_correction": "The December 17 warm-cache all-board omission containment is an engineering correction on the review branch; it does not retroactively create P06 acquisition evidence."
+  },
+  "price_evidence_classes": {
+    "composite_after_original_lock": 116,
+    "no_diagnostic_fixture": 53,
+    "other_run_or_cutoff_no_composite": 503,
+    "same_run_and_cutoff_no_composite": 9
+  },
+  "roster_rows": 681,
+  "schema": "DEC18_FIXTURE_CONVERSION_LEDGER_V1",
+  "source_hashes": {
+    "direct_decision_lineage.csv": "cc8dc092b7f5b4707db80235b8c102d40cd32f30bdbf3f92341bef597e7f8cea",
+    "grades.jsonl": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9",
+    "issues.jsonl": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59",
+    "named_prices.json": "f5789ec80d064f539b6d8081050da8fe18ba1a74dc73b4b54af37127625b7455",
+    "november.csv": "0a127d4f7a3f14f2b3f1fe952ddaa9b5fbd3e58e9e3a57bbe0a691622dc26c43",
+    "roster.jsonl": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b",
+    "survivor_501_reconciliation.csv": "4a5b2633fefc83edbf308ddd9c9aca54a426de3a84f98c8e03d52a8506d00055"
+  },
+  "source_population": "P06_FIXED_ROSTER",
+  "stage_12_bookmaker_mapping_counts": {
+    "DIAGNOSTIC_BINDING_UNKNOWN": 628,
+    "NO_DIAGNOSTIC_ROW": 53
+  },
+  "tours": {
+    "ATP_MAIN": 76,
+    "CHALLENGER": 605
+  },
+  "transition_counts": {},
+  "unique_fixture_ids": 681,
+  "waterfall": {
+    "stage_10_http_parsing_outcome": {
+      "EVIDENCE_NOT_RETAINED_IN_SUPPLIED_SOURCES": 681
+    },
+    "stage_11_bookmaker_mapping": {
+      "DIAGNOSTIC_BINDING_UNKNOWN": 628,
+      "NO_DIAGNOSTIC_ROW": 53
+    },
+    "stage_12_two_sided_price_availability": {
+      "COMPOSITE_OBSERVATION_AFTER_ORIGINAL_LOCK_NOT_EXECUTABLE": 116,
+      "NO_DIAGNOSTIC_FIXTURE_IN_ARCHIVE_NOT_MARKET_UNAVAILABLE": 53,
+      "OTHER_RUN_OR_CUTOFF_NO_COMPOSITE_RETAINED": 503,
+      "SAME_RUN_CUTOFF_NO_COMPOSITE_RETAINED": 9
+    },
+    "stage_13_decision_time_validity": {
+      "NO_ORIGINAL_DECISION_TIME_EXECUTABLE_PRICE_ESTABLISHED": 681
+    },
+    "stage_14_price_qualification": {
+      "NOT_ESTABLISHED_NO_EXECUTABLE_PRICE": 681
+    },
+    "stage_15_final_model_picks_eligibility": {
+      "UNAVAILABLE_NO_EXECUTABLE_PRICE_OR_DELIVERY": 681
+    },
+    "stage_16_private_delivery": {
+      "DELIVERY_LEDGER_NOT_RETAINED_FOR_P06": 681
+    },
+    "stage_17_independent_receipt": {
+      "INDEPENDENT_RECEIPT_NOT_RETAINED": 681
+    },
+    "stage_18_settlement": {
+      "COMPLETED_GRADE_OUTSIDE_LOCK_OR_CUTOFF_WINDOW": 5,
+      "NO_GRADE_RECORD": 18,
+      "SPORTS_GRADE_CANCELLED_NOT_COMPLETED": 16,
+      "SPORTS_GRADE_COMPLETED_KNOWN_BY_CUTOFF": 624,
+      "SPORTS_GRADE_RETIRED_NOT_COMPLETED": 15,
+      "SPORTS_GRADE_WALKOVER_NOT_COMPLETED": 3
+    },
+    "stage_19_reconciliation": {
+      "RECONCILED_TO_ORIGINAL_ROSTER": 681
+    },
+    "stage_1_original_eligibility": {
+      "ELIGIBLE": 675,
+      "EXCLUDED_LATE_LOCK": 6
+    },
+    "stage_2_fixture_matching": {
+      "MATCHED_ROSTER_ISSUE": 663,
+      "MATCHED_ROSTER_ISSUE_NO_GRADE_ROW": 18
+    },
+    "stage_3_targeting": {
+      "TARGETED_ORIGINAL_ISSUE": 681
+    },
+    "stage_4_a1_prediction": {
+      "PREDICTED:SIDE_1": 327,
+      "PREDICTED:SIDE_2": 354
+    },
+    "stage_5_a2_prediction": {
+      "ABSTAINED:INSUFFICIENT_HISTORY": 90,
+      "ABSTAINED:UNKNOWN_SURFACE": 65,
+      "PREDICTED:SIDE_1": 251,
+      "PREDICTED:SIDE_2": 275
+    },
+    "stage_6_a3_prediction": {
+      "ABSTAINED:INSUFFICIENT_MATCHUP_SUPPORT": 613,
+      "ABSTAINED:UNKNOWN_SURFACE": 65,
+      "ABSTAINED:WEAK_SIGNAL": 3
+    },
+    "stage_7_manager_decision": {
+      "CONSENSUS_SELECTED": 138,
+      "NO_BET:AGENT3_ABSTENTION_SPREAD_EXCEEDED": 233,
+      "NO_BET:DIRECTIONAL_DISAGREEMENT": 155,
+      "NO_BET:TWO_OR_MORE_ABSTENTIONS": 155
+    },
+    "stage_8_manager_exclusion_reason": {
+      "AGENT3_ABSTENTION_SPREAD_EXCEEDED": 233,
+      "DIRECTIONAL_DISAGREEMENT": 155,
+      "NONE": 138,
+      "TWO_OR_MORE_ABSTENTIONS": 155
+    },
+    "stage_9_bookmaker_acquisition_attempt": {
+      "DIAGNOSTIC_ARCHIVE_ROW_PRESENT": 628,
+      "NO_DIAGNOSTIC_FIXTURE_IN_ARCHIVE_NOT_ACQUISITION_PROOF": 53
+    }
+  }
+}

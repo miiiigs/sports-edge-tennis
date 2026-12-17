@@ -1,0 +1,276 @@
+name: Dec18 integrated research and release review
+
+on:
+  push:
+    branches: [review/dec18-integrated-acceptance]
+    paths:
+      - '.github/workflows/dec18-integrated-review.yml'
+      - 'ops/validation/dec18_*.py'
+      - 'ops/validation/dec17_*.py'
+      - 'tests/test_dec18_*.py'
+      - 'tests/test_dec17_*.py'
+      - 'docs/research/evidence/dec18_*'
+      - 'src/sports_edge_tennis/**'
+      - 'tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-research-regression:
+    if: github.ref == 'refs/heads/review/dec18-integrated-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install project and verify exact checkout
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e '.[dev]'
+          python -m pip check
+      - name: Compile research and ledger scripts and tests
+        run: |
+          python -m py_compile \
+            ops/validation/dec17_integrated_selection_scorecard.py \
+            ops/validation/dec17_original_price_crosswalk.py \
+            ops/validation/dec18_complete_predictive_comparison.py \
+            ops/validation/dec18_fixture_conversion_ledger.py \
+            tests/test_dec17_integrated_selection_scorecard.py \
+            tests/test_dec17_original_price_crosswalk.py \
+            tests/test_dec18_complete_predictive_comparison.py \
+            tests/test_dec18_fixture_conversion_ledger.py
+      - name: Run offline synthetic research regressions
+        run: |
+          env -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            python -m pytest -q \
+            tests/test_dec17_integrated_selection_scorecard.py \
+            tests/test_dec17_original_price_crosswalk.py \
+            tests/test_dec18_complete_predictive_comparison.py \
+            tests/test_dec18_fixture_conversion_ledger.py \
+            tests/test_genuine_forecast_evidence.py \
+            tests/test_original_forecast_export.py
+
+  postgresql-full-acceptance:
+    if: github.ref == 'refs/heads/review/dec18-integrated-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: dec18_full_review
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d dec18_full_review"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/dec18_full_review
+      TEST_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/dec18_full_review
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install and verify exact source
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e '.[dev]'
+          python -m pip check
+      - name: Execute complete PostgreSQL project acceptance
+        run: |
+          env -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            python -m pytest -q --junitxml=dec18-full-junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dec18-full-postgresql-junit
+          path: dec18-full-junit.xml
+          if-no-files-found: error
+
+  isolated-scram:
+    if: github.ref == 'refs/heads/review/dec18-integrated-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: dec18_scram
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: only-disposable-ci
+          POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+          POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d dec18_scram"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      TEST_POSTGRES_DSN: postgresql://postgres:only-disposable-ci@127.0.0.1:5432/dec18_scram
+      DATABASE_URL: postgresql://postgres:only-disposable-ci@127.0.0.1:5432/dec18_scram
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install exact candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e '.[dev]'
+      - name: Prove isolated TCP SCRAM authentication boundary
+        run: |
+          python - <<'PY'
+          import os, psycopg
+          with psycopg.connect(os.environ['TEST_POSTGRES_DSN']) as c:
+              assert c.execute("SELECT NOT EXISTS (SELECT 1 FROM pg_hba_file_rules WHERE type='host' AND auth_method='trust' AND address IN ('127.0.0.1','::1'))").fetchone()[0]
+              assert c.execute("SHOW password_encryption").fetchone()[0] == 'scram-sha-256'
+          print("Isolated SCRAM TCP path proved; no loopback trust")
+          PY
+      - name: Run credential rehearsal including old-credential rejection
+        run: |
+          python -m pytest -q -rs tests/test_credential_rotation_rehearsal.py --junitxml=dec18-scram-junit.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as E
+          suite = E.parse('dec18-scram-junit.xml').getroot().find('testsuite')
+          assert suite is not None and int(suite.attrib['tests']) == 4
+          assert all(int(suite.attrib[k]) == 0 for k in ('errors', 'failures', 'skipped')), suite.attrib
+          print('4/4 exact-source credential rehearsal; no skips')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dec18-isolated-scram-junit
+          path: dec18-scram-junit.xml
+          if-no-files-found: error
+
+  dashboard-chromium:
+    if: github.ref == 'refs/heads/review/dec18-integrated-acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: dec18_browser
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: dec18-disposable
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d dec18_browser"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      DATABASE_URL: postgresql://postgres:dec18-disposable@localhost:5432/dec18_browser
+      TEST_POSTGRES_DSN: postgresql://postgres:dec18-disposable@localhost:5432/dec18_browser
+      RUN_INTEGRATED_BROWSER: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install isolated database and browser test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          python -m pip install -e .[dev] playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Exercise dashboard, writer, publication and browser routes
+        run: |
+          env -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            python -m pytest -q tests/test_integrated_real_writer_routes.py tests/test_dec04_pending_market_gate_prototype.py tests/test_dashboard_visibility_postgres.py tests/test_ambiguous_delivery_postgres.py
+
+  candidate-wheel:
+    if: github.ref == 'refs/heads/review/dec18-integrated-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build and verify exact-candidate wheel
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p wheel-review
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          python -m pip wheel . --no-deps --wheel-dir wheel-review
+          (cd wheel-review && sha256sum *.whl > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          git rev-parse HEAD > wheel-review/SOURCE_SHA.txt
+          git rev-parse HEAD^{tree} > wheel-review/SOURCE_TREE.txt
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheels = list(Path("wheel-review").glob("sports_edge_tennis-*.whl"))
+          assert len(wheels) == 1, wheels
+          required = {
+              "sports_edge_tennis/dashboard/static/dashboard.css",
+              "sports_edge_tennis/dashboard/static/dashboard.js",
+              "sports_edge_tennis/dashboard/templates/base.html",
+              "sports_edge_tennis/dashboard/templates/history.html",
+              "sports_edge_tennis/dashboard/templates/performance.html",
+              "sports_edge_tennis/dashboard/templates/today.html",
+          }
+          with ZipFile(wheels[0]) as wheel:
+              assert wheel.testzip() is None
+              missing = required - set(wheel.namelist())
+              assert not missing, missing
+          print("wheel integrity and 6 dashboard assets: PASS")
+          PY
+      - name: Install artifact under shared constraints and verify runtime
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/dec18-wheel"
+          py="$RUNNER_TEMP/dec18-wheel/bin/python"
+          "$py" -m pip install -c ops/validation/runner_release_review_constraints.txt wheel-review/*.whl
+          "$py" -m pip check | tee wheel-review/pip-check.txt
+          "$py" -m pip freeze > wheel-review/RUNTIME_FREEZE.txt
+          grep -v '^#' ops/validation/runner_release_review_constraints.txt | sort > "$RUNNER_TEMP/expected-pins.txt"
+          grep -vi '^sports.edge.tennis' wheel-review/RUNTIME_FREEZE.txt | sort > "$RUNNER_TEMP/actual-pins.txt"
+          diff -u "$RUNNER_TEMP/expected-pins.txt" "$RUNNER_TEMP/actual-pins.txt"
+          mkdir -p "$RUNNER_TEMP/wheel-tests/tests" "$RUNNER_TEMP/wheel-tests/ops/validation"
+          cp tests/test_dec17_integrated_selection_scorecard.py tests/test_dec17_original_price_crosswalk.py \
+             tests/test_dec18_complete_predictive_comparison.py tests/test_dec18_fixture_conversion_ledger.py \
+             "$RUNNER_TEMP/wheel-tests/tests/"
+          cp ops/validation/dec17_integrated_selection_scorecard.py ops/validation/dec17_original_price_crosswalk.py \
+             ops/validation/dec18_complete_predictive_comparison.py ops/validation/dec18_fixture_conversion_ledger.py \
+             "$RUNNER_TEMP/wheel-tests/ops/validation/"
+          cd "$RUNNER_TEMP/wheel-tests"
+          env -u PYTHONPATH -u DATABASE_URL -u TEST_POSTGRES_DSN -u TENNIS_DATABASE_URL -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            "$py" -I -c 'from sports_edge_tennis.live import production_batch, batch, oddspapi_odds; assert callable(production_batch.main); print("installed artifact runtime imports OK")'
+          for pattern in test_dec17_integrated_selection_scorecard.py test_dec17_original_price_crosswalk.py test_dec18_complete_predictive_comparison.py test_dec18_fixture_conversion_ledger.py; do
+            env -u PYTHONPATH -u DATABASE_URL -u TEST_POSTGRES_DSN -u TENNIS_DATABASE_URL -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+              "$py" -I -m unittest discover -s tests -p "$pattern" -v
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dec18-candidate-wheel
+          path: wheel-review/
+          if-no-files-found: error
+          retention-days: 30

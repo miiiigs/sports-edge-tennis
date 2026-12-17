@@ -1,0 +1,326 @@
+{
+ "version": "DEC18_PREDICTIVE_COMPARISON_20261214_V1",
+ "source": "priority4_manager_c.json (13 Dec) reconciled historical population",
+ "populations": {
+  "settled_eligible": 599,
+  "common_manager_support": 218,
+  "corrected_covered": 254,
+  "original_covered": 283
+ },
+ "arms": {
+  "all": {
+   "a1": {
+    "accuracy": 0.6460767946577629,
+    "brier": 0.21614995003721701,
+    "coverage": 1.0,
+    "covered": 599,
+    "eligible": 599,
+    "log_loss": 0.6213000795998556
+   },
+   "a2": {
+    "accuracy": 0.6030042918454935,
+    "brier": 0.2342402607153691,
+    "coverage": 0.7779632721202003,
+    "covered": 466,
+    "eligible": 599,
+    "log_loss": 0.6579704226132433
+   },
+   "bootstrap_a1_vs_manager": {
+    "accuracy_improvement_95": [
+     -0.011811023622047334,
+     0.03149606299212593
+    ],
+    "brier_improvement_95": [
+     -0.01098225462544708,
+     0.006757569779884787
+    ],
+    "n": 254,
+    "note": "Positive Brier improvement means the left arm scored worse."
+   },
+   "bootstrap_manager_corrected_vs_original": {
+    "accuracy_improvement_95": [
+     0.0,
+     0.013761467889908285
+    ],
+    "brier_improvement_95": [
+     -0.017623480658237566,
+     -0.003076661869973538
+    ],
+    "n": 218,
+    "note": "Positive Brier improvement means the left arm scored worse."
+   },
+   "manager_corrected": {
+    "accuracy": 0.7047244094488189,
+    "brier": 0.1989339752922815,
+    "coverage": 0.4240400667779633,
+    "covered": 254,
+    "eligible": 599,
+    "log_loss": 0.5825502254355183
+   },
+   "manager_original": {
+    "accuracy": 0.6784452296819788,
+    "brier": 0.212589895738,
+    "coverage": 0.4724540901502504,
+    "covered": 283,
+    "eligible": 599,
+    "log_loss": 0.6138753483248831
+   },
+   "paired_a1_vs_manager": {
+    "accuracy_difference": 0.007874015748031496,
+    "correct_changed_to_incorrect": 5,
+    "incorrect_changed_to_correct": 3,
+    "left_correct": 181,
+    "left_only_correct": 5,
+    "mcnemar_exact": {
+     "b": 5,
+     "c": 3,
+     "n": 8,
+     "p_value": 0.7265625
+    },
+    "right_correct": 179,
+    "right_only_correct": 3,
+    "shared": 254,
+    "side_flips": 8
+   },
+   "paired_manager_corrected_vs_original": {
+    "accuracy_difference": 0.0045871559633027525,
+    "correct_changed_to_incorrect": 1,
+    "incorrect_changed_to_correct": 0,
+    "left_correct": 156,
+    "left_only_correct": 1,
+    "mcnemar_exact": {
+     "b": 1,
+     "c": 0,
+     "n": 1,
+     "p_value": 1.0
+    },
+    "right_correct": 155,
+    "right_only_correct": 0,
+    "shared": 218,
+    "side_flips": 1
+   },
+   "settled": 599
+  },
+  "atp_main": {
+   "a1": {
+    "accuracy": 0.6470588235294118,
+    "brier": 0.22311962704091176,
+    "coverage": 1.0,
+    "covered": 68,
+    "eligible": 68,
+    "log_loss": 0.6347419333129071
+   },
+   "a2": {
+    "accuracy": 0.5161290322580645,
+    "brier": 0.23560096732322583,
+    "coverage": 0.45588235294117646,
+    "covered": 31,
+    "eligible": 68,
+    "log_loss": 0.6576882030868605
+   },
+   "bootstrap_a1_vs_manager": {
+    "accuracy_improvement_95": [
+     0.0,
+     0.0
+    ],
+    "brier_improvement_95": [
+     -0.036027293761047664,
+     0.03907420545503745
+    ],
+    "n": 16,
+    "note": "Positive Brier improvement means the left arm scored worse."
+   },
+   "bootstrap_manager_corrected_vs_original": {
+    "accuracy_improvement_95": [
+     0.0,
+     0.0
+    ],
+    "brier_improvement_95": [
+     -0.0077179176105112044,
+     0.021506429696963304
+    ],
+    "n": 15,
+    "note": "Positive Brier improvement means the left arm scored worse."
+   },
+   "manager_corrected": {
+    "accuracy": 0.75,
+    "brier": 0.19150167044343752,
+    "coverage": 0.23529411764705882,
+    "covered": 16,
+    "eligible": 68,
+    "log_loss": 0.562921944139871
+   },
+   "manager_original": {
+    "accuracy": 0.6875,
+    "brier": 0.20037488030839062,
+    "coverage": 0.23529411764705882,
+    "covered": 16,
+    "eligible": 68,
+    "log_loss": 0.5771214282806514
+   },
+   "paired_a1_vs_manager": {
+    "accuracy_difference": 0.0,
+    "correct_changed_to_incorrect": 0,
+    "incorrect_changed_to_correct": 0,
+    "left_correct": 12,
+    "left_only_correct": 0,
+    "mcnemar_exact": {
+     "b": 0,
+     "c": 0,
+     "n": 0,
+     "p_value": 1.0
+    },
+    "right_correct": 12,
+    "right_only_correct": 0,
+    "shared": 16,
+    "side_flips": 0
+   },
+   "paired_manager_corrected_vs_original": {
+    "accuracy_difference": 0.0,
+    "correct_changed_to_incorrect": 0,
+    "incorrect_changed_to_correct": 0,
+    "left_correct": 11,
+    "left_only_correct": 0,
+    "mcnemar_exact": {
+     "b": 0,
+     "c": 0,
+     "n": 0,
+     "p_value": 1.0
+    },
+    "right_correct": 11,
+    "right_only_correct": 0,
+    "shared": 15,
+    "side_flips": 0
+   },
+   "settled": 68
+  },
+  "challenger": {
+   "a1": {
+    "accuracy": 0.6459510357815442,
+    "brier": 0.21525741136254425,
+    "coverage": 1.0,
+    "covered": 531,
+    "eligible": 531,
+    "log_loss": 0.6195787122693702
+   },
+   "a2": {
+    "accuracy": 0.6091954022988506,
+    "brier": 0.234143290819177,
+    "coverage": 0.8192090395480226,
+    "covered": 435,
+    "eligible": 531,
+    "log_loss": 0.6579905348093763
+   },
+   "bootstrap_a1_vs_manager": {
+    "accuracy_improvement_95": [
+     -0.01680672268907557,
+     0.03361344537815125
+    ],
+    "brier_improvement_95": [
+     -0.011562689027561104,
+     0.007119005667150793
+    ],
+    "n": 238,
+    "note": "Positive Brier improvement means the left arm scored worse."
+   },
+   "bootstrap_manager_corrected_vs_original": {
+    "accuracy_improvement_95": [
+     0.0,
+     0.014778325123152802
+    ],
+    "brier_improvement_95": [
+     -0.019619399228596658,
+     -0.004221469325104085
+    ],
+    "n": 203,
+    "note": "Positive Brier improvement means the left arm scored worse."
+   },
+   "manager_corrected": {
+    "accuracy": 0.7016806722689075,
+    "brier": 0.19943362603842227,
+    "coverage": 0.448210922787194,
+    "covered": 238,
+    "eligible": 531,
+    "log_loss": 0.5838697737579149
+   },
+   "manager_original": {
+    "accuracy": 0.6779026217228464,
+    "brier": 0.2133218816813474,
+    "coverage": 0.5028248587570622,
+    "covered": 267,
+    "eligible": 531,
+    "log_loss": 0.616077830424912
+   },
+   "paired_a1_vs_manager": {
+    "accuracy_difference": 0.008403361344537815,
+    "correct_changed_to_incorrect": 5,
+    "incorrect_changed_to_correct": 3,
+    "left_correct": 169,
+    "left_only_correct": 5,
+    "mcnemar_exact": {
+     "b": 5,
+     "c": 3,
+     "n": 8,
+     "p_value": 0.7265625
+    },
+    "right_correct": 167,
+    "right_only_correct": 3,
+    "shared": 238,
+    "side_flips": 8
+   },
+   "paired_manager_corrected_vs_original": {
+    "accuracy_difference": 0.0049261083743842365,
+    "correct_changed_to_incorrect": 1,
+    "incorrect_changed_to_correct": 0,
+    "left_correct": 145,
+    "left_only_correct": 1,
+    "mcnemar_exact": {
+     "b": 1,
+     "c": 0,
+     "n": 1,
+     "p_value": 1.0
+    },
+    "right_correct": 144,
+    "right_only_correct": 0,
+    "shared": 203,
+    "side_flips": 1
+   },
+   "settled": 531
+  }
+ },
+ "narrow_stored_a1": {
+  "correct": 80,
+  "n": 107,
+  "accuracy": 0.7477
+ },
+ "narrow_corrected_a1": {
+  "correct": 74,
+  "n": 90,
+  "accuracy": 0.8222,
+  "brier": 0.1445
+ },
+ "broad_corrected_a1": {
+  "correct": 150,
+  "n": 211,
+  "accuracy": 0.7109,
+  "brier": 0.19385
+ },
+ "atp_shortfall": {
+  "nominal_target": 30,
+  "eligible": 74,
+  "qualified": 16,
+  "shortfall": 14
+ },
+ "disputed_fixture_133734": {
+  "corrected_side": 2,
+  "corrected_hit": true,
+  "original_side": 1,
+  "original_hit": false,
+  "winner": 2
+ },
+ "notes": [
+  "Historical descriptive comparison; no threshold tuning and no profitability claim.",
+  "The weighted hybrid uses A1 weight 1.0 and does not establish incremental Agent 2 value.",
+  "Priced versus unpriced selection remains separately recorded; unpriced selections stay in the full denominator."
+ ]
+}

@@ -1,0 +1,86 @@
+{
+  "schema": "DEC18_LIVE_PRODUCTION_READONLY_EVIDENCE_V1",
+  "checked_at_utc": "2026-12-17T10:15:21.289659+00:00",
+  "classification": "READ_ONLY_PRODUCTION_OBSERVATION_NO_WRITES",
+  "method": "Railway production variables read in operator shell; PostgreSQL session transaction_read_only=on via local psycopg; aggregate SELECTs only; no credential value printed or stored.",
+  "database": {
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "transaction_read_only": "on",
+    "public_table_count": 69,
+    "odds_two_sided_required_column_present": false,
+    "publication_control_events": [
+      {"action": "HALT", "count": 1}
+    ],
+    "halt_event_count": 1,
+    "enable_event_count": 0,
+    "published_decisions": {
+      "count": 610,
+      "max_published_at": "2026-12-01T16:02:09.540899+00:00"
+    },
+    "latest_finalized_run": {
+      "run_id": 3544,
+      "finalized_at": "2026-12-17T10:07:13.931814+00:00"
+    },
+    "forward_table_rows": {
+      "forward_originals": 0,
+      "forward_fixture_expectations": 0,
+      "forward_experiment_freezes": 0,
+      "forward_delivery_events": 0,
+      "forward_settlement_events": 0
+    }
+  },
+  "railway_deployments": {
+    "project_id": "c8eda2f4-0b73-43e3-a9e4-186e9e2b4190",
+    "environment_id": "6b70ae97-9b39-45c8-91d0-3ff0d8657ce4",
+    "environment_name": "production",
+    "observed_at_utc": "2026-12-17T10:13:00Z",
+    "observation_source": "railway status --json and railway deployment list --json, selected metadata fields only",
+    "tennis-live-runner": {
+      "service_id": "4bf96d81-43e4-4a25-b162-cf20d86ce63b",
+      "active_deployment_id": "cf69feae-11e8-412f-b5e3-8057ae094f61",
+      "status": "SUCCESS",
+      "created_at": "2026-12-15T22:04:01.693Z",
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "image_digest": "sha256:257e593c8b3075852e1fc9e081bdb0882d68d0d7e94981bc5284c3c5351ef81f",
+      "deployment_stopped": true,
+      "note": "Hourly cron service; stopped between runs is expected."
+    },
+    "tennis-dashboard": {
+      "service_id": "bb3a2bc9-a198-401c-9190-12cbf562f9ba",
+      "active_deployment_id": "c92726c4-306a-4189-8d39-e9f2ca078929",
+      "status": "SUCCESS",
+      "created_at": "2026-12-11T10:45:59.935Z",
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "image_digest": "sha256:d852ee5f2f6bd4c18ee4fbec2f8f14579360bc0a1f455c270daeb45d13d11339",
+      "deployment_stopped": false
+    },
+    "Postgres-Sdqz": {
+      "service_id": "51139141-be90-4811-9726-54529f506c31",
+      "active_deployment_id": "563f07d3-0ccb-4c0f-ab52-b163955a52b2",
+      "status": "SUCCESS",
+      "created_at": "2026-12-12T22:28:54.807Z",
+      "deployment_stopped": false
+    },
+    "tennis-validation-runner": {
+      "service_id": "548f4310-7872-4efd-a951-ee842da9407e",
+      "active_deployment_id": "f6957142-6780-44be-ada5-2f02221ed5a7",
+      "status": "SUCCESS",
+      "created_at": "2026-12-15T08:13:50.928Z",
+      "branch": "review/dec06-integrated-runner-acceptance",
+      "commit_hash": "416eb90c1eb59b98837604f2b6f6bcc540b6dbea",
+      "deployment_stopped": true,
+      "note": "Separate validation service; not targeted by this release."
+    }
+  },
+  "conclusions": {
+    "production_halt_preserved": true,
+    "publication_enable_events": 0,
+    "published_decisions_unchanged": true,
+    "runner_and_dashboard_remain_on_ff810f0": true,
+    "accepted_candidate_41ab593_not_deployed": true,
+    "dec17_hardening_not_deployed": true,
+    "forward_evidence_tables_still_empty": true
+  }
+}
