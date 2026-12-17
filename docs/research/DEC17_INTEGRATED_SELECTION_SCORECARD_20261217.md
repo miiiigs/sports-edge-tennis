@@ -118,3 +118,5 @@ Do not infer these records or manufacture historical profitability.
 - All historic source hashes are embedded in the JSON. No supplier requests,
   database connection, production writes, migrations, deployments, policy
   promotion, HALT release or study activation occurred.
+
+Remote synthetic acceptance (Python 3.13, same transferred wheel): [run 49961989697](https://github.com/miiiigs/sports-edge-tennis/actions/runs/49961989697) **SUCCESS**, all 10 tests passed, pip check and wheel SHA-256 passed. This second run contains no private P06 records and is not an independent historical-data reproduction.
