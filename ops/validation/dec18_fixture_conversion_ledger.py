@@ -346,6 +346,32 @@ def build_product_ledger(rows_in: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
+def apply_operational_enrichment(rows: list[dict[str, Any]],
+                                 enrichment: dict[str, dict[str, Any]]) -> int:
+    """Apply fixture-level request/raw linkage audit classifications in place.
+
+    Returns the number of enriched rows.  Missing fixture keys remain on the
+    original retained-source classification; no evidence is invented.
+    """
+    applied = 0
+    for row in rows:
+        item = enrichment.get(str(row["fixture_id"]))
+        if not item:
+            continue
+        for target_key, source_key in (
+            ("stage_9_bookmaker_acquisition_attempt", "stage_9_acquisition_attempt"),
+            ("stage_10_http_parsing_outcome", "stage_10_http_parsing_outcome"),
+            ("stage_11_bookmaker_mapping", "stage_11_bookmaker_mapping"),
+        ):
+            value = item.get(source_key)
+            if value:
+                row[target_key] = str(value)
+        row["raw_observation_rows_from_audit"] = item.get("raw_rows")
+        row["unmatched_raw_rows_from_audit"] = item.get("unmatched_raw_rows")
+        applied += 1
+    return applied
+
+
 def validate_ledger(rows: list[dict[str, Any]], *, expected_count: int,
                     source_population: str) -> list[str]:
     problems: list[str] = []
@@ -489,6 +515,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-markdown", type=Path, required=True)
     parser.add_argument("--fixture-csv", type=Path, default=None,
                         help="optional private fixture-level ledger CSV outside the public repo")
+    parser.add_argument("--enrichment-json", type=Path, default=None,
+                        help="optional fixture-level operational audit enrichment mapping")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
     if bool(args.p06_dir) == bool(args.product_account_csv):
@@ -535,10 +563,17 @@ def main(argv: list[str] | None = None) -> int:
         with args.product_account_csv.open(encoding="utf-8-sig", newline="") as handle:
             input_rows = list(csv.DictReader(handle))
         rows = build_product_ledger(input_rows)
+        enrichment_applied = 0
+        if args.enrichment_json:
+            enrichment = json.loads(args.enrichment_json.read_text(encoding="utf-8"))
+            enrichment_applied = apply_operational_enrichment(rows, enrichment)
         problems = validate_ledger(rows, expected_count=len(input_rows),
                                    source_population="PRODUCT_ACCOUNT_67_FIXED_ROSTER")
         summary = summarize(rows, source_population="PRODUCT_ACCOUNT_67_FIXED_ROSTER")
         summary["source_csv_sha256"] = _sha256(args.product_account_csv)
+        summary["operational_enrichment_rows_applied"] = enrichment_applied
+        if args.enrichment_json:
+            summary["operational_enrichment_sha256"] = _sha256(args.enrichment_json)
         summary["missing_source_notes"] = {
             "acquisition_http_parsing_mapping": "The retained snapshot request ledger has no fixture-level join key; HTTP/parsing/bookmaker-mapping stages are not attributable per fixture from retained evidence.",
             "delivery_receipt": "forward_delivery_events has 0 retained rows; this is unavailable delivery evidence, not proof of zero delivery.",

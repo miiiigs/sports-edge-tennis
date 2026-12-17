@@ -1,0 +1,1534 @@
+{
+  "baseline_original_p06_a2": {
+    "abstained": 154,
+    "accuracy": 0.6033057851239669,
+    "brier": 0.23579543407552062,
+    "calibration": [
+      {
+        "bin": "0.5-0.6",
+        "gap": -0.013611,
+        "mean_confidence": 0.549452,
+        "n": 222,
+        "observed_win_rate": 0.563063
+      },
+      {
+        "bin": "0.6-0.7",
+        "gap": 0.039223,
+        "mean_confidence": 0.64339,
+        "n": 144,
+        "observed_win_rate": 0.604167
+      },
+      {
+        "bin": "0.7-0.8",
+        "gap": 0.18386,
+        "mean_confidence": 0.745504,
+        "n": 73,
+        "observed_win_rate": 0.561644
+      },
+      {
+        "bin": "0.8-0.9",
+        "gap": 0.038852,
+        "mean_confidence": 0.831956,
+        "n": 29,
+        "observed_win_rate": 0.793103
+      },
+      {
+        "bin": "0.9-1.01",
+        "gap": -0.065577,
+        "mean_confidence": 0.934423,
+        "n": 16,
+        "observed_win_rate": 1.0
+      }
+    ],
+    "correct": 292,
+    "eligible": 675,
+    "graded": 484,
+    "incorrect": 192,
+    "issued": 521,
+    "log_loss": 0.6616394238461195
+  },
+  "boundaries": {
+    "no_database_writes": true,
+    "no_provider_calls": true,
+    "no_threshold_relaxation_in_production": true,
+    "not_original_time_recovery_claim": true,
+    "production_agent2_changed": false
+  },
+  "checks": [],
+  "classification": "RETROSPECTIVE_RESEARCH_RECONSTRUCTION_NOT_ORIGINAL_ISSUED",
+  "research_module_version": "A2_RESEARCH_AVAILABILITY_V1",
+  "schema": "DEC22_A2_RESEARCH_AVAILABILITY_EXPERIMENT_V1",
+  "snapshot": {
+    "exact_confidence_matches_within_1e-6": 354,
+    "max_abs_confidence_difference": 0.08484899999999995,
+    "median_abs_confidence_difference": 0.0,
+    "note": "Retrospective reconstruction from retained snapshot history; not original production request bytes. All research variant results use this reconstruction only for previously abstaining fixtures.",
+    "observation_count_loaded": 133889,
+    "original_p06_a2_status_counts": {
+      "ABSTAINED": 155,
+      "PREDICTED": 526
+    },
+    "predicted_comparable": 525,
+    "reconstruction_mismatch_vs_original_p06": {
+      "PREDICTED|None|ABSTAINED|INSUFFICIENT_HISTORY": 1
+    },
+    "reconstruction_status_counts": {
+      "ABSTAINED": 156,
+      "PREDICTED": 525
+    },
+    "target_metadata_rows": 681
+  },
+  "source_hashes": {
+    "grades.jsonl": "d360f2ba3597cbae393f2d47b922d47897189b245ab4558a2907863e667eeeb9",
+    "issues.jsonl": "53283010f1ac2f02d3fe5b28284d7691bc5721aacc6a8465b153d4c4e8ae0e59",
+    "roster.jsonl": "01e85039548e570309b9e25114c05e6a2286caa751de44ee364b579951566b2b"
+  },
+  "sparse_grid_frozen_recommendation": {
+    "min_matches": 1,
+    "min_return_points": 50,
+    "min_service_points": 50,
+    "selection_reason": "Conservative predeclared sparse support gate; no retrospective threshold tuned on later block."
+  },
+  "variants": {
+    "combined_surface_and_sparse_fallback": {
+      "a2_metrics_all_eligible": {
+        "abstained": 74,
+        "accuracy": 0.6057347670250897,
+        "brier": 0.23646554883004295,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.018091,
+            "mean_confidence": 0.549256,
+            "n": 245,
+            "observed_win_rate": 0.567347
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.040981,
+            "mean_confidence": 0.644639,
+            "n": 164,
+            "observed_win_rate": 0.603659
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.19654,
+            "mean_confidence": 0.745991,
+            "n": 91,
+            "observed_win_rate": 0.549451
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.031395,
+            "mean_confidence": 0.836273,
+            "n": 41,
+            "observed_win_rate": 0.804878
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065954,
+            "mean_confidence": 0.934046,
+            "n": 17,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 338,
+        "eligible": 675,
+        "graded": 558,
+        "incorrect": 220,
+        "issued": 601,
+        "log_loss": 0.6631239389442221
+      },
+      "a2_metrics_earlier": {
+        "abstained": 56,
+        "accuracy": 0.5848101265822785,
+        "brier": 0.24217061036041254,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": 0.010192,
+            "mean_confidence": 0.549965,
+            "n": 176,
+            "observed_win_rate": 0.539773
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.050492,
+            "mean_confidence": 0.64532,
+            "n": 116,
+            "observed_win_rate": 0.594828
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.245764,
+            "mean_confidence": 0.745764,
+            "n": 62,
+            "observed_win_rate": 0.5
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": -0.00032,
+            "mean_confidence": 0.838389,
+            "n": 31,
+            "observed_win_rate": 0.83871
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065244,
+            "mean_confidence": 0.934756,
+            "n": 10,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 231,
+        "eligible": 478,
+        "graded": 395,
+        "incorrect": 164,
+        "issued": 422,
+        "log_loss": 0.6755315131178433
+      },
+      "a2_metrics_later": {
+        "abstained": 18,
+        "accuracy": 0.656441717791411,
+        "brier": 0.22264039972270552,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.090233,
+            "mean_confidence": 0.547448,
+            "n": 69,
+            "observed_win_rate": 0.637681
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.017995,
+            "mean_confidence": 0.642995,
+            "n": 48,
+            "observed_win_rate": 0.625
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.091304,
+            "mean_confidence": 0.746476,
+            "n": 29,
+            "observed_win_rate": 0.655172
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.12971,
+            "mean_confidence": 0.82971,
+            "n": 10,
+            "observed_win_rate": 0.7
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.066969,
+            "mean_confidence": 0.933031,
+            "n": 7,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 107,
+        "eligible": 197,
+        "graded": 163,
+        "incorrect": 56,
+        "issued": 179,
+        "log_loss": 0.6330565045971043
+      },
+      "label": "UNKNOWN_SURFACE_PLUS_SPARSE_HISTORY_HIERARCHICAL",
+      "manager_added_correct": 6,
+      "manager_added_graded": 8,
+      "manager_added_incorrect": 2,
+      "manager_added_selection_ids_sha256": "e64544c5e41779ece9b3dd8e498cb3945963bc0767a634fe552da16f86c0e791",
+      "manager_added_selections": 8,
+      "manager_candidate_after": {
+        "accuracy": 0.76,
+        "correct": 190,
+        "coverage": 0.397037037037037,
+        "graded": 250,
+        "selected": 268
+      },
+      "manager_candidate_before": {
+        "accuracy": 0.7509727626459144,
+        "correct": 193,
+        "coverage": 0.4074074074074074,
+        "graded": 257,
+        "selected": 275
+      },
+      "manager_changed_decisions": 80,
+      "price_qualified_incremental": null,
+      "price_qualified_note": "No original-time executable P06 prices retained; conversion increment is unmeasurable, not zero.",
+      "recovered_a1_accuracy": 0.6756756756756757,
+      "recovered_a1_correct": 50,
+      "recovered_accuracy": 0.6216216216216216,
+      "recovered_brier": 0.24084846154881082,
+      "recovered_completed": 74,
+      "recovered_correct": 46,
+      "recovered_fixture_ids_sha256": "7f0403fbf4b496711865172461c78a35418f5b26950ff48695a3a39473bf524f",
+      "recovered_fixtures": 80,
+      "recovered_incorrect": 28,
+      "recovered_log_loss": 0.6728334701264052,
+      "remaining_a2_abstained": 74
+    },
+    "sparse_m1_s100_r100": {
+      "a2_metrics_all_eligible": {
+        "abstained": 115,
+        "accuracy": 0.6026871401151631,
+        "brier": 0.2356670692021651,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.009424,
+            "mean_confidence": 0.549528,
+            "n": 229,
+            "observed_win_rate": 0.558952
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.044731,
+            "mean_confidence": 0.644731,
+            "n": 155,
+            "observed_win_rate": 0.6
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.197446,
+            "mean_confidence": 0.746227,
+            "n": 82,
+            "observed_win_rate": 0.54878
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.0175,
+            "mean_confidence": 0.83329,
+            "n": 38,
+            "observed_win_rate": 0.815789
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065954,
+            "mean_confidence": 0.934046,
+            "n": 17,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 314,
+        "eligible": 675,
+        "graded": 521,
+        "incorrect": 207,
+        "issued": 560,
+        "log_loss": 0.6611588954258895
+      },
+      "a2_metrics_earlier": {
+        "abstained": 67,
+        "accuracy": 0.5833333333333334,
+        "brier": 0.2414548773688853,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": 0.015704,
+            "mean_confidence": 0.550187,
+            "n": 174,
+            "observed_win_rate": 0.534483
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.051895,
+            "mean_confidence": 0.644815,
+            "n": 113,
+            "observed_win_rate": 0.59292
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.23779,
+            "mean_confidence": 0.746265,
+            "n": 59,
+            "observed_win_rate": 0.508475
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": -0.022575,
+            "mean_confidence": 0.834568,
+            "n": 28,
+            "observed_win_rate": 0.857143
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065244,
+            "mean_confidence": 0.934756,
+            "n": 10,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 224,
+        "eligible": 478,
+        "graded": 384,
+        "incorrect": 160,
+        "issued": 411,
+        "log_loss": 0.6738224425330582
+      },
+      "a2_metrics_later": {
+        "abstained": 48,
+        "accuracy": 0.656934306569343,
+        "brier": 0.21944430762537223,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.08892,
+            "mean_confidence": 0.547444,
+            "n": 55,
+            "observed_win_rate": 0.636364
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.025458,
+            "mean_confidence": 0.644505,
+            "n": 42,
+            "observed_win_rate": 0.619048
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.093956,
+            "mean_confidence": 0.74613,
+            "n": 23,
+            "observed_win_rate": 0.652174
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.12971,
+            "mean_confidence": 0.82971,
+            "n": 10,
+            "observed_win_rate": 0.7
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.066969,
+            "mean_confidence": 0.933031,
+            "n": 7,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 90,
+        "eligible": 197,
+        "graded": 137,
+        "incorrect": 47,
+        "issued": 149,
+        "log_loss": 0.6256639896656497
+      },
+      "label": "SPARSE_M1_S100_R100",
+      "manager_added_correct": 3,
+      "manager_added_graded": 5,
+      "manager_added_incorrect": 2,
+      "manager_added_selection_ids_sha256": "21cebe7ab8960a0ecf32cb5c3c3e95c12c59ae9cc64204ff6d591c6729e74a54",
+      "manager_added_selections": 5,
+      "manager_candidate_after": {
+        "accuracy": 0.7607843137254902,
+        "correct": 194,
+        "coverage": 0.4059259259259259,
+        "graded": 255,
+        "selected": 274
+      },
+      "manager_candidate_before": {
+        "accuracy": 0.7509727626459144,
+        "correct": 193,
+        "coverage": 0.4074074074074074,
+        "graded": 257,
+        "selected": 275
+      },
+      "manager_changed_decisions": 39,
+      "price_qualified_incremental": null,
+      "price_qualified_note": "No original-time executable P06 prices retained; conversion increment is unmeasurable, not zero.",
+      "recovered_a1_accuracy": 0.7297297297297297,
+      "recovered_a1_correct": 27,
+      "recovered_accuracy": 0.5945945945945946,
+      "recovered_brier": 0.23398791788583784,
+      "recovered_completed": 37,
+      "recovered_correct": 22,
+      "recovered_fixture_ids_sha256": "734975a255ece3d3b84bb9693666dfe549b165d3de3c34c12ae40a2af34d3965",
+      "recovered_fixtures": 39,
+      "recovered_incorrect": 15,
+      "recovered_log_loss": 0.6548730641990917,
+      "remaining_a2_abstained": 115
+    },
+    "sparse_m1_s20_r20": {
+      "a2_metrics_all_eligible": {
+        "abstained": 89,
+        "accuracy": 0.6073394495412844,
+        "brier": 0.23439416335127342,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.012989,
+            "mean_confidence": 0.549243,
+            "n": 233,
+            "observed_win_rate": 0.562232
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.041627,
+            "mean_confidence": 0.645401,
+            "n": 159,
+            "observed_win_rate": 0.603774
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.19654,
+            "mean_confidence": 0.745991,
+            "n": 91,
+            "observed_win_rate": 0.549451
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.018619,
+            "mean_confidence": 0.8368,
+            "n": 44,
+            "observed_win_rate": 0.818182
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.063836,
+            "mean_confidence": 0.936164,
+            "n": 18,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 331,
+        "eligible": 675,
+        "graded": 545,
+        "incorrect": 214,
+        "issued": 586,
+        "log_loss": 0.6581387702652884
+      },
+      "a2_metrics_earlier": {
+        "abstained": 50,
+        "accuracy": 0.5885286783042394,
+        "brier": 0.23973641795290762,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": 0.013271,
+            "mean_confidence": 0.549994,
+            "n": 177,
+            "observed_win_rate": 0.536723
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.047431,
+            "mean_confidence": 0.645722,
+            "n": 117,
+            "observed_win_rate": 0.598291
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.245764,
+            "mean_confidence": 0.745764,
+            "n": 62,
+            "observed_win_rate": 0.5
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": -0.014055,
+            "mean_confidence": 0.838886,
+            "n": 34,
+            "observed_win_rate": 0.852941
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.061843,
+            "mean_confidence": 0.938157,
+            "n": 11,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 236,
+        "eligible": 478,
+        "graded": 401,
+        "incorrect": 165,
+        "issued": 428,
+        "log_loss": 0.6696998969787202
+      },
+      "a2_metrics_later": {
+        "abstained": 39,
+        "accuracy": 0.6597222222222222,
+        "brier": 0.21951746824533327,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.095987,
+            "mean_confidence": 0.54687,
+            "n": 56,
+            "observed_win_rate": 0.642857
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.025458,
+            "mean_confidence": 0.644505,
+            "n": 42,
+            "observed_win_rate": 0.619048
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.091304,
+            "mean_confidence": 0.746476,
+            "n": 29,
+            "observed_win_rate": 0.655172
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.12971,
+            "mean_confidence": 0.82971,
+            "n": 10,
+            "observed_win_rate": 0.7
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.066969,
+            "mean_confidence": 0.933031,
+            "n": 7,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 95,
+        "eligible": 197,
+        "graded": 144,
+        "incorrect": 49,
+        "issued": 158,
+        "log_loss": 0.6259442437924686
+      },
+      "label": "SPARSE_M1_S20_R20",
+      "manager_added_correct": 5,
+      "manager_added_graded": 8,
+      "manager_added_incorrect": 3,
+      "manager_added_selection_ids_sha256": "1f4121963d2301c66ca2d718c1040a98f34fb84632dd377c18741e05adb8103e",
+      "manager_added_selections": 8,
+      "manager_candidate_after": {
+        "accuracy": 0.7587548638132295,
+        "correct": 195,
+        "coverage": 0.4103703703703704,
+        "graded": 257,
+        "selected": 277
+      },
+      "manager_candidate_before": {
+        "accuracy": 0.7509727626459144,
+        "correct": 193,
+        "coverage": 0.4074074074074074,
+        "graded": 257,
+        "selected": 275
+      },
+      "manager_changed_decisions": 65,
+      "price_qualified_incremental": null,
+      "price_qualified_note": "No original-time executable P06 prices retained; conversion increment is unmeasurable, not zero.",
+      "recovered_a1_accuracy": 0.7377049180327869,
+      "recovered_a1_correct": 45,
+      "recovered_accuracy": 0.639344262295082,
+      "recovered_brier": 0.22327588416216387,
+      "recovered_completed": 61,
+      "recovered_correct": 39,
+      "recovered_fixture_ids_sha256": "8156e19b2947258bc9aad56e82fd8779c08d16d124e62382c0aab50ce58b3f84",
+      "recovered_fixtures": 65,
+      "recovered_incorrect": 22,
+      "recovered_log_loss": 0.6303630926731184,
+      "remaining_a2_abstained": 89
+    },
+    "sparse_m1_s50_r50": {
+      "a2_metrics_all_eligible": {
+        "abstained": 96,
+        "accuracy": 0.6048237476808905,
+        "brier": 0.23611856497159742,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.015437,
+            "mean_confidence": 0.549218,
+            "n": 232,
+            "observed_win_rate": 0.564655
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.043838,
+            "mean_confidence": 0.645103,
+            "n": 158,
+            "observed_win_rate": 0.601266
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.19654,
+            "mean_confidence": 0.745991,
+            "n": 91,
+            "observed_win_rate": 0.549451
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.031395,
+            "mean_confidence": 0.836273,
+            "n": 41,
+            "observed_win_rate": 0.804878
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065954,
+            "mean_confidence": 0.934046,
+            "n": 17,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 326,
+        "eligible": 675,
+        "graded": 539,
+        "incorrect": 213,
+        "issued": 579,
+        "log_loss": 0.6622837083259063
+      },
+      "a2_metrics_earlier": {
+        "abstained": 56,
+        "accuracy": 0.5848101265822785,
+        "brier": 0.24217061036041254,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": 0.010192,
+            "mean_confidence": 0.549965,
+            "n": 176,
+            "observed_win_rate": 0.539773
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.050492,
+            "mean_confidence": 0.64532,
+            "n": 116,
+            "observed_win_rate": 0.594828
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.245764,
+            "mean_confidence": 0.745764,
+            "n": 62,
+            "observed_win_rate": 0.5
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": -0.00032,
+            "mean_confidence": 0.838389,
+            "n": 31,
+            "observed_win_rate": 0.83871
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065244,
+            "mean_confidence": 0.934756,
+            "n": 10,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 231,
+        "eligible": 478,
+        "graded": 395,
+        "incorrect": 164,
+        "issued": 422,
+        "log_loss": 0.6755315131178433
+      },
+      "a2_metrics_later": {
+        "abstained": 40,
+        "accuracy": 0.6597222222222222,
+        "brier": 0.21951746824533327,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.095987,
+            "mean_confidence": 0.54687,
+            "n": 56,
+            "observed_win_rate": 0.642857
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.025458,
+            "mean_confidence": 0.644505,
+            "n": 42,
+            "observed_win_rate": 0.619048
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.091304,
+            "mean_confidence": 0.746476,
+            "n": 29,
+            "observed_win_rate": 0.655172
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.12971,
+            "mean_confidence": 0.82971,
+            "n": 10,
+            "observed_win_rate": 0.7
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.066969,
+            "mean_confidence": 0.933031,
+            "n": 7,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 95,
+        "eligible": 197,
+        "graded": 144,
+        "incorrect": 49,
+        "issued": 157,
+        "log_loss": 0.6259442437924686
+      },
+      "label": "SPARSE_M1_S50_R50",
+      "manager_added_correct": 5,
+      "manager_added_graded": 7,
+      "manager_added_incorrect": 2,
+      "manager_added_selection_ids_sha256": "ecc88d33c2c28e4193d8d1042c73f6a98874d8fe394ab5edfdf9dd7a16d8d991",
+      "manager_added_selections": 7,
+      "manager_candidate_after": {
+        "accuracy": 0.7578125,
+        "correct": 194,
+        "coverage": 0.4074074074074074,
+        "graded": 256,
+        "selected": 275
+      },
+      "manager_candidate_before": {
+        "accuracy": 0.7509727626459144,
+        "correct": 193,
+        "coverage": 0.4074074074074074,
+        "graded": 257,
+        "selected": 275
+      },
+      "manager_changed_decisions": 58,
+      "price_qualified_incremental": null,
+      "price_qualified_note": "No original-time executable P06 prices retained; conversion increment is unmeasurable, not zero.",
+      "recovered_a1_accuracy": 0.7272727272727273,
+      "recovered_a1_correct": 40,
+      "recovered_accuracy": 0.6181818181818182,
+      "recovered_brier": 0.2389621168570727,
+      "recovered_completed": 55,
+      "recovered_correct": 34,
+      "recovered_fixture_ids_sha256": "a66bf0ad7f84e020f4a3d0c711afada262c8c5aee9c0b57a9620c0cb80026b7f",
+      "recovered_fixtures": 58,
+      "recovered_incorrect": 21,
+      "recovered_log_loss": 0.6679534117480268,
+      "remaining_a2_abstained": 96
+    },
+    "sparse_m2_s100_r100": {
+      "a2_metrics_all_eligible": {
+        "abstained": 115,
+        "accuracy": 0.6026871401151631,
+        "brier": 0.2356670692021651,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.009424,
+            "mean_confidence": 0.549528,
+            "n": 229,
+            "observed_win_rate": 0.558952
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.044731,
+            "mean_confidence": 0.644731,
+            "n": 155,
+            "observed_win_rate": 0.6
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.197446,
+            "mean_confidence": 0.746227,
+            "n": 82,
+            "observed_win_rate": 0.54878
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.0175,
+            "mean_confidence": 0.83329,
+            "n": 38,
+            "observed_win_rate": 0.815789
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065954,
+            "mean_confidence": 0.934046,
+            "n": 17,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 314,
+        "eligible": 675,
+        "graded": 521,
+        "incorrect": 207,
+        "issued": 560,
+        "log_loss": 0.6611588954258895
+      },
+      "a2_metrics_earlier": {
+        "abstained": 67,
+        "accuracy": 0.5833333333333334,
+        "brier": 0.2414548773688853,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": 0.015704,
+            "mean_confidence": 0.550187,
+            "n": 174,
+            "observed_win_rate": 0.534483
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.051895,
+            "mean_confidence": 0.644815,
+            "n": 113,
+            "observed_win_rate": 0.59292
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.23779,
+            "mean_confidence": 0.746265,
+            "n": 59,
+            "observed_win_rate": 0.508475
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": -0.022575,
+            "mean_confidence": 0.834568,
+            "n": 28,
+            "observed_win_rate": 0.857143
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065244,
+            "mean_confidence": 0.934756,
+            "n": 10,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 224,
+        "eligible": 478,
+        "graded": 384,
+        "incorrect": 160,
+        "issued": 411,
+        "log_loss": 0.6738224425330582
+      },
+      "a2_metrics_later": {
+        "abstained": 48,
+        "accuracy": 0.656934306569343,
+        "brier": 0.21944430762537223,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.08892,
+            "mean_confidence": 0.547444,
+            "n": 55,
+            "observed_win_rate": 0.636364
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.025458,
+            "mean_confidence": 0.644505,
+            "n": 42,
+            "observed_win_rate": 0.619048
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.093956,
+            "mean_confidence": 0.74613,
+            "n": 23,
+            "observed_win_rate": 0.652174
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.12971,
+            "mean_confidence": 0.82971,
+            "n": 10,
+            "observed_win_rate": 0.7
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.066969,
+            "mean_confidence": 0.933031,
+            "n": 7,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 90,
+        "eligible": 197,
+        "graded": 137,
+        "incorrect": 47,
+        "issued": 149,
+        "log_loss": 0.6256639896656497
+      },
+      "label": "SPARSE_M2_S100_R100",
+      "manager_added_correct": 3,
+      "manager_added_graded": 5,
+      "manager_added_incorrect": 2,
+      "manager_added_selection_ids_sha256": "21cebe7ab8960a0ecf32cb5c3c3e95c12c59ae9cc64204ff6d591c6729e74a54",
+      "manager_added_selections": 5,
+      "manager_candidate_after": {
+        "accuracy": 0.7607843137254902,
+        "correct": 194,
+        "coverage": 0.4059259259259259,
+        "graded": 255,
+        "selected": 274
+      },
+      "manager_candidate_before": {
+        "accuracy": 0.7509727626459144,
+        "correct": 193,
+        "coverage": 0.4074074074074074,
+        "graded": 257,
+        "selected": 275
+      },
+      "manager_changed_decisions": 39,
+      "price_qualified_incremental": null,
+      "price_qualified_note": "No original-time executable P06 prices retained; conversion increment is unmeasurable, not zero.",
+      "recovered_a1_accuracy": 0.7297297297297297,
+      "recovered_a1_correct": 27,
+      "recovered_accuracy": 0.5945945945945946,
+      "recovered_brier": 0.23398791788583784,
+      "recovered_completed": 37,
+      "recovered_correct": 22,
+      "recovered_fixture_ids_sha256": "734975a255ece3d3b84bb9693666dfe549b165d3de3c34c12ae40a2af34d3965",
+      "recovered_fixtures": 39,
+      "recovered_incorrect": 15,
+      "recovered_log_loss": 0.6548730641990917,
+      "remaining_a2_abstained": 115
+    },
+    "sparse_m2_s50_r50": {
+      "a2_metrics_all_eligible": {
+        "abstained": 109,
+        "accuracy": 0.603415559772296,
+        "brier": 0.2357256822391329,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.009424,
+            "mean_confidence": 0.549528,
+            "n": 229,
+            "observed_win_rate": 0.558952
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.044731,
+            "mean_confidence": 0.644731,
+            "n": 155,
+            "observed_win_rate": 0.6
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.193371,
+            "mean_confidence": 0.746313,
+            "n": 85,
+            "observed_win_rate": 0.552941
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.031395,
+            "mean_confidence": 0.836273,
+            "n": 41,
+            "observed_win_rate": 0.804878
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065954,
+            "mean_confidence": 0.934046,
+            "n": 17,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 318,
+        "eligible": 675,
+        "graded": 527,
+        "incorrect": 209,
+        "issued": 566,
+        "log_loss": 0.6613800160459887
+      },
+      "a2_metrics_earlier": {
+        "abstained": 63,
+        "accuracy": 0.5824742268041238,
+        "brier": 0.24233419009082982,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": 0.015704,
+            "mean_confidence": 0.550187,
+            "n": 174,
+            "observed_win_rate": 0.534483
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.051895,
+            "mean_confidence": 0.644815,
+            "n": 113,
+            "observed_win_rate": 0.59292
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.246639,
+            "mean_confidence": 0.746639,
+            "n": 60,
+            "observed_win_rate": 0.5
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": -0.00032,
+            "mean_confidence": 0.838389,
+            "n": 31,
+            "observed_win_rate": 0.83871
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065244,
+            "mean_confidence": 0.934756,
+            "n": 10,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 226,
+        "eligible": 478,
+        "graded": 388,
+        "incorrect": 162,
+        "issued": 415,
+        "log_loss": 0.6758356140628567
+      },
+      "a2_metrics_later": {
+        "abstained": 46,
+        "accuracy": 0.6618705035971223,
+        "brier": 0.21727891212072659,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.08892,
+            "mean_confidence": 0.547444,
+            "n": 55,
+            "observed_win_rate": 0.636364
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.025458,
+            "mean_confidence": 0.644505,
+            "n": 42,
+            "observed_win_rate": 0.619048
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.06553,
+            "mean_confidence": 0.74553,
+            "n": 25,
+            "observed_win_rate": 0.68
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.12971,
+            "mean_confidence": 0.82971,
+            "n": 10,
+            "observed_win_rate": 0.7
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.066969,
+            "mean_confidence": 0.933031,
+            "n": 7,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 92,
+        "eligible": 197,
+        "graded": 139,
+        "incorrect": 47,
+        "issued": 151,
+        "log_loss": 0.6210291381284005
+      },
+      "label": "SPARSE_M2_S50_R50",
+      "manager_added_correct": 4,
+      "manager_added_graded": 6,
+      "manager_added_incorrect": 2,
+      "manager_added_selection_ids_sha256": "49740dcc0c8b4e8d4ac1fa994e6878fd0b2137cc7965af6f3058aceccf6fc682",
+      "manager_added_selections": 6,
+      "manager_candidate_after": {
+        "accuracy": 0.76171875,
+        "correct": 195,
+        "coverage": 0.4074074074074074,
+        "graded": 256,
+        "selected": 275
+      },
+      "manager_candidate_before": {
+        "accuracy": 0.7509727626459144,
+        "correct": 193,
+        "coverage": 0.4074074074074074,
+        "graded": 257,
+        "selected": 275
+      },
+      "manager_changed_decisions": 45,
+      "price_qualified_incremental": null,
+      "price_qualified_note": "No original-time executable P06 prices retained; conversion increment is unmeasurable, not zero.",
+      "recovered_a1_accuracy": 0.7441860465116279,
+      "recovered_a1_correct": 32,
+      "recovered_accuracy": 0.6046511627906976,
+      "recovered_brier": 0.23494056854583714,
+      "recovered_completed": 43,
+      "recovered_correct": 26,
+      "recovered_fixture_ids_sha256": "657442a9fba35886b7a362a369da90338e736fb2546426880c1ada3134f0293b",
+      "recovered_fixtures": 45,
+      "recovered_incorrect": 17,
+      "recovered_log_loss": 0.6584601701096289,
+      "remaining_a2_abstained": 109
+    },
+    "sparse_m3_s100_r100": {
+      "a2_metrics_all_eligible": {
+        "abstained": 125,
+        "accuracy": 0.6007827788649707,
+        "brier": 0.23648305126996283,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.009927,
+            "mean_confidence": 0.549545,
+            "n": 227,
+            "observed_win_rate": 0.559471
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.050381,
+            "mean_confidence": 0.643715,
+            "n": 150,
+            "observed_win_rate": 0.593333
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.196394,
+            "mean_confidence": 0.746394,
+            "n": 80,
+            "observed_win_rate": 0.55
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.022462,
+            "mean_confidence": 0.833273,
+            "n": 37,
+            "observed_win_rate": 0.810811
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065954,
+            "mean_confidence": 0.934046,
+            "n": 17,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 307,
+        "eligible": 675,
+        "graded": 511,
+        "incorrect": 204,
+        "issued": 550,
+        "log_loss": 0.6628443356456696
+      },
+      "a2_metrics_earlier": {
+        "abstained": 76,
+        "accuracy": 0.5813333333333334,
+        "brier": 0.24236558649306653,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": 0.015333,
+            "mean_confidence": 0.550216,
+            "n": 172,
+            "observed_win_rate": 0.534884
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.056506,
+            "mean_confidence": 0.643662,
+            "n": 109,
+            "observed_win_rate": 0.587156
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.237728,
+            "mean_confidence": 0.7465,
+            "n": 57,
+            "observed_win_rate": 0.508772
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": -0.01726,
+            "mean_confidence": 0.834592,
+            "n": 27,
+            "observed_win_rate": 0.851852
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065244,
+            "mean_confidence": 0.934756,
+            "n": 10,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 218,
+        "eligible": 478,
+        "graded": 375,
+        "incorrect": 157,
+        "issued": 402,
+        "log_loss": 0.6757232381386353
+      },
+      "a2_metrics_later": {
+        "abstained": 49,
+        "accuracy": 0.6544117647058824,
+        "brier": 0.2202628254709632,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.08892,
+            "mean_confidence": 0.547444,
+            "n": 55,
+            "observed_win_rate": 0.636364
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.034099,
+            "mean_confidence": 0.643855,
+            "n": 41,
+            "observed_win_rate": 0.609756
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.093956,
+            "mean_confidence": 0.74613,
+            "n": 23,
+            "observed_win_rate": 0.652174
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.12971,
+            "mean_confidence": 0.82971,
+            "n": 10,
+            "observed_win_rate": 0.7
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.066969,
+            "mean_confidence": 0.933031,
+            "n": 7,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 89,
+        "eligible": 197,
+        "graded": 136,
+        "incorrect": 47,
+        "issued": 148,
+        "log_loss": 0.6273326559775656
+      },
+      "label": "SPARSE_M3_S100_R100",
+      "manager_added_correct": 1,
+      "manager_added_graded": 3,
+      "manager_added_incorrect": 2,
+      "manager_added_selection_ids_sha256": "5394a491f75cb5183876df5b59ef3ef7c05c9949d2d390030a32b26d16afa4fa",
+      "manager_added_selections": 3,
+      "manager_candidate_after": {
+        "accuracy": 0.7578125,
+        "correct": 194,
+        "coverage": 0.4074074074074074,
+        "graded": 256,
+        "selected": 275
+      },
+      "manager_candidate_before": {
+        "accuracy": 0.7509727626459144,
+        "correct": 193,
+        "coverage": 0.4074074074074074,
+        "graded": 257,
+        "selected": 275
+      },
+      "manager_changed_decisions": 29,
+      "price_qualified_incremental": null,
+      "price_qualified_note": "No original-time executable P06 prices retained; conversion increment is unmeasurable, not zero.",
+      "recovered_a1_accuracy": 0.7777777777777778,
+      "recovered_a1_correct": 21,
+      "recovered_accuracy": 0.5555555555555556,
+      "recovered_brier": 0.24880922616292586,
+      "recovered_completed": 27,
+      "recovered_correct": 15,
+      "recovered_fixture_ids_sha256": "d536f18360976db8c806054c4d113bcce3e075e7b4dbbc177be9ee3d82a8f981",
+      "recovered_fixtures": 29,
+      "recovered_incorrect": 12,
+      "recovered_log_loss": 0.6844434953116731,
+      "remaining_a2_abstained": 125
+    },
+    "unknown_surface_overall_fallback": {
+      "a2_metrics_all_eligible": {
+        "abstained": 135,
+        "accuracy": 0.604,
+        "brier": 0.23629941540623198,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.017128,
+            "mean_confidence": 0.549395,
+            "n": 233,
+            "observed_win_rate": 0.566524
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.039197,
+            "mean_confidence": 0.643224,
+            "n": 149,
+            "observed_win_rate": 0.604027
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.18386,
+            "mean_confidence": 0.745504,
+            "n": 73,
+            "observed_win_rate": 0.561644
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.038852,
+            "mean_confidence": 0.831956,
+            "n": 29,
+            "observed_win_rate": 0.793103
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.065577,
+            "mean_confidence": 0.934423,
+            "n": 16,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 302,
+        "eligible": 675,
+        "graded": 500,
+        "incorrect": 198,
+        "issued": 540,
+        "log_loss": 0.6627972744101792
+      },
+      "a2_metrics_earlier": {
+        "abstained": 99,
+        "accuracy": 0.5835694050991501,
+        "brier": 0.24165206161640487,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": 0.008634,
+            "mean_confidence": 0.5503,
+            "n": 168,
+            "observed_win_rate": 0.541667
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.053404,
+            "mean_confidence": 0.64388,
+            "n": 105,
+            "observed_win_rate": 0.590476
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.225216,
+            "mean_confidence": 0.745216,
+            "n": 50,
+            "observed_win_rate": 0.52
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": -0.020858,
+            "mean_confidence": 0.836285,
+            "n": 21,
+            "observed_win_rate": 0.857143
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.064496,
+            "mean_confidence": 0.935504,
+            "n": 9,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 206,
+        "eligible": 478,
+        "graded": 353,
+        "incorrect": 147,
+        "issued": 379,
+        "log_loss": 0.6742702179380407
+      },
+      "a2_metrics_later": {
+        "abstained": 36,
+        "accuracy": 0.6530612244897959,
+        "brier": 0.22344578198996595,
+        "calibration": [
+          {
+            "bin": "0.5-0.6",
+            "gap": -0.083713,
+            "mean_confidence": 0.547056,
+            "n": 65,
+            "observed_win_rate": 0.630769
+          },
+          {
+            "bin": "0.6-0.7",
+            "gap": 0.005294,
+            "mean_confidence": 0.641658,
+            "n": 44,
+            "observed_win_rate": 0.636364
+          },
+          {
+            "bin": "0.7-0.8",
+            "gap": 0.093956,
+            "mean_confidence": 0.74613,
+            "n": 23,
+            "observed_win_rate": 0.652174
+          },
+          {
+            "bin": "0.8-0.9",
+            "gap": 0.195591,
+            "mean_confidence": 0.820591,
+            "n": 8,
+            "observed_win_rate": 0.625
+          },
+          {
+            "bin": "0.9-1.01",
+            "gap": -0.066969,
+            "mean_confidence": 0.933031,
+            "n": 7,
+            "observed_win_rate": 1.0
+          }
+        ],
+        "correct": 96,
+        "eligible": 197,
+        "graded": 147,
+        "incorrect": 51,
+        "issued": 161,
+        "log_loss": 0.6352466004963353
+      },
+      "label": "UNKNOWN_SURFACE_OVERALL_FALLBACK",
+      "manager_added_correct": 1,
+      "manager_added_graded": 1,
+      "manager_added_incorrect": 0,
+      "manager_added_selection_ids_sha256": "91d1b1b1013d86e0abdc48f111e53ba50dd48103fd15c5a09033c2c82ffd987b",
+      "manager_added_selections": 1,
+      "manager_candidate_after": {
+        "accuracy": 0.7509881422924901,
+        "correct": 190,
+        "coverage": 0.4,
+        "graded": 253,
+        "selected": 270
+      },
+      "manager_candidate_before": {
+        "accuracy": 0.7509727626459144,
+        "correct": 193,
+        "coverage": 0.4074074074074074,
+        "graded": 257,
+        "selected": 275
+      },
+      "manager_changed_decisions": 19,
+      "price_qualified_incremental": null,
+      "price_qualified_note": "No original-time executable P06 prices retained; conversion increment is unmeasurable, not zero.",
+      "recovered_a1_accuracy": 0.5625,
+      "recovered_a1_correct": 9,
+      "recovered_accuracy": 0.625,
+      "recovered_brier": 0.25154485066024995,
+      "recovered_completed": 16,
+      "recovered_correct": 10,
+      "recovered_fixture_ids_sha256": "a2758213b189a2c332b1d62e796603ef8adae6eeee319aa63509996ffdbbc593",
+      "recovered_fixtures": 19,
+      "recovered_incorrect": 6,
+      "recovered_log_loss": 0.6978222539729791,
+      "remaining_a2_abstained": 135
+    }
+  }
+}
