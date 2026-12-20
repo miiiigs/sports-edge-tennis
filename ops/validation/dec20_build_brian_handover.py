@@ -521,7 +521,7 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
                chrome, args.pdf_profile_dir)
 
     # Client-facing message (not sent automatically).
-    client_message = """Brian — we completed the December 20 technical closure work on `review/dec20-complete-handover` from the last integrated review candidate `d8269ec2`, preserving PR #459 and previously accepted immutable evidence. Production remains `ff810f04...` under HALT: fresh read-only verification on 2026-12-20T12:01Z showed HALT 1 / ENABLE 0, 610 published decisions unchanged, 69 public tables, all five forward tables empty, and runner/dashboard still on `ff810f04`.
+    client_message = f"""Brian — we completed the December 20 technical closure work on `review/dec20-complete-handover` from the last integrated review candidate `d8269ec2`, preserving PR #459 and previously accepted immutable evidence. Production remains `ff810f04...` under HALT: fresh read-only verification on {prod['observed_at_utc']} showed HALT 1 / ENABLE 0, 610 published decisions unchanged, 69 public tables, all five forward tables empty, and runner/dashboard still on `ff810f04`.
 
 Integrated predictive performance remains consistent on 681 roster / 675 eligible / 624 completed fixtures: original Manager 82/128 = 64.06%, fixed A1 201/275 = 73.09%, raw A1/A2 fallback 213/290 = 73.45%, and the frozen research Manager candidate 193/257 = 75.10% at 40.74% coverage (Wilson 0.695–0.800; later block 55/73 = 75.34%; equal-coverage top-275 candidate beats fixed A1 73.15% and fallback 73.93%). The frozen manifest/protocol hashes and leakage/multiplicity audit are verified; no policy is promoted and no independent prospective validation is claimed.
 
