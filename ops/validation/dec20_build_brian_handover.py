@@ -166,6 +166,9 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
         "docs/operations/DEC20_COMPLETE_HANDOVER_AND_CLOSURE_20261220.md",
         "docs/operations/DEC28_FINAL_READINESS_AND_COMMITMENT_CLOSURE_20261228.md",
         "docs/operations/DEC28_BRIAN_PACKAGE_RECONCILIATION_20261228.md",
+        "docs/operations/DEC18_ENVIRONMENT_RECONCILIATION_AND_COMMITMENT_CLOSURE_20261218.md",
+        "docs/operations/evidence/dec28_brian_package_reconciliation_20261228.json",
+        "docs/operations/evidence/dec18_live_production_readonly_20261217.json",
         "docs/operations/DEC28_MISSING_EVIDENCE_RECONCILIATION_20261228.md",
         "docs/operations/DEC28_C48_PRIVATE_CYCLE_READINESS_20261228.md",
         "docs/operations/DEC28_C72_HOSTED_ACCEPTANCE_PREFLIGHT_20261228.md",
@@ -181,10 +184,11 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
               f"{req_dir}/dec20_materials_search_20261220.json")
     copy_file(repo / "docs/operations/evidence/dec20_final_materials_search_20261220.json", root,
               f"{req_dir}/dec20_final_materials_search_20261220.json")
-    copy_file(repo / "docs/operations/DEC20_RUNNER_INCIDENT_ROOT_CAUSE_AND_REMEDIATION_20261220.md", root,
-              f"{req_dir}/DEC20_RUNNER_INCIDENT_ROOT_CAUSE_AND_REMEDIATION_20261220.md")
-    copy_file(repo / "docs/operations/DEC20_RUNNER_REMEDIATION_AND_ROLLBACK_PROCEDURE_20261220.md", root,
-              f"{req_dir}/DEC20_RUNNER_REMEDIATION_AND_ROLLBACK_PROCEDURE_20261220.md")
+    for md_name in ("DEC20_RUNNER_INCIDENT_ROOT_CAUSE_AND_REMEDIATION_20261220.md",
+                    "DEC20_RUNNER_REMEDIATION_AND_ROLLBACK_PROCEDURE_20261220.md"):
+        md_text = (repo / "docs/operations" / md_name).read_text(encoding="utf-8")
+        md_text = md_text.replace("__CANDIDATE_COMMIT__", args.candidate_commit).replace("__CANDIDATE_TREE__", args.candidate_tree)
+        write_text(root, f"{req_dir}/{md_name}", md_text)
     # Original Brian materials.
     orig = f"{req_dir}/original_materials"
     copy_tree(increment, root, f"{orig}/SEND_TO_JOEL_Brazzy365_Research_Increment_15_Dec_2026")

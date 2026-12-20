@@ -278,6 +278,21 @@ def render_html(inv: dict[str, Any]) -> str:
             f"<td>{html.escape(str(a.get('brier_selected', 'n/a')))}</td>"
             f"<td>{html.escape(str(a.get('note', '')))}</td>"
             "</tr>")
+    calibration_rows = []
+    for a in inv["arms"]:
+        pq = a.get("probability_quality") or {}
+        bins = pq.get("calibration_selected_completed") or []
+        bin_text = "; ".join(
+            f"{c.get('bin')}: n={c.get('n')}, gap={c.get('gap')}, conf={c.get('mean_confidence')}, obs={c.get('observed_win_rate')}"
+            for c in bins) or "not available / see JSON"
+        evidence = "; ".join(a.get("evidence_files", [])) or a.get("note", "")
+        calibration_rows.append(
+            "<tr>"
+            f"<td>{html.escape(a['requested_arm'])}</td>"
+            f"<td>{html.escape(str(a.get('brier_selected', 'n/a')))} / {html.escape(str(a.get('log_loss_selected', 'n/a')))}</td>"
+            f"<td>{html.escape(bin_text)}</td>"
+            f"<td>{html.escape(evidence)}</td>"
+            "</tr>")
     body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Integrated predictive performance arm inventory</title>
 <style>body{{font-family:Segoe UI,Arial,sans-serif;max-width:1180px;margin:24px auto;line-height:1.45;color:#172b3a}}table{{border-collapse:collapse;width:100%;font-size:13px}}th,td{{border:1px solid #cbd5df;padding:6px;vertical-align:top;text-align:left}}th{{background:#e8eff3}}code{{background:#eef3f6;padding:1px 4px}}</style></head><body>
 <h1>Integrated predictive performance — arm inventory (historical research)</h1>
@@ -285,9 +300,13 @@ def render_html(inv: dict[str, Any]) -> str:
 <div class="warn"><strong>Boundary:</strong> Historical research only. The fixed A1 threshold is a historical research arm, not evidence of corrected production A1 performance. Unavailable arms are not substituted. No threshold tuning or promotion.</div>
 <table><tr><th>Requested arm</th><th>Status / classification</th><th>Eligible</th><th>Selected</th><th>Graded</th><th>Correct</th><th>Accuracy %</th><th>Coverage %</th><th>Brier</th><th>Evidence/limitation</th></tr>
 {''.join(rows)}</table>
-<h2>Operational out-of-time cohort (supportive only)</h2><pre>{html.escape(json.dumps(inv['operational_out_of_time_cohort'], indent=2, sort_keys=True))}</pre>
-<h2>Arm details, calibration and evidence</h2><pre>{html.escape(json.dumps(inv['arms'], indent=2, sort_keys=True))}</pre>
-<p>Source JSON: <a href="Integrated_Performance_Arm_Inventory.json">Integrated_Performance_Arm_Inventory.json</a>; Markdown: <a href="Integrated_Performance_Arm_Inventory.md">Integrated_Performance_Arm_Inventory.md</a>.</p>
+<h2>Operational out-of-time cohort (supportive only)</h2>
+<p>Classification: {html.escape(str(inv['operational_out_of_time_cohort']['classification']))}. Candidate: {inv['operational_out_of_time_cohort']['candidate']['candidate_correct']}/{inv['operational_out_of_time_cohort']['candidate']['candidate_graded']} = {inv['operational_out_of_time_cohort']['candidate']['candidate_accuracy']:.2%} at {inv['operational_out_of_time_cohort']['candidate']['candidate_coverage']:.2%} coverage. {html.escape(inv['operational_out_of_time_cohort']['note'])}</p>
+<h2>Arm calibration and evidence detail</h2>
+<table><tr><th>Arm</th><th>Brier / log loss</th><th>Calibration bins (selected completed)</th><th>Evidence files / limitation</th></tr>
+{''.join(calibration_rows)}
+</table>
+<p>Full structured per-arm detail (population, cutoffs, unavailability evidence, calibration arrays, uncertainty) is in <a href="Integrated_Performance_Arm_Inventory.json">Integrated_Performance_Arm_Inventory.json</a>; concise summary in <a href="Integrated_Performance_Arm_Inventory.md">Integrated_Performance_Arm_Inventory.md</a>.</p>
 </body></html>"""
     return body
 
