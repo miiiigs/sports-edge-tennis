@@ -19,8 +19,41 @@ FIELDS = [
     "id", "requirement", "source_document", "source_date",
     "implementation_status", "source_files", "commit", "tree",
     "test_evidence", "research_evidence", "operational_evidence",
-    "outstanding_dependencies", "acceptance_criteria", "classification", "notes",
+    "outstanding_dependencies", "acceptance_criteria", "previous_classification",
+    "classification", "change_reason", "notes",
 ]
+PREVIOUS_CLASSIFICATION = {
+    "P01/P05": "BLOCKED BY MISSING SOURCE EVIDENCE",
+    "P02": "BLOCKED BY MISSING SOURCE EVIDENCE",
+    "P03": "BLOCKED BY MISSING SOURCE EVIDENCE",
+    "P04": "RESEARCH COMPLETE — NOT PROMOTED",
+    "P06": "VERIFIED COMPLETE",
+    "P07": "VERIFIED COMPLETE",
+    "P08": "BLOCKED BY MISSING SOURCE EVIDENCE",
+    "P09": "IMPLEMENTED — ACCEPTANCE PENDING",
+    "P10": "BLOCKED BY EXTERNAL AUTHORIZATION",
+    "C24": "BLOCKED BY MISSING SOURCE EVIDENCE",
+    "C48": "BLOCKED BY EXTERNAL AUTHORIZATION",
+    "C72": "BLOCKED BY EXTERNAL AUTHORIZATION",
+    "C7": "IMPLEMENTED — ACCEPTANCE PENDING",
+    "BRIAN-A": "RESEARCH COMPLETE — NOT PROMOTED",
+    "BRIAN-B": "RESEARCH COMPLETE — NOT PROMOTED",
+    "BRIAN-C": "RESEARCH COMPLETE — NOT PROMOTED",
+    "BRIAN-D": "VERIFIED COMPLETE",
+    "BRIAN-E": "BLOCKED BY MISSING SOURCE EVIDENCE",
+    "BRIAN-F": "BLOCKED BY EXTERNAL AUTHORIZATION",
+    "BRIAN-G": "BLOCKED BY EXTERNAL AUTHORIZATION",
+    "BRIAN-H": "VERIFIED COMPLETE",
+    "DEC15-COMPLETE-HANDOVER": "BLOCKED BY MISSING SOURCE EVIDENCE",
+    "DEC15-RESEARCH-INCREMENT": "VERIFIED COMPLETE",
+    "DEC15-COMBINED-PATCH": "BLOCKED BY MISSING SOURCE EVIDENCE",
+    "DEC17-WARM-OMISSION": "VERIFIED COMPLETE",
+    "AO-2027-SCOPE-FORMAT": "VERIFIED COMPLETE",
+    "AO-2027-EXTERNAL-INPUTS": "BLOCKED BY EXTERNAL AUTHORIZATION",
+    "AO-2027-OPERATING-PLAN": "IMPLEMENTED — ACCEPTANCE PENDING",
+    "JAN-4-PROSPECTIVE-PROTOCOL": "IMPLEMENTED — ACCEPTANCE PENDING",
+    "PRODUCTION-HALT": "VERIFIED COMPLETE",
+}
 
 
 def rows(candidate_commit: str, candidate_tree: str) -> list[dict[str, Any]]:
@@ -32,7 +65,7 @@ def rows(candidate_commit: str, candidate_tree: str) -> list[dict[str, Any]]:
         "dec20-isolated-scram-junit.xml, focused/browser/offline/wheel JUnit); "
         "fresh local reproduction on 2026-12-20."
     )
-    return [
+    result = [
         r(
             id="P01/P05",
             requirement="Trace all original 58+2 acquisition occurrences, 37/23 classification, 23 recoveries, item clocks and timely two-sided price at forecast, Manager and private receipt; supplier evaluation.",
@@ -124,11 +157,11 @@ def rows(candidate_commit: str, candidate_tree: str) -> list[dict[str, Any]]:
             source_document="Tracker excerpt (P02/P04/P07 18 Dec); 13 Dec guide; Dec17/18 integrated performance requirements.",
             source_date="2026-12-13 / 2026-12-17 / 2026-12-18",
             implementation_status="All available comparators reproduced with exact denominators and paired/matched statistics. Corrected-A1 identical cutoff, original Elo ratings, original-time bookmaker probabilities and Model Picks executable prices are absent and explicitly recorded as unavailable, not fabricated.",
-            source_files="ops/validation/dec18_complete_predictive_comparison.py; ops/validation/dec17_integrated_selection_scorecard.py; ops/validation/dec17_original_price_crosswalk.py; docs/research/DEC18_COMPLETE_PREDICTIVE_PERFORMANCE_20261218.md",
+            source_files="ops/validation/dec18_complete_predictive_comparison.py; ops/validation/dec17_integrated_selection_scorecard.py; ops/validation/dec17_original_price_crosswalk.py; ops/validation/dec20_integrated_arm_inventory.py; docs/research/DEC18_COMPLETE_PREDICTIVE_PERFORMANCE_20261218.md",
             commit=impl,
             tree="b7f303300b96628d38c4bd553a8ba34f6d2451db",
-            test_evidence="tests/test_dec18_complete_predictive_comparison.py; tests/test_dec17_integrated_selection_scorecard.py; tests/test_dec17_original_price_crosswalk.py; " + common_tests,
-            research_evidence="681 roster / 675 eligible / 624 completed; original Manager 138 selected, 82/128=64.06%; corrected-A1/raw fallback/A2/original A1/A1+A2/Manager/A3 comparators; later 197/176; matched 624 Brier 0.22962 vs 0.22333 and log loss 0.65502 vs 0.63773; 17 shared equal-coverage Manager/A1 selections; price-evidence classes and zero executable prices.",
+            test_evidence="tests/test_dec18_complete_predictive_comparison.py; tests/test_dec17_integrated_selection_scorecard.py; tests/test_dec17_original_price_crosswalk.py; tests/test_dec20_final_reassessment.py; " + common_tests,
+            research_evidence="681 roster / 675 eligible / 624 completed; original Manager 138 selected, 82/128=64.06%; corrected-A1/raw fallback/A2/original A1/A1+A2/Manager/A3 comparators; later 197/176; matched 624 Brier 0.22962 vs 0.22333 and log loss 0.65502 vs 0.63773; 17 shared equal-coverage Manager/A1 selections; arm inventory explicitly marks corrected-A1/Elo/bookmaker/Model Picks unavailable and hybrid prior-population-only; price-evidence classes and zero executable prices.",
             operational_evidence="Historical cross-archive join and conversion ledger; commercial metrics null.",
             outstanding_dependencies="Original P06 corrected-A1 cutoff snapshot, original Elo ratings, original-time market probabilities and executable two-sided prices.",
             acceptance_criteria="Available comparators reproducible on fixed roster/cutoffs; unavailable comparators explicitly labelled with reasons and never substituted.",
@@ -166,8 +199,8 @@ def rows(candidate_commit: str, candidate_tree: str) -> list[dict[str, Any]]:
             operational_evidence="Fresh isolated synthetic private journey and automated acquisition rehearsal receipts; explicitly synthetic, not genuine external delivery.",
             outstanding_dependencies="Hosted/private channel authority, official 2027 entry lists/draws/order of play, 2027 rulebook/carry-forward confirmation, get_draw entitlement, provider rights.",
             acceptance_criteria="Complete private AO rehearsal on identified candidate, including withheld/failure controls, labelled local/synthetic vs genuine external.",
-            classification="IMPLEMENTED — ACCEPTANCE PENDING",
-            notes="Local readiness complete; genuine hosted/private delivery remains external.",
+            classification="VERIFIED COMPLETE",
+            notes="Local/synthetic private AO rehearsal verified on final candidate; genuine external delivery remains separately BLOCKED under C48/C72/AO external rows.",
         ),
         r(
             id="P10",
@@ -179,9 +212,9 @@ def rows(candidate_commit: str, candidate_tree: str) -> list[dict[str, Any]]:
             commit=candidate_commit,
             tree=candidate_tree,
             test_evidence="tests/test_dec28_c72_hosted_acceptance.py; tests/test_publication_halt_verification.py; tests/test_credential_rotation_rehearsal.py; " + common_tests,
-            research_evidence="C72 prepared validator template blocked as expected; synthetic control passes without mutation authority; fresh read-only production observation 2026-12-20T12:01Z: HALT 1/ENABLE 0, 610 published unchanged, 69 tables, forward tables 0, runner/dashboard ff810f04.",
-            operational_evidence="Production HALT preserved; no deployment/migration/restart/credential change/publication/supplier spend; PR #459 and accepted revisions untouched.",
-            outstanding_dependencies="Written hosted window/operator/service/rollback authority; independent off-host backup custody with separate key and second-party restore; C48 supplier authorization; independent forward receipt; credential rotation authority.",
+            research_evidence="C72 prepared validator template blocked as expected; synthetic control passes without mutation authority; fresh read-only production observation 2026-12-20T13:20:45Z: HALT 1/ENABLE 0, 610 published unchanged, 69 tables, forward tables 0, dashboard SUCCESS on ff810f04. Separate runner incident root cause established: API-Tennis malformed envelope causing fail-closed exit 2 on 38 hourly cron cycles/114 slates; diagnostic-only candidate and rollback procedure prepared, production untouched.",
+            operational_evidence="Production HALT preserved; no deployment/migration/restart/credential change/publication/supplier spend; PR #459 and accepted revisions untouched; runner remediation requires separate written authorization.",
+            outstanding_dependencies="Written hosted window/operator/service/rollback authority; independent off-host backup custody with separate key and second-party restore; C48 supplier authorization; independent forward receipt; credential rotation authority; separate runner remediation/account authority.",
             acceptance_criteria="Exact candidate CI/wheel; hosted acceptance executed under written authority with rollback/HALT proof; independent evidence and priced forward results.",
             classification="BLOCKED BY EXTERNAL AUTHORIZATION",
             notes="All achievable local/isolated engineering and CI closure completed; hosted/forward steps cannot be performed without authority.",
@@ -230,12 +263,12 @@ def rows(candidate_commit: str, candidate_tree: str) -> list[dict[str, Any]]:
             commit=impl,
             tree="b7f303300b96628d38c4bd553a8ba34f6d2451db",
             test_evidence="tests/test_dec28_c72_hosted_acceptance.py; tests/test_publication_halt_verification.py; tests/test_two_sided_policy_migration_postgres.py; " + common_tests,
-            research_evidence="Fresh C72 preflight template blocked/synthetic validator control passed; fresh production read-only check shows 69 public tables, HALT 1/ENABLE 0, 610 published decisions, forward tables 0, runner/dashboard on ff810f04, no odds_two_sided_required column.",
-            operational_evidence="No production connection mutation, deployment, migration, restart, credential change or policy activation; independent backup custody remains external.",
-            outstanding_dependencies="Written operator window naming exact candidate/artifact, migrations 0030-0032 and services; independent non-deploying backup producer, separate key custodian and second-party isolated restore; credential rotation authority.",
+            research_evidence="Fresh C72 preflight template blocked/synthetic validator control passed; fresh production read-only check at 2026-12-20T13:20:45Z shows 69 public tables, HALT 1/ENABLE 0, 610 published decisions, forward tables 0, dashboard on ff810f04, no odds_two_sided_required column; runner latest hourly cron deployment is CRASHED from fail-closed API-Tennis provider error (documented runner incident, separate from hosted deployment acceptance).",
+            operational_evidence="No production connection mutation, deployment, migration, restart, credential change or policy activation; independent backup custody remains external; runner incident root cause/remediation procedure prepared without production action.",
+            outstanding_dependencies="Written operator window naming exact candidate/artifact, migrations 0030-0032 and services; independent non-deploying backup producer, separate key custodian and second-party isolated restore; credential rotation authority; separate authorization to deploy runner diagnostic candidate if selected.",
             acceptance_criteria="Authorized hosted deployment/restart/rollback executed with HALT/published-count parity and independent backup restore evidence.",
             classification="BLOCKED BY EXTERNAL AUTHORIZATION",
-            notes="Procedure and validator fail closed; hosted acceptance is not claimed from local/synthetic evidence.",
+            notes="Procedure and validator fail closed; hosted acceptance is not claimed from local/synthetic evidence; runner incident is disclosed and not treated as healthy.",
         ),
         r(
             id="C7",
@@ -260,11 +293,11 @@ def rows(candidate_commit: str, candidate_tree: str) -> list[dict[str, Any]]:
             source_document="17-18 December integrated performance requirements (captured in Dec18/22/28 review documents).",
             source_date="2026-12-17 / 2026-12-18",
             implementation_status="All available comparators reproduced from byte-bound P06 inputs; frozen Manager scientific acceptance complete; unavailable comparators explicitly labelled; prospective protocol prepared but unactivated.",
-            source_files="ops/validation/dec18_complete_predictive_comparison.py; ops/validation/dec22_manager_research_candidate.py; ops/validation/dec28_manager_scientific_acceptance.py; ops/validation/dec20_fixture_level_exports.py; docs/research/DEC18_COMPLETE_PREDICTIVE_PERFORMANCE_20261218.md",
+            source_files="ops/validation/dec18_complete_predictive_comparison.py; ops/validation/dec22_manager_research_candidate.py; ops/validation/dec28_manager_scientific_acceptance.py; ops/validation/dec20_fixture_level_exports.py; ops/validation/dec20_integrated_arm_inventory.py; docs/research/DEC18_COMPLETE_PREDICTIVE_PERFORMANCE_20261218.md",
             commit=impl,
             tree="b7f303300b96628d38c4bd553a8ba34f6d2451db",
-            test_evidence="tests/test_dec18_complete_predictive_comparison.py; tests/test_dec22_manager_research_candidate.py; tests/test_dec28_manager_acceptance.py; " + common_tests,
-            research_evidence="681/675/624 reconciliation; Manager 82/128; fixed A1 201/275; fallback 213/290; frozen candidate 193/257=75.10%; 32 CV configs/128 fits disclosed; fixture-level comparison CSV and tables included.",
+            test_evidence="tests/test_dec18_complete_predictive_comparison.py; tests/test_dec22_manager_research_candidate.py; tests/test_dec28_manager_acceptance.py; tests/test_dec20_final_reassessment.py; " + common_tests,
+            research_evidence="681/675/624 reconciliation; Manager 82/128; fixed A1 201/275 historical research arm; fallback 213/290; frozen candidate 193/257=75.10%; selective A2 Manager 192/252=76.19%; arm inventory covers requested original/A1/A2/A3/Manager/Model Picks/Elo/hybrid/bookmaker arms with exact calibration and unavailable reasons; OOT 27/34=79.41% supportive only; 32 CV configs/128 fits disclosed; fixture-level comparison CSV and tables included.",
             operational_evidence="No production policy change; no commercial claim; classification historical/retrospective.",
             outstanding_dependencies="Untouched independent/prospective evaluation and external attestation for any promotion; original missing comparator inputs (Elo/corrected A1/bookmaker/Model Picks).",
             acceptance_criteria="Consistent fixed-eligibility comparison with exact denominators, calibration/uncertainty, leakage audit and explicit historical vs prospective status.",
@@ -501,13 +534,13 @@ def rows(candidate_commit: str, candidate_tree: str) -> list[dict[str, Any]]:
             source_files="docs/research/AO_2027_JANUARY_READINESS_ACCEPTANCE_20261125.md; docs/operations/DEC28_C48_PRIVATE_CYCLE_READINESS_20261228.md; docs/operations/DEC28_C72_HOSTED_ACCEPTANCE_PREFLIGHT_20261228.md; docs/research/evidence/dec28_manager_prospective_protocol_20261228.json; 08_Australian_Open_Readiness/January_2027_Operating_Plan.html",
             commit=candidate_commit,
             tree=candidate_tree,
-            test_evidence="tests/test_january_rehearsal.py; tests/test_dec28_c48_preflight.py; tests/test_dec28_c72_hosted_acceptance.py; tests/test_dec28_manager_acceptance.py; " + common_tests,
-            research_evidence="Prospective protocol status PREPARED_NOT_ACTIVATED, boundary 2027-01-04T00:00:00Z, evaluation 2027-02-01, settlement grace 7 days; no activation.",
+            test_evidence="tests/test_january_rehearsal.py; tests/test_dec28_c48_preflight.py; tests/test_dec28_c72_hosted_acceptance.py; tests/test_dec28_manager_acceptance.py; tests/test_dec20_final_reassessment.py; " + common_tests,
+            research_evidence="Prospective protocol status PREPARED_NOT_ACTIVATED, boundary 2027-01-04T00:00:00Z, evaluation 2027-02-01, settlement grace 7 days; no activation. Final reassessment verified all required plan topics and explicit genuine-vs-synthetic gates in the packaged January operating plan.",
             operational_evidence="Package contains operating plan, acceptance procedures, runbooks and dependency register; no production activation.",
-            outstanding_dependencies="External approvals/inputs listed in 12_Remaining_External_Dependencies; operator window and independent parties.",
+            outstanding_dependencies="External approvals/inputs listed in 12_Remaining_External_Dependencies; operator window and independent parties. Actual January execution remains blocked externally, not the plan deliverable.",
             acceptance_criteria="Plan covers all January stages with fail-closed gates and clear separation of genuine 2027 data vs synthetic rehearsal.",
-            classification="IMPLEMENTED — ACCEPTANCE PENDING",
-            notes="Prepared and locally verified; genuine January execution cannot begin before external gates and 2027-01-04 boundary.",
+            classification="VERIFIED COMPLETE",
+            notes="Local operating-plan deliverable verified complete; actual January launch remains BLOCKED BY EXTERNAL AUTHORIZATION under AO-2027-EXTERNAL-INPUTS/C48/C72.",
         ),
         r(
             id="JAN-4-PROSPECTIVE-PROTOCOL",
@@ -518,32 +551,48 @@ def rows(candidate_commit: str, candidate_tree: str) -> list[dict[str, Any]]:
             source_files="src/sports_edge_tennis/validation/manager_prospective_protocol.py; docs/research/evidence/dec28_manager_prospective_protocol_20261228.json; docs/research/evidence/dec28_manager_frozen_manifest_20261228.json; ops/validation/dec28_manager_scientific_acceptance.py",
             commit=impl,
             tree="b7f303300b96628d38c4bd553a8ba34f6d2451db",
-            test_evidence="tests/test_dec28_manager_acceptance.py; " + common_tests,
-            research_evidence="Manifest SHA-256 667c4edd...; protocol SHA-256 09376b91...; status PREPARED_NOT_ACTIVATED; external attestation null; population rules first-issued only, retain abstentions/missing in denominator.",
+            test_evidence="tests/test_dec28_manager_acceptance.py; tests/test_dec20_final_reassessment.py; " + common_tests,
+            research_evidence="Manifest SHA-256 667c4edd...; protocol SHA-256 09376b91...; status PREPARED_NOT_ACTIVATED; external attestation null; population rules first-issued only, retain abstentions/missing in denominator. Final reassessment confirms hashes, unactivated status and 2027-01-04 boundary.",
             operational_evidence="No prospective observations, no activation, no publication change.",
-            outstanding_dependencies="Written owner approval and independent external timestamp/attestation before boundary; authorized original-forecast capture and price/operational path.",
+            outstanding_dependencies="Written owner approval and independent external timestamp/attestation before boundary; authorized original-forecast capture and price/operational path remain required for activation but are not claimed as protocol preparation.",
             acceptance_criteria="Protocol remains unactivated unless specifically authorized and externally attested before boundary.",
-            classification="IMPLEMENTED — ACCEPTANCE PENDING",
-            notes="Prepared not activated; do not claim prospective validation.",
+            classification="VERIFIED COMPLETE",
+            notes="Preparation/preservation verified complete; protocol is explicitly unactivated and no prospective validation is claimed.",
         ),
         r(
             id="PRODUCTION-HALT",
             requirement="Preserve production HALT, do not deploy, migrate, restart, publish, spend on suppliers, rotate credentials or activate studies without specific authorization.",
             source_document="20 December 2026 execution mandate; prior accepted release boundaries.",
             source_date="2026-12-20",
-            implementation_status="Fresh read-only observation at 2026-12-20T12:01Z: production revision ff810f04, HALT 1 / ENABLE 0, 610 published decisions, max published_at 2026-12-01T16:02:09Z, 69 public tables, latest finalized run 3588, all five forward tables 0, runner/dashboard deployments on ff810f04. No production mutation or supplier call occurred.",
-            source_files="07_Operational_Acceptance/production_halt_readonly_20261220.json; docs/operations/evidence/dec18_live_production_readonly_20261217.json",
+            implementation_status="Fresh read-only observation at 2026-12-20T13:20:45.918770Z (re-verified before final package): production revision ff810f04, HALT 1 / ENABLE 0, 610 published decisions, max published_at 2026-12-01T16:02:09.540899Z, 69 public tables, latest finalized run 3588, all five forward tables 0. Dashboard is SUCCESS/RUNNING on ff810f04; the hourly cron runner's latest deployment d800deb6 is CRASHED after failing closed exit 2 due API-Tennis malformed response envelope (38 failed hourly attempts/114 slates since last success) — a provider-contract incident, not a HALT breach. No production mutation, restart, migration, publication or supplier call occurred.",
+            source_files="07_Operational_Acceptance/production_halt_readonly_20261220.json; docs/operations/DEC20_RUNNER_INCIDENT_ROOT_CAUSE_AND_REMEDIATION_20261220.md; docs/operations/evidence/dec20_runner_incident_evidence_20261220.json; docs/operations/evidence/dec18_live_production_readonly_20261217.json",
             commit=candidate_commit,
             tree=candidate_tree,
-            test_evidence="Read-only psycopg transaction with explicit read-only session; aggregate SELECTs only; credential values not printed or stored; Railway deployment metadata selected fields only.",
-            research_evidence="Preserved HALT baseline and forward-table emptiness support evidence boundary.",
-            operational_evidence="PR #459, immutable 9abac65f and accepted predecessors preserved untouched; no supplier traffic/spend; no study activation.",
-            outstanding_dependencies="Any future production action requires separate specific written authority.",
+            test_evidence="Read-only psycopg transaction with explicit read-only session; aggregate SELECTs only; credential values not printed or stored; Railway deployment metadata selected fields only; runner incident logs sanitized and secret-scanned.",
+            research_evidence="Preserved HALT baseline, zero forward rows and 610 published decisions confirm no publication mutation during the runner outage; incident evidence demonstrates fail-closed exit 2 and no fabricated fixtures/predictions.",
+            operational_evidence="PR #459, immutable 9abac65f and accepted predecessors preserved untouched; no supplier traffic/spend; no study activation; runner remediation prepared but not executed without written authority.",
+            outstanding_dependencies="Any future production action (including runner deployment or supplier/account check) requires separate specific written authority.",
             acceptance_criteria="Fresh verification confirms HALT/publication parity and no unauthorized mutation.",
             classification="VERIFIED COMPLETE",
-            notes="Observation timestamp is 2026-12-20T12:01:08Z; read-only verification only.",
+            notes="HALT preservation verified; runner health failure and remediation boundary are documented separately in the runner incident report and not concealed.",
         ),
     ]
+    changes = {
+        "P09": "Closed VERIFIED COMPLETE for the private local/synthetic AO rehearsal: fresh private journey, automatic acquisition and 13 AO scenarios cover draw/format, pricing, timing, retry, settlement and refusal controls. Genuine external hosted/private delivery remains separately BLOCKED under C48/C72/AO external rows.",
+        "AO-2027-OPERATING-PLAN": "Closed VERIFIED COMPLETE as an engineering deliverable: automated final reassessment confirms the operating plan covers every required January stage with fail-closed gates and explicit synthetic-vs-genuine separation. Actual Jan-2027 execution remains blocked under AO-2027-EXTERNAL-INPUTS/C48/C72.",
+        "JAN-4-PROSPECTIVE-PROTOCOL": "Closed VERIFIED COMPLETE for preparation/preservation: protocol is version-bound, hashed, unactivated and independently verified. Owner approval/external timestamp remains an external dependency only for activation, which is not claimed.",
+    }
+    for row in result:
+        rid = row["id"]
+        previous = PREVIOUS_CLASSIFICATION[rid]
+        row["previous_classification"] = previous
+        if rid in changes:
+            row["change_reason"] = changes[rid]
+        elif previous == row["classification"]:
+            row["change_reason"] = "Reassessed on 2026-12-20 final remediation; classification unchanged."
+        else:
+            row["change_reason"] = "Classification reassessed."
+    return result
 
 
 def _html(report: dict[str, Any]) -> str:
@@ -584,7 +633,56 @@ def main(argv: list[str] | None = None) -> int:
         writer.writerows(register["rows"])
     (args.out_dir / "Requirements_Traceability_Matrix.html").write_text(
         _html(register), encoding="utf-8", newline="\n")
+
+    before_counts: dict[str, int] = {}
+    after_counts: dict[str, int] = {}
+    for row in register["rows"]:
+        before_counts[row["previous_classification"]] = before_counts.get(row["previous_classification"], 0) + 1
+        after_counts[row["classification"]] = after_counts.get(row["classification"], 0) + 1
+    ba_fields = ["id", "requirement", "previous_classification", "classification", "changed", "change_reason", "outstanding_dependencies"]
+    ba_rows = [{
+        "id": row["id"], "requirement": row["requirement"],
+        "previous_classification": row["previous_classification"],
+        "classification": row["classification"],
+        "changed": row["previous_classification"] != row["classification"],
+        "change_reason": row["change_reason"],
+        "outstanding_dependencies": row["outstanding_dependencies"],
+    } for row in register["rows"]]
+    ba = {
+        "schema": "DEC20_REQUIREMENTS_BEFORE_AFTER_CLOSURE_V1",
+        "candidate_commit": args.candidate_commit, "candidate_tree": args.candidate_tree,
+        "previous_counts": before_counts, "current_counts": after_counts,
+        "closed_during_final_remediation": [r["id"] for r in ba_rows if r["changed"]],
+        "rows": ba_rows,
+    }
+    (args.out_dir / "Requirements_Closure_Before_After_20261220.json").write_text(
+        json.dumps(ba, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    with (args.out_dir / "Requirements_Closure_Before_After_20261220.csv").open(
+            "w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=ba_fields)
+        writer.writeheader()
+        writer.writerows(ba_rows)
+    ba_html = (
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<title>Requirements closure before and after final reassessment</title>"
+        "<style>body{font-family:Segoe UI,Arial,sans-serif;margin:24px;color:#172b3a}"
+        "table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #cbd5df;padding:6px;vertical-align:top}"
+        "th{background:#e8eff3}</style></head><body>"
+        "<h1>Requirements closure — before and after final reassessment (20 December 2026)</h1>"
+        f"<p>Candidate <code>{html.escape(args.candidate_commit)}</code> / tree <code>{html.escape(args.candidate_tree)}</code>.</p>"
+        f"<p><strong>Before (baseline ddb36494):</strong> {html.escape(json.dumps(before_counts, ensure_ascii=False))}</p>"
+        f"<p><strong>After final reassessment:</strong> {html.escape(json.dumps(after_counts, ensure_ascii=False))}</p>"
+        f"<p><strong>Closed during final remediation:</strong> {html.escape(', '.join(ba['closed_during_final_remediation']))}</p>"
+        "<table><thead><tr>" + "".join(f"<th>{html.escape(c)}</th>" for c in ba_fields)
+        + "</tr></thead><tbody>"
+        + "".join("<tr>" + "".join(f"<td>{html.escape(str(row.get(c, '')))}</td>" for c in ba_fields) + "</tr>" for row in ba_rows)
+        + "</tbody></table></body></html>")
+    (args.out_dir / "Requirements_Closure_Before_After_20261220.html").write_text(
+        ba_html, encoding="utf-8", newline="\n")
     print(json.dumps({"rows": len(register["rows"]),
+                      "previous_counts": before_counts,
+                      "current_counts": after_counts,
+                      "closed_during_final_remediation": ba["closed_during_final_remediation"],
                       "classifications": sorted({r["classification"] for r in register["rows"]})},
                      indent=2))
     return 0

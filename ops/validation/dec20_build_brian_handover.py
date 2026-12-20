@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA = "DEC20_BRIAN_HANDOVER_PACKAGE_BUILD_V1"
+SCHEMA = "DEC20_BRIAN_FINAL_HANDOVER_PACKAGE_BUILD_V1"
 REPO_COPY_DIRS = ("src", "ops", "tests", "db", "specs")
 IGNORE_NAMES = {".git", ".venv", "venv", "__pycache__", ".pytest_cache",
                 "build", "dist", ".mypy_cache", ".ruff_cache"}
@@ -162,6 +162,7 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
     # 01 Requirements and closure.
     req_dir = "01_Brian_Requirements_and_Closure"
     for rel in [
+        "docs/operations/DEC20_FINAL_REMEDIATION_AND_CLOSURE_20261220.md",
         "docs/operations/DEC20_COMPLETE_HANDOVER_AND_CLOSURE_20261220.md",
         "docs/operations/DEC28_FINAL_READINESS_AND_COMMITMENT_CLOSURE_20261228.md",
         "docs/operations/DEC28_BRIAN_PACKAGE_RECONCILIATION_20261228.md",
@@ -178,6 +179,12 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
             copy_file(src, root, f"{req_dir}/{src.name}")
     copy_file(ev / "dec20_materials_search.json", root,
               f"{req_dir}/dec20_materials_search_20261220.json")
+    copy_file(repo / "docs/operations/evidence/dec20_final_materials_search_20261220.json", root,
+              f"{req_dir}/dec20_final_materials_search_20261220.json")
+    copy_file(repo / "docs/operations/DEC20_RUNNER_INCIDENT_ROOT_CAUSE_AND_REMEDIATION_20261220.md", root,
+              f"{req_dir}/DEC20_RUNNER_INCIDENT_ROOT_CAUSE_AND_REMEDIATION_20261220.md")
+    copy_file(repo / "docs/operations/DEC20_RUNNER_REMEDIATION_AND_ROLLBACK_PROCEDURE_20261220.md", root,
+              f"{req_dir}/DEC20_RUNNER_REMEDIATION_AND_ROLLBACK_PROCEDURE_20261220.md")
     # Original Brian materials.
     orig = f"{req_dir}/original_materials"
     copy_tree(increment, root, f"{orig}/SEND_TO_JOEL_Brazzy365_Research_Increment_15_Dec_2026")
@@ -293,6 +300,11 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
         (ev / "rehearsals/private_operational_journey.json", "private_operational_journey.json"),
         (ev / "rehearsals/automated_acquisition_rehearsal.json", "automated_acquisition_rehearsal.json"),
         (ev / "production_halt_readonly.json", "production_halt_readonly_20261220.json"),
+        (repo / "docs/operations/evidence/dec20_runner_incident_evidence_20261220.json", "runner_incident_evidence_20261220.json"),
+        (repo / "docs/operations/evidence/dec20_runner_attempt_summary_20261220.json", "runner_attempt_log_summary_20261220.json"),
+        (repo / "docs/operations/evidence/dec20_runner_354fb3ce_runtime_20261220.jsonl", "runner_incident_logs/354fb3ce_runtime_20261220.jsonl"),
+        (repo / "docs/operations/evidence/dec20_runner_354fb3ce_build_20261220.jsonl", "runner_incident_logs/354fb3ce_build_20261220.jsonl"),
+        (repo / "docs/operations/evidence/dec20_runner_d800deb6_runtime_20261220.jsonl", "runner_incident_logs/d800deb6_runtime_20261220.jsonl"),
         (repo / "docs/operations/evidence/dec28_isolated_rehearsals_20261228.json", "dec28_isolated_rehearsals_20261228.json"),
         (repo / "docs/operations/evidence/dec28_c48_private_cycle_readiness_20261228.json", "dec28_c48_private_cycle_readiness_20261228.json"),
         (repo / "docs/operations/evidence/dec28_c72_hosted_acceptance_preflight_20261228.json", "dec28_c72_hosted_acceptance_preflight_20261228.json"),
@@ -321,6 +333,8 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
         ev / "dec28_ao.json",
     ]:
         copy_file(src, root, f"{d}/{src.name}")
+    copy_file(repo / "docs/operations/DEC20_JANUARY_2027_OPERATING_PLAN_20261220.md", root,
+              f"{d}/January_2027_Operating_Plan.md")
 
     # 09 Source code and patches.
     st = "09_Source_Code_and_Patches"
@@ -335,6 +349,7 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
         f"candidate_commit={args.candidate_commit}",
         f"candidate_tree={args.candidate_tree}",
         f"branch={args.branch}",
+        f"previous_final_handover_candidate=ddb364949e7fca7b68a1cd3bf6a7bcffd1269aec",
         f"base_review_candidate=d8269ec2ecdb1ed4000b2136ab25fff5fea55430",
         f"implementation_commit=833959383e3fc3df86c1ed590a089888a1791153",
         f"implementation_tree=b7f303300b96628d38c4bd553a8ba34f6d2451db",
@@ -423,6 +438,45 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
     copy_file(root / req_dir / "Requirements_Traceability_Matrix.html",
               root, f"{req_dir}/Requirements_Traceability_Matrix_offline.html")
 
+    # Original eight-requirement reconciliation (A-H).
+    subprocess.run([sys.executable, str(repo / "ops/validation/dec20_original_eight_reconciliation.py"),
+                    "--candidate-commit", args.candidate_commit,
+                    "--candidate-tree", args.candidate_tree,
+                    "--out-dir", str(root / req_dir)], check=True)
+    render_pdf(root / req_dir / "Original_Eight_Requirements_Reconciliation.html",
+               root / req_dir / "Original_Eight_Requirements_Reconciliation.pdf",
+               chrome, args.pdf_profile_dir)
+
+    # Runner incident root-cause and remediation procedure HTML/PDF from genuine Railway logs/evidence.
+    subprocess.run([sys.executable, str(repo / "ops/validation/dec20_runner_incident_report.py"),
+                    "--evidence-json", str(repo / "docs/operations/evidence/dec20_runner_incident_evidence_20261220.json"),
+                    "--root-cause-md", str(repo / "docs/operations/DEC20_RUNNER_INCIDENT_ROOT_CAUSE_AND_REMEDIATION_20261220.md"),
+                    "--remediation-md", str(repo / "docs/operations/DEC20_RUNNER_REMEDIATION_AND_ROLLBACK_PROCEDURE_20261220.md"),
+                    "--candidate-commit", args.candidate_commit,
+                    "--candidate-tree", args.candidate_tree,
+                    "--out-dir", str(root / "07_Operational_Acceptance")], check=True)
+    render_pdf(root / "07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.html",
+               root / "07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.pdf",
+               chrome, args.pdf_profile_dir)
+    render_pdf(root / "07_Operational_Acceptance/Runner_Remediation_and_Rollback_Procedure.html",
+               root / "07_Operational_Acceptance/Runner_Remediation_and_Rollback_Procedure.pdf",
+               chrome, args.pdf_profile_dir)
+
+    # Integrated arm inventory over packaged historical evidence.
+    subprocess.run([sys.executable, str(repo / "ops/validation/dec20_integrated_arm_inventory.py"),
+                    "--package-root", str(root),
+                    "--out-dir", str(root / "02_Integrated_Predictive_Performance")], check=True)
+    render_pdf(root / "02_Integrated_Predictive_Performance/Integrated_Performance_Arm_Inventory.html",
+               root / "02_Integrated_Predictive_Performance/Integrated_Performance_Arm_Inventory.pdf",
+               chrome, args.pdf_profile_dir)
+    # Final automated reassessment evidence.
+    reassess_out = root / req_dir / "dec20_final_reassessment_20261220.json"
+    subprocess.run([sys.executable, str(repo / "ops/validation/dec20_final_reassessment.py"),
+                    "--repo-root", str(repo),
+                    "--candidate-commit", args.candidate_commit,
+                    "--candidate-tree", args.candidate_tree,
+                    "--out-json", str(reassess_out)], check=True)
+
     # Generate readable reports and client message.
     p06_summary = read_json(ev / "fixture_exports/dec20_fixture_level_export_summary.json")
     manager = read_json(repo / "docs/research/evidence/dec28_manager_scientific_acceptance_20261228.json")
@@ -435,6 +489,14 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
     journey = read_json(ev / "rehearsals/private_operational_journey.json")
     acquisition = read_json(ev / "rehearsals/automated_acquisition_rehearsal.json")
     materials = read_json(ev / "dec20_materials_search.json")
+    incident = read_json(repo / "docs/operations/evidence/dec20_runner_incident_evidence_20261220.json")
+    final_reassess = read_json(reassess_out)
+    eight = read_json(root / req_dir / "Original_Eight_Requirements_Reconciliation.json")
+    incident_failed = incident["failed_attempts_since_last_success"]
+    eight_counts_text = "; ".join(f"{k}: {v}" for k, v in sorted(eight["counts"].items()))
+    closed_ids_text = ", ".join(final_reassess["closed_during_final_remediation"])
+    before_counts_text = "; ".join(f"{k}: {v}" for k, v in sorted(final_reassess["matrix_before_counts"].items()))
+    after_counts_text = "; ".join(f"{k}: {v}" for k, v in sorted(final_reassess["matrix_after_counts"].items()))
 
     cand = p06_summary["p06_integrated"]["manager_candidate"]
     mgr_c = p06_summary["p06_integrated"]["manager"]
@@ -452,38 +514,50 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
                 f"<td>{item['manager_research_candidate_after']['selected']} / {item['manager_research_candidate_after']['accuracy']:.4f}</td>"
                 f"<td>{item['manager_v1_added_correct']} / {item['manager_v1_added_graded']}</td></tr>")
     exec_body = f"""
-<header><div class="small" style="color:#d9f3ff;font-weight:700;letter-spacing:.08em;text-transform:uppercase">BRAZZY365 — CLIENT TECHNICAL HANDOVER</div>
-<h1>Complete Technical Handover — 20 December 2026</h1>
-<p>Actual execution date 20 December 2026. Production remains <code>ff810f04...</code> under HALT. PR #459 and previously accepted immutable evidence are preserved.</p></header>
-<div class="ok"><strong>Executive status.</strong> The integrated system, predictive research, fixture/bookmaker conversion accounting, operational rehearsals, January readiness and exact-candidate engineering acceptance are consolidated into this self-contained package. External authorities and missing historical inputs remain precisely listed in section 12.</div>
+<header><div class="small" style="color:#d9f3ff;font-weight:700;letter-spacing:.08em;text-transform:uppercase">BRAZZY365 — FINAL CLIENT TECHNICAL HANDOVER</div>
+<h1>Final Technical Handover — 20 December 2026</h1>
+<p>Actual execution date 20 December 2026. Production remains <code>ff810f04...</code> under HALT. The prior 1,728-file baseline package and PR #459 are preserved; this final version adds the August runner incident investigation, requirement reassessment, updated evidence and independent acceptance.</p></header>
+<div class="ok"><strong>Executive status.</strong> The integrated research, engineering, operational acceptance and client evidence are substantially strengthened and consolidated into this self-contained offline package. All eight of Brian's original requirement areas and all 30 tracked requirements now have a current reconciliation and classification. Local engineering and historical research are complete for available evidence; the remaining items are specific external authorities/account actions or genuinely missing historical source records. No production action was performed.</div>
+<h2>What changed and why Brian can have confidence</h2>
+<ul>
+<li><strong>Predictive performance and Manager research:</strong> P06 fixed roster 681 / 675 eligible / 624 completed reconciled. Original Manager 82/128 = 64.06%; fixed A1 historical research arm 201/275 = 73.09%; raw A1/A2 fallback 213/290 = 73.45%; frozen enhanced Manager candidate 193/257 = 75.10% at 40.74% coverage (later block 55/73 = 75.34%; equal-coverage top-275 beats fixed A1 73.15% and fallback 73.93%); Manager + selective A2 192/252 = 76.19% at 40.15% coverage. All results are historical/retrospective research, not promoted and not prospective validation. Supportive out-of-time operational cohort is 27/34 = 79.41%.</li>
+<li><strong>Arm inventory and missing-arm honesty:</strong> a new integrated arm inventory covers original system, A1, A2, A3, fallback, original Manager, frozen enhanced Manager, selective A2 Manager, Model Picks, Elo, hybrid and bookmaker baselines with exact denominators, cutoffs and calibration. Corrected-A1 identical cutoff, original P06 Elo ratings, original-time bookmaker probabilities and Model Picks executable prices are explicitly unavailable; hybrid exists only on the distinct prior 656/599 population. Nothing was fabricated or tuned on the final evaluation period.</li>
+<li><strong>A2/A3:</strong> all eight A2 configurations and the earlier-only 48-policy selective gate reproduced (67/81 recovered, 39/63 = 61.90%, Manager candidate 271 selected/252 graded/192 correct = 76.19%). A3 607/613 discrepancy explained by six late-lock fixtures; conditional shadow rules use 62/87 fixtures and lower Manager candidate accuracy to 74.5–74.6%, so A3 remains shadow-only and is not promoted.</li>
+<li><strong>Conversion and commercial boundary:</strong> 1,260/1,260 snapshot rows mapped; 86 aggregate attempts; 632 raw rows; 20 fixtures with raw/47 without; 0 pre-start defects; 1 post-start unmatched; 7 BET decisions published/settled; 0 retained delivery receipts (unavailable, not zero); volume 1 -> 1; 0 original-time executable price pairs. Commercial infrastructure verified synthetically; genuine ROI is <code>null</code>/unavailable and P08 remains 0/300.</li>
+<li><strong>Operational workflow:</strong> fresh isolated synthetic rehearsals verify publication exactly once, delivery 1 message/0 duplicates after simulated failure/retry, settlement replay first=1/second=0, pending-to-captured automated acquisition, and refusal of one-sided, suspended, expired and HALT bypasses. These are explicitly synthetic, not genuine external delivery. Failure matrix now includes the provider malformed-envelope runner scenario.</li>
+<li><strong>January/AO preparation:</strong> local contract verified (first eligible 2027-01-04, qualifying Jan10–16 separate BO3, main draw BO5, 13 rehearsal scenarios, lucky-loser draw-diff blocker preserved). Operating plan is validated complete locally; unactivated prospective protocol is version-bound and hashed. Official 2027 rulebook/entries/draws/order of play/get_draw entitlement/provider rights and hosted/private delivery remain external.</li>
+<li><strong>Runner incident:</strong> investigated with actual Railway deployment/runtime logs. Production <code>tennis-live-runner</code> is an hourly cron batch job. Its latest deployments failed closed with exit 2 because API-Tennis <code>get_fixtures</code> returned HTTP 200 JSON with <code>success</code> missing and a one-item <code>result</code> list object; 38 observed hourly deployments / 114 slates failed since the last successful prediction run 3588 finalized 2026-12-18T22:04:54Z (~39h16m gap at observation). No OOM, DB, lock, build or schema failure was found; the app correctly rejected the nonconforming response and did not fabricate fixtures/predictions. Dashboard remains SUCCESS/RUNNING on <code>ff810f04</code>. A diagnostic-only candidate enhancement classifies list-wrapped provider errors safely without relaxing fail-closed validation; exact deployment/rollback procedure is prepared but <strong>not executed</strong> pending written authority and provider account resolution.</li>
+<li><strong>Requirements closure:</strong> before/after matrix shows 8 VERIFIED COMPLETE -> 11, 4 IMPLEMENTED — ACCEPTANCE PENDING -> 1 (only C7 operator accounting disposition), 4 RESEARCH COMPLETE — NOT PROMOTED unchanged, 6 BLOCKED BY EXTERNAL AUTHORIZATION unchanged, 8 BLOCKED BY MISSING SOURCE EVIDENCE unchanged, 0 FAILED ACCEPTANCE. Closed in this execution: <strong>{closed_ids_text}</strong> (local rehearsal/plan/protocol deliverables; genuine hosted/live/activated use remains external).</li>
+</ul>
 <h2>Baseline and production protection</h2>
 <table><tr><th>Item</th><th>Value</th></tr>
-<tr><td>Review branch / candidate</td><td><code>{html.escape(args.branch)}</code> / <code>{args.candidate_commit}</code> / tree <code>{args.candidate_tree}</code></td></tr>
-<tr><td>Last integrated review candidate</td><td><code>d8269ec2...</code> / tree <code>bd74feb3...</code></td></tr>
-<tr><td>Implementation revision</td><td><code>83395938...</code> / tree <code>b7f30330...</code></td></tr>
-<tr><td>Accepted immutable / PR #459 head</td><td><code>9abac65f...</code> / <code>41ab5936...</code></td></tr>
+<tr><td>Final review branch / candidate</td><td><code>{html.escape(args.branch)}</code> / <code>{args.candidate_commit}</code> / tree <code>{args.candidate_tree}</code></td></tr>
+<tr><td>Prior verified baseline candidate</td><td><code>ddb364949e7fca7b68a1cd3bf6a7bcffd1269aec</code> / tree <code>6b6c447a2e8d6529305f1fba1ab25b9fffb9134e</code> (1,728 files; preserved)</td></tr>
+<tr><td>Last integrated review candidate / implementation</td><td><code>d8269ec2...</code> / <code>83395938...</code></td></tr>
+<tr><td>Accepted immutable / PR #459 head</td><td><code>9abac65f...</code> / <code>41ab5936...</code>; PR #459 unchanged open draft</td></tr>
 <tr><td>Production revision / HALT</td><td><code>ff810f04...</code>; HALT {prod['database']['halt_event_count']} / ENABLE {prod['database']['enable_event_count']}; published decisions {prod['database']['published_decisions']}</td></tr>
-<tr><td>Fresh read-only observation</td><td><code>{prod['observed_at_utc']}</code>; 69 public tables; forward tables all 0; services on ff810f04</td></tr></table>
-<h2>Integrated predictive performance — 675 eligible / 624 completed</h2>
+<tr><td>Fresh read-only observation</td><td><code>{prod['observed_at_utc']}</code>; {prod['database']['public_table_count']} public tables; forward tables all 0; transaction_read_only <code>{prod['database']['transaction_read_only']}</code></td></tr>
+<tr><td>Current service health</td><td>Dashboard SUCCESS/RUNNING on ff810f04; runner latest hourly cron deployment CRASHED after fail-closed exit 2 (documented incident; not concealed)</td></tr></table>
+<h2>Integrated predictive performance — 675 eligible / 624 completed (historical research)</h2>
 <table><tr><th>Arm</th><th>Selected / coverage</th><th>Graded / correct</th><th>Accuracy</th></tr>
 <tr><td>Original Manager v1</td><td>{mgr_c['selected']} / 20.44%</td><td>{mgr_c['graded']} / {mgr_c['correct']}</td><td>{mgr_c['correct']/mgr_c['graded']:.2%}</td></tr>
-<tr><td>Fixed A1 threshold</td><td>{fixed['selected']} / 43.56%</td><td>{fixed['graded']} / {fixed['correct']}</td><td>{fixed['correct']/fixed['graded']:.2%}</td></tr>
+<tr><td>Fixed A1 threshold (historical research arm, not corrected production A1)</td><td>{fixed['selected']} / 43.56%</td><td>{fixed['graded']} / {fixed['correct']}</td><td>{fixed['correct']/fixed['graded']:.2%}</td></tr>
 <tr><td>Raw A1/A2 fallback</td><td>{fallback['selected']} / 46.07%</td><td>{fallback['graded']} / {fallback['correct']}</td><td>{fallback['correct']/fallback['graded']:.2%}</td></tr>
-<tr><td><strong>Frozen research Manager candidate</strong></td><td><strong>{cand['selected']} / 40.74%</strong></td><td><strong>{cand['graded']} / {cand['correct']}</strong></td><td><strong>{cand['correct']/cand['graded']:.2%}</strong></td></tr></table>
-<p class="small">Manifest SHA-256 <code>{manager['frozen_manifest']['manifest_sha256']}</code>. Prospective protocol <code>{manager['prospective_protocol']['protocol_sha256']}</code> status <code>{manager['prospective_protocol']['status']}</code>, boundary 2027-01-04. Historical/retrospective research only; not promoted and not commercial performance.</p>
-<h2>Agent 2 and Agent 3 reconciliation</h2>
-<p><strong>A2:</strong> all 8 availability configurations reproduced; earlier-only 48-policy selective gate ({html.escape(str(selected_policy))}) admits {a2_all['recovered_fixtures']} recovered fixtures with {a2_all['recovered_correct']}/{a2_all['recovered_completed']} correct ({a2_all['recovered_accuracy']:.2%}); Manager candidate becomes {a2_all['manager_candidate']['selected']} selected, {a2_all['manager_candidate']['correct']}/{a2_all['manager_candidate']['graded']} = {a2_all['manager_candidate']['accuracy']:.2%}. Original predictions preserved; production A2 unchanged.</p>
-<p><strong>A3:</strong> 607 vs 613 reconciled to six excluded late-lock fixtures. Three predeclared conditional rules improve matched-subset Brier/log loss but reduce Manager candidate accuracy; no defensible Manager improvement. A3 remains shadow-only; production A3 unchanged.</p>
-<h2>Operational conversion and commercial boundary</h2>
-<p>1,260/1,260 snapshot rows mapped; 86 aggregate ledger attempts; 632 raw rows; 20 fixtures with raw observations and 47 without (4 attempt-not-proven / 43 never-selected-not-proof); 0 pre-start parsing defects; 1 post-start unmatched fixture; 7 BET decisions published and settled; 0 retained delivery receipts (unavailable, not zero); qualified volume 1 -> 1; 0 original-time executable price pairs. Commercial evaluation infrastructure is verified on synthetic fixtures only; genuine ROI is <code>null</code>/unavailable and P08 remains 0/300.</p>
-<h2>Operational acceptance and January readiness</h2>
-<p>Fresh isolated synthetic rehearsals: private journey published exactly once, delivered once with zero duplicates, settled once, and refused one-sided/suspended/expired/HALT bypasses; automated acquisition pending->captured->BET->delivered->settled/reported 1/1/1. These are synthetic, not genuine external delivery. AO 2027 local readiness: first eligible 2027-01-04, qualifying Jan 10–16 separate BO3, main draw BO5, 13 rehearsal scenarios passed/as expected; 2027 rulebook/entries/draws/order of play/get_draw entitlement/provider rights/hosted delivery remain external.</p>
-<h2>Brian materials reconciliation</h2>
-<p>December 15 research increment and <code>START_HERE.html</code> located and hash-verified (430/430 declared files; START_HERE SHA-256 <code>d7e3ab1a...</code>). Complete handover ZIP, combined operational repair patch and <code>02_Implementation_and_Research</code> remain missing in searched scopes; implementation equivalents are hashed and preserved.</p>
+<tr><td><strong>Frozen enhanced Manager research candidate</strong></td><td><strong>{cand['selected']} / 40.74%</strong></td><td><strong>{cand['graded']} / {cand['correct']}</strong></td><td><strong>{cand['correct']/cand['graded']:.2%}</strong></td></tr>
+<tr><td>Manager + selective A2 (retrospective reconstruction)</td><td>{a2_all['manager_candidate']['selected']} / {a2_all['manager_candidate']['coverage']:.2%}</td><td>{a2_all['manager_candidate']['graded']} / {a2_all['manager_candidate']['correct']}</td><td>{a2_all['manager_candidate']['accuracy']:.2%}</td></tr></table>
+<p class="small">Frozen manifest SHA-256 <code>{manager['frozen_manifest']['manifest_sha256']}</code>. Prospective protocol <code>{manager['prospective_protocol']['protocol_sha256']}</code> status <code>{manager['prospective_protocol']['status']}</code>, boundary 2027-01-04. Historical/retrospective research only; not promoted and not commercial performance.</p>
+<h2>Original eight requirements and updated 30-requirement closure</h2>
+<p><strong>Original eight (A–H):</strong> {html.escape(eight_counts_text)}. Each row in <a href="../01_Brian_Requirements_and_Closure/Original_Eight_Requirements_Reconciliation.html">Original Eight Requirements Reconciliation</a> records original requirement/date, implementation, supporting research, source files, tests, operational evidence, exact archive location, limitations and classification.</p>
+<p><strong>30-requirement before/after:</strong> before — {html.escape(before_counts_text)}. After — {html.escape(after_counts_text)}. Closed during this execution: {html.escape(closed_ids_text)}. See <a href="../01_Brian_Requirements_and_Closure/Requirements_Closure_Before_After_20261220.html">Before/After Closure Matrix</a> and <a href="../01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.html">full Traceability Matrix</a>.</p>
+<h2>Runner incident — substantiated finding and current status</h2>
+<div class="warn"><strong>Disclosure:</strong> HALT preservation did not mean the runner was healthy. The hourly runner has been failing every hour since 2026-12-19T00:02Z: {incident_failed['observed_failed_hourly_deployments']} failed deployment attempts and {incident_failed['failed_slate_requests']} failed slate requests in observed logs; no successful prediction run after run 3588 finalized 2026-12-18T22:04:54Z; gap {incident_failed['gap_minutes_at_observation']} minutes at observation. All failed runs had exit code {incident['runtime_exit_reason']['exit_code']}, reason <code>{incident['runtime_exit_reason']['terminal_reason']}</code>, because API-Tennis returned HTTP 200 with <code>success={incident['provider_failure_shape']['success']}</code>, <code>result=LIST</code> length 1 object items 1. Build, database connect, lock and schema preflight succeeded; no OOM/traceback/timeout found. The app correctly failed closed; no fixtures, predictions or publications were invented. Dashboard remains healthy on ff810f04; production PostgreSQL HALT 1 / ENABLE 0 and 610 published decisions unchanged. Remediation is <strong>prepared, not executed</strong>; provider account resolution and written deployment/rollback authority are required.</div>
+<p>Evidence: <a href="../07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.pdf">Runner Incident Root Cause Report</a>, <a href="../07_Operational_Acceptance/Runner_Remediation_and_Rollback_Procedure.pdf">Remediation and Rollback Procedure</a>, sanitized runtime/build JSONL logs and structured incident evidence in <code>07_Operational_Acceptance/</code>. No provider API request, production deployment, restart, migration, spend or credential change was made during this investigation.</p>
+<h2>Brian materials reconciliation and final bounded search</h2>
+<p>December 15 research increment and <code>START_HERE.html</code> remain located and hash-verified (430/430 declared files). Final bounded search inspected 281,035 files and 83 ZIP archives across authorized roots, including Downloads, Desktop, Documents, OneDrive, C:\\Work, previous development directories and private evidence folders: zero original complete handover ZIP, zero combined repair patch and zero <code>02_Implementation_and_Research</code> directory or ZIP member were located. Historical November/December capsules and the authorized retained 135134 bookmaker packet were reviewed; they are later-composite/distinct-population or unqualified evidence and do not substitute for original-time executable P06 prices or P08 competitor ledger. See <a href="../01_Brian_Requirements_and_Closure/dec20_final_materials_search_20261220.json">Final Bounded Search JSON</a>.</p>
 <h2>Remaining external dependencies</h2>
-<p>See <a href="../12_Remaining_External_Dependencies/Remaining_External_Dependencies.html">Remaining External Dependencies</a>: C48 written fixture/supplier/budget/window and publication decision; C72 hosted window, migrations, independent backup custody and second-party restore; P08 competitor ledger 0/300; AO 2027 rulebook/draws/order of play/get_draw/provider rights; missing original P06 A2 request bytes, executable original-time prices, corrected-A1 identical cutoff, Elo ratings, bookmaker probabilities, request/response keys and delivery receipts; credential rotation and C7/C24 operator dispositions.</p>
+<p>See <a href="../12_Remaining_External_Dependencies/Remaining_External_Dependencies.html">Remaining External Dependencies</a>: runner API-Tennis account/provider resolution and written diagnostic deployment/rollback authority; C48 written fixture/supplier/traffic/budget/window and dated HALT/publication decision + independent receipt custodian; C72 hosted window, migrations 0030-0032, independent backup custody/second-party restore and credential rotation; P08 competitor 300-fixture ledger; AO 2027 rulebook/entries/draws/order of play/get_draw/provider rights; missing original historical inputs (P06 A2 request bytes, original-time executable prices, corrected-A1 identical cutoff, original Elo ratings, bookmaker probabilities, request/response keys, delivery receipts); C7/C24 operator dispositions; prospective protocol owner approval/external attestation before any activation.</p>
 <h2>Package navigation</h2>
-<p class="nav"><a href="../START_HERE.html">START_HERE</a> <a href="../01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.html">Requirements matrix</a> <a href="../10_Test_Results_and_CI/dec20-full-postgresql-junit.xml">Full PostgreSQL JUnit</a> <a href="../11_Reproduction_Instructions/README.html">Reproduction</a> <a href="../SHA256_MANIFEST.txt">SHA-256 manifest</a></p>
+<p class="nav"><a href="../START_HERE.html">START_HERE</a> <a href="../01_Brian_Requirements_and_Closure/Original_Eight_Requirements_Reconciliation.html">Original 8 requirements</a> <a href="../01_Brian_Requirements_and_Closure/Requirements_Closure_Before_After_20261220.html">Before/after matrix</a> <a href="../02_Integrated_Predictive_Performance/Integrated_Performance_Arm_Inventory.html">Arm inventory</a> <a href="../07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.pdf">Runner incident</a> <a href="../10_Test_Results_and_CI/dec20-full-postgresql-junit.xml">Full PostgreSQL JUnit</a> <a href="../11_Reproduction_Instructions/README.html">Reproduction</a> <a href="../SHA256_MANIFEST.txt">SHA-256 manifest</a></p>
 """
     write_text(root, f"{exec_dir}/Executive_Progress_Report.html",
                html_page("Brazzy365 Executive Progress Report — 2026-12-20", exec_body))
@@ -492,27 +566,28 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
                chrome, args.pdf_profile_dir)
 
     tech_body = f"""
-<header><h1>Brazzy365 — Detailed Technical Evidence Report</h1><p>20 December 2026 · Candidate <code>{args.candidate_commit}</code> / tree <code>{args.candidate_tree}</code> · Branch <code>{html.escape(args.branch)}</code></p></header>
-<div class="box">This report explains the evidence in the archive and its classification boundaries. Historical and retrospective research is not prospective validation; synthetic isolated rehearsals are not genuine external delivery; missing evidence is not zero or proven unavailability.</div>
+<header><h1>Brazzy365 — Detailed Technical Evidence Report (Final)</h1><p>20 December 2026 · Candidate <code>{args.candidate_commit}</code> / tree <code>{args.candidate_tree}</code> · Branch <code>{html.escape(args.branch)}</code></p></header>
+<div class="box">This report explains the evidence in the archive and its classification boundaries. Historical and retrospective research is not prospective validation; synthetic isolated rehearsals are not genuine external delivery; missing evidence is not zero or proven unavailability. The final package preserves the 1,728-file baseline structure and adds the runner incident investigation, final requirement reassessment, expanded evidence and updated acceptance.</div>
 <h2>1. Requirements and source reconciliation</h2>
-<p>See <a href="../01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.html">Requirements Traceability Matrix</a> for every Brian requirement with source/date, implementation status, files, commit/tree, test/research/operational evidence, dependencies, acceptance criteria and closure classification. Original December 15 research increment materials are in <code>01_Brian_Requirements_and_Closure/original_materials/</code> with manifest verification recorded in <code>dec20_materials_search_20261220.json</code>.</p>
+<p>See <a href="../01_Brian_Requirements_and_Closure/Original_Eight_Requirements_Reconciliation.html">Original Eight Requirements Reconciliation</a>, <a href="../01_Brian_Requirements_and_Closure/Requirements_Closure_Before_After_20261220.html">Before/After Closure Matrix</a> and <a href="../01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.html">30-Requirement Traceability Matrix</a>. Before: {html.escape(before_counts_text)}. After: {html.escape(after_counts_text)}. Closed in this execution: {html.escape(closed_ids_text)}. Original December 15 research increment materials are in <code>01_Brian_Requirements_and_Closure/original_materials/</code>; the increment manifest 430/430 verified; final bounded search over 281,035 files and 83 ZIPs found no complete handover ZIP, combined patch or Implementation directory by path or ZIP member name.</p>
 <h2>2. Integrated predictive performance and Manager scientific acceptance</h2>
-<p>Source inputs: P06 roster/issues/grades with SHA-256 <code>01e85039...</code>, <code>53283010...</code>, <code>d360f2ba...</code>. Population: 681 roster, 675 eligible after 30-minute screen (6 late locks), 624 completed. Original Manager 82/128 = 64.06%; fixed A1 201/275 = 73.09%; raw fallback 213/290 = 73.45%; frozen candidate 193/257 = 75.10% at 40.74% coverage (Wilson 0.6947–0.7999). Later block 55/73 = 75.34%. Equal-coverage top-275: candidate 75.10% vs fixed A1 73.15% vs fallback 73.93%. Frozen config coefficients (0.7859524435561616, 0.3828800022542088), floor 0.636272, ridge L2=1.0, six-decimal quantization; manifest <code>667c4edd...</code>; protocol <code>09376b91...</code> PREPARED_NOT_ACTIVATED, boundary 2027-01-04.</p>
-<p>Fresh reproduction on 2026-12-20 matched committed evidence. Full fixture-level rows are in <code>02_Integrated_Predictive_Performance/p06_integrated_comparison_fixtures.csv</code> and frozen research files in <code>03_Manager_Frozen_Research/</code>.</p>
+<p>Source inputs: P06 roster/issues/grades SHA-256 <code>01e85039...</code>, <code>53283010...</code>, <code>d360f2ba...</code>. Population: 681 roster, 675 eligible after 30-minute screen (6 late locks), 624 completed. Original Manager 82/128 = 64.06%; fixed A1 historical research arm 201/275 = 73.09% (not automatically corrected production A1); raw fallback 213/290 = 73.45%; frozen enhanced Manager candidate 193/257 = 75.10% at 40.74% coverage (Wilson 0.6947–0.7999; later 55/73 = 75.34%); Manager + selective A2 192/252 = 76.19% at 40.15% coverage. Equal-coverage top-275: candidate 75.10% vs fixed A1 73.15% vs fallback 73.93%; OOT operational cohort 27/34 = 79.41% supportive only. Frozen config coefficients (0.7859524435561616, 0.3828800022542088), floor 0.636272, L2=1.0, six-decimal quantization; manifest <code>667c4edd...</code>; protocol <code>09376b91...</code> PREPARED_NOT_ACTIVATED, boundary 2027-01-04.</p>
+<p>The new <a href="../02_Integrated_Predictive_Performance/Integrated_Performance_Arm_Inventory.html">Integrated Performance Arm Inventory</a> lists every requested arm with exact denominators, cutoffs, coverage, accuracy, probability quality/calibration, evidence files and explicit unavailable reason. Corrected-A1 identical-cutoff, original P06 Elo ratings, original-time bookmaker probabilities and Model Picks executable prices are unavailable; hybrid is available only on distinct prior 656/599 population; later composites are not original-time comparators. No new fitting/tuning was done on the final period.</p>
 <h2>3. Agent 2 and Agent 3 research</h2>
-<p>A2: original P06 A2 521 issued / 154 abstained; retrospective reconstruction 133,889 history rows, 680/681 status/reason match; all 8 variants reproduced; 48-policy development-only gate selected min_matches=1/service=50/return=50/confidence=0.55/no spread/no agreement; 67/81 admitted, 39/63 = 61.90%, Manager candidate 271 selected / 252 graded / 192 correct = 76.19%. P06 A2 original request bytes absent; not original-time recovery. A3: 613 full vs 607 eligible insufficient-support explained by six late-lock fixtures; 3 conditional rules x 2 soft-network variants use 62/87 fixtures; Brier/log-loss improve on matched subset but Manager candidate accuracy declines to 74.50–74.60%; A3 remains shadow-only. Fixture-level CSVs are included.</p>
-<h2>4. Fixture and bookmaker conversion</h2>
-<p>See <a href="../05_Fixture_and_Bookmaker_Conversion/dec28_operational_evidence_audit_20261228.json">operational evidence audit</a> and fixture ledger CSVs. All 1,260 normalized snapshot rows have valid mapping provenance; 86 request-ledger attempts are aggregate-only and not fixture-linkable by timestamps; 632 raw rows have response IDs and 0 request IDs; 20/47 raw/missing fixture split; 47 missing split 4 acquisition-attempt-not-proven / 43 never-selected-not-proof; 0 pre-start defects; 1 post-start unmatched fixture. Seven BET decisions are published and settled; retained delivery rows 0 (unavailable, not zero); qualified volume 1 -> 1 and 0 original-time executable price pairs. The original 67-roster CSV bytes are absent; deterministic reconstruction receipt records expected original hash and reconstructed hash.</p>
-<h2>5. Commercial evaluation</h2>
-<p>ROI/units/P&L/drawdown/streaks/odds bins/periods/execution-settlement reconciliation/competitor comparison implemented and tested on controlled synthetic fixtures. Genuine P06 commercial status <code>{comm['genuine_p06_commercial_status']['status']}</code> with all metrics null; P08 0/300.</p>
-<h2>6. Operational acceptance and failure scenarios</h2>
-<p>Fresh synthetic isolated receipts in <code>07_Operational_Acceptance/</code>. Private journey: publication idempotent, delivery 1 message/0 duplicates after simulated failure/retry, settlement first=1/second=0; one-sided, other-side-suspended, expired and HALT all refused with published rows remaining 1. Automated acquisition: pending cycle 1, captured pair cycle 2, BET at 2.05, publication 1, delivery states PENDING/DELIVERY_UNCERTAIN/DELIVERED 1 message/0 duplicates, settlement first=1/second=0, reporting 1/1/1. Failure-scenario matrix links CI test cases and receipts for provider timeout/empty response/stale price/one-sided/suspended/expired/delivery failure/duplicates/restart/settlement replay/HALT.</p>
+<p>A2: original P06 A2 521 issued / 154 abstained; retrospective reconstruction 133,889 history rows, 680/681 status/reason match; all 8 variants reproduced; 48-policy development-only gate selected min_matches=1/service=50/return=50/confidence=0.55/no spread/no agreement; 67/81 admitted, 39/63 = 61.90%; Manager candidate 271 selected / 252 graded / 192 correct = 76.19%. P06 A2 original request bytes absent; not original-time recovery. A3: 613 full vs 607 eligible insufficient-support explained by six late-lock fixtures; 3 conditional rules x 2 soft-network variants use 62/87 fixtures; matched-subset Brier/log-loss improve slightly but Manager candidate accuracy declines to 74.50–74.60%; A3 remains shadow-only and production unchanged. Fixture-level CSVs included.</p>
+<h2>4. Fixture and bookmaker conversion / commercial boundary</h2>
+<p>See <a href="../05_Fixture_and_Bookmaker_Conversion/dec28_operational_evidence_audit_20261228.json">operational evidence audit</a> and fixture ledger CSVs. 1,260/1,260 normalized snapshot rows mapped; 86 aggregate request-ledger attempts not fixture-linkable by timestamps; 632 raw rows with response IDs and 0 request IDs; 20/47 raw-missing fixture split (4 acquisition-attempt-not-proven / 43 never-selected-not-proof); 0 pre-start defects; 1 post-start unmatched; 7 BET decisions published/settled; retained delivery rows 0 (unavailable, not zero); qualified volume 1 -> 1; 0 original-time executable price pairs. Original 67-roster CSV bytes absent; deterministic reconstruction receipt records expected original hash and reconstructed hash. Commercial evaluation infrastructure verified on synthetic controls; genuine P06 status <code>{comm['genuine_p06_commercial_status']['status']}</code> with ROI null; P08 0/300. No reconstructed/closing prices used for ROI.</p>
+<h2>5. Operational acceptance and failure scenarios</h2>
+<p>Fresh synthetic isolated receipts in <code>07_Operational_Acceptance/</code>: private journey publication idempotent, delivery 1 message/0 duplicates after simulated failure/retry, settlement first=1/second=0; one-sided/other-side-suspended/expired/HALT refused; automated acquisition pending cycle 1 -> captured pair cycle 2 -> BET 2.05 -> published -> delivered states PENDING/DELIVERY_UNCERTAIN/DELIVERED 1 message/0 duplicates -> settled/reporting 1/1/1. All synthetic only. Failure-scenario matrix covers provider timeout, empty response, stale price, one-sided, suspended, expired, delivery failure, duplicate message, worker restart, settlement replay, HALT enforcement and the new <strong>provider_envelope_anomaly</strong> runner regression; all passed from actual final CI JUnit + receipts.</p>
+<h2>6. Runner incident root cause and remediation status</h2>
+<p>Actual Railway deployment/runtime logs were retrieved read-only. <code>tennis-live-runner</code> is an hourly cron batch job (<code>cronSchedule=0 * * * *</code>, <code>restartPolicyType=NEVER</code>, start command <code>production_batch --days 3</code>) on <code>ff810f04</code>. Target incident deployment <code>354fb3ce-bf07-4b50-8907-ab83c1f17d37</code> (created 12:03:11Z) built, started, connected to PostgreSQL, acquired the lock and passed schema preflight with publication control HALT, then exited code {incident['runtime_exit_reason']['exit_code']} / <code>{incident['runtime_exit_reason']['terminal_reason']}</code> because all three API-Tennis <code>get_fixtures</code> slates returned HTTP 200 with <code>envelope=OBJECT success={incident['provider_failure_shape']['success']} result=LIST result_length=1 object_items=1 invalid_items=0</code>. {incident_failed['observed_failed_hourly_deployments']} consecutive hourly deployments ({incident_failed['failed_slate_requests']} failed slates) failed since the last successful run 3588 finalized 2026-12-18T22:04:54.923663Z; gap {incident_failed['gap_minutes_at_observation']} minutes at observation; three pending result fixtures (135243/135244/135245) remain provider-not-reobserved. No OOM, traceback, timeout, DB/lock/build/preflight failure found; same code succeeded before the first failure. Dashboard remains SUCCESS/RUNNING on ff810f04; HALT 1/ENABLE 0, 610 published decisions, forward tables all 0, 69 tables. Root cause of exit 2 is the external nonconforming provider envelope; exact provider-side account/contract cause cannot be established from redacted logs without an authorized account/provider check (no supplier call made).</p>
+<p>Isolated candidate change: <code>api_tennis_failure_category()</code> now inspects a bounded list-wrapped error/message/code object/string with the same allowlisted categories and secret redaction; it does not relax <code>success==1</code>, retry, failover or alter production policy/schema. Tests: <code>test_live_transport.py</code>, <code>test_runner_incident_provider_envelope.py</code>. Remediation/rollback procedure prepared with exact candidate commit/tree, commands, preconditions, expected impact, stop conditions and rollback target <code>ff810f04</code>; <strong>not executed</strong>. See <a href="../07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.pdf">Runner Incident Root Cause PDF</a> and <a href="../07_Operational_Acceptance/Runner_Remediation_and_Rollback_Procedure.pdf">Remediation and Rollback Procedure PDF</a> with sanitized JSONL logs and attempt summary.</p>
 <h2>7. C48, C72 and production HALT</h2>
-<p>C48 preflight template blocked, synthetic control passes, live cycle unauthorized. C72 hosted validator fail-closed, procedure prepared, no production mutation. Fresh production read-only observation <code>{prod['observed_at_utc']}</code>: HALT 1/ENABLE 0, 610 published decisions unchanged, 69 tables, forward tables all 0, services on ff810f04.</p>
+<p>C48 preflight template blocked, synthetic control passes, live cycle unauthorized. C72 hosted validator fail-closed, procedure prepared, no production mutation. Fresh read-only observation <code>{prod['observed_at_utc']}</code>: HALT 1/ENABLE 0, 610 published decisions unchanged, 69 tables, forward tables all 0, transaction_read_only <code>{prod['database']['transaction_read_only']}</code>; dashboard remains on ff810f04; runner hourly cron fails closed as documented. Production remediation (runner or hosted) requires separate written authority.</p>
 <h2>8. Australian Open 2027 readiness</h2>
-<p>See <code>08_Australian_Open_Readiness/January_2027_Operating_Plan.html</code> and AO audit JSON. First eligible 2027-01-04; qualifying Jan10–16 separate BO3 not forecast-enabled; main draw BO5; 13 scenarios pass/as expected with lucky-loser draw-diff blocker retained; settlement WON/LOST/VOID/CANCELLED; no universal January penalty; WTA out of existing scope. External inputs remain blocked.</p>
+<p>See <code>08_Australian_Open_Readiness/January_2027_Operating_Plan.html</code> / <code>.md</code> and AO audit JSON. Local contract verified: first eligible 2027-01-04; qualifying Jan10–16 separate BO3 not forecast-enabled; main draw BO5; 13 scenarios pass/as expected with lucky-loser draw-diff blocker retained; settlement WON/LOST/VOID/CANCELLED; no universal January penalty; WTA out of scope. Final reassessment confirms the plan covers ingestion, draw changes, identity, acquisition, cutoffs, Model Picks, delivery, settlement, reporting, monitoring, incident/rollback, supplier budget and prospective monitoring. Genuine 2027 official inputs, provider rights/entitlement, hosted/private delivery, backup custody and any prospective activation remain external; genuine launch is not claimed fully ready.</p>
 <h2>9. Engineering acceptance and package verification</h2>
-<p>Exact-candidate CI artifacts (JUnit XML/logs/wheel) are in <code>10_Test_Results_and_CI/</code> and wheel in <code>09_Source_Code_and_Patches/</code>. Independent archive verifier checks manifest, links, structured files, PDFs, wheel, required files, secrets and classification index; final package acceptance report is returned with delivery. Reproduction instructions and script are in <code>11_Reproduction_Instructions/</code>.</p>
+<p>Exact-candidate CI artifacts (six jobs: full PostgreSQL, isolated SCRAM, offline research, focused lifecycle, Chromium dashboard, installed wheel) are in <code>10_Test_Results_and_CI/</code> and wheel in <code>09_Source_Code_and_Patches/</code>. Candidate source/tests and patches are in <code>09_Source_Code_and_Patches/</code>. Independent archive verifier checks manifest, offline links, structured JSON/JSONL/CSV/XML, PDF structure/visual pages, wheel integrity, required files, secret scan including nested ZIP archives, classification index, reproduction and post-reproduction integrity; final acceptance report returned alongside ZIP. Reproduction script reruns Manager candidate, complete comparison, P06 ledger, AO/C48/C72 local audits, arm inventory, incident report, fixture aggregate checks and evidence hash checks; extracted-archive source is not mutated.</p>
 """
     write_text(root, f"{exec_dir}/Detailed_Technical_Evidence_Report.html",
                html_page("Brazzy365 Detailed Technical Evidence Report — 2026-12-20", tech_body))
@@ -521,20 +596,24 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
                chrome, args.pdf_profile_dir)
 
     # Client-facing message (not sent automatically).
-    client_message = f"""Brian — we completed the December 20 technical closure work on `review/dec20-complete-handover` from the last integrated review candidate `d8269ec2`, preserving PR #459 and previously accepted immutable evidence. Production remains `ff810f04...` under HALT: fresh read-only verification on {prod['observed_at_utc']} showed HALT 1 / ENABLE 0, 610 published decisions unchanged, 69 public tables, all five forward tables empty, and runner/dashboard still on `ff810f04`.
+    client_message = f"""Brian — here is the consolidated update since your last detailed request, prepared for Joel’s review and not sent automatically. We have continued directly through the December 20 handover and completed the final remediation, reassessment and verification round on branch `review/dec20-final-remediation-20261220` (candidate `{args.candidate_commit[:12]}...`, tree `{args.candidate_tree[:12]}...`), while preserving the previous 1,728-file handover and PR #459. We recognise the Christmas timing and the January launch objective; the work below is designed to remove engineering uncertainty now so the remaining external decisions are short, explicit and not buried in technical noise. Production remains on `ff810f04...` under HALT (fresh read-only check `{prod['observed_at_utc']}`: HALT 1 / ENABLE 0, 610 published decisions unchanged, 69 public tables, all five forward tables empty). No production deployment, migration, restart, publication, supplier traffic, spend, credential rotation, policy promotion or study activation was performed.
 
-Integrated predictive performance remains consistent on 681 roster / 675 eligible / 624 completed fixtures: original Manager 82/128 = 64.06%, fixed A1 201/275 = 73.09%, raw A1/A2 fallback 213/290 = 73.45%, and the frozen research Manager candidate 193/257 = 75.10% at 40.74% coverage (Wilson 0.695–0.800; later block 55/73 = 75.34%; equal-coverage top-275 candidate beats fixed A1 73.15% and fallback 73.93%). The frozen manifest/protocol hashes and leakage/multiplicity audit are verified; no policy is promoted and no independent prospective validation is claimed.
+**Substantial progress since your last detailed request**
+- **Integrated predictive performance:** on the fixed P06 population (681 roster / 675 eligible / 624 completed), original Manager is 82/128 = 64.06%, fixed A1 historical research arm 201/275 = 73.09%, A1/A2 fallback 213/290 = 73.45%, frozen enhanced Manager candidate 193/257 = 75.10% at 40.74% coverage (later block 55/73 = 75.34%; equal-coverage top-275 beats fixed A1 73.15% and fallback 73.93%), and Manager + selective A2 192/252 = 76.19% at 40.15% coverage. Supportive out-of-time operational cohort is 27/34 = 79.41%. The fixed A1 arm is labelled a historical research arm, not corrected production A1 performance. New arm-by-arm inventory includes exact denominators, cutoffs, calibration and explicit unavailable comparisons; no threshold was tuned on the final period and no policy is promoted.
+- **A2 and A3:** all eight A2 availability variants and the earlier-only 48-policy selective gate reproduce exactly (67/81 recovered, 39/63 = 61.90%; Manager candidate 271 selected / 252 graded / 192 correct = 76.19%; original predictions preserved). A3 607-vs-613 discrepancy is explained by six late-lock fixtures; three predeclared conditional/ESS shadow rules improve matched-subset probability loss slightly but reduce Manager candidate accuracy to 74.5–74.6%, so A3 stays shadow/research only and production A2/A3 are unchanged.
+- **Acquisition, selection conversion and commercial evidence:** fixture-level ledgers and accounting are complete for retained history: 1,260/1,260 snapshot rows mapped, 86 aggregate acquisition attempts, 632 raw observations, 20 fixtures with raw observations and 47 without (4 attempt-not-proven, 43 never-selected-not-proof), zero pre-start defects, one post-start unmatched fixture, seven published and settled BET decisions, zero retained delivery receipts (unavailable, not zero), qualified volume unchanged at 1 and zero original-time executable price pairs. Commercial evaluation infrastructure is tested on controlled synthetic fixtures; genuine ROI remains null/unavailable and P08 remains 0/300. We have not substituted closing or reconstructed prices.
+- **Operational workflow and January readiness:** fresh isolated PostgreSQL rehearsals again show idempotent publication, delivery with one message/zero duplicates after simulated failure, settlement replay first=1/second=0, pending-to-captured automated acquisition, and refusal of one-sided, suspended, expired and HALT-bypass attempts; these receipts are explicitly synthetic, not genuine external delivery. January local readiness is verified (first eligible 4 January, qualifying 10–16 January separate BO3, main draw BO5, 13 rehearsal scenarios, lucky-loser draw-diff blocker retained), and the operating plan and unactivated prospective protocol are complete and hashed. Official 2027 rulebook/entries/draws/order of play, `get_draw` entitlement, provider rights, hosted delivery and independent receipts remain external; we are not claiming the Australian Open launch is fully ready.
+- **Requirements closure:** the final before/after 30-requirement matrix moves VERIFIED COMPLETE from 8 to 11 and IMPLEMENTED — ACCEPTANCE PENDING from 4 to 1 (only C7 operator accounting disposition). Closed in this round as local engineering/verification deliverables: P09 private AO rehearsal, AO 2027 operating plan, and the unactivated prospective protocol. Research complete—not promoted remains 4; external-authorization blockers 6; missing-source-evidence blockers 8; zero FAILED ACCEPTANCE. Brian’s original eight requirement areas A–H are reconciled separately in the package with implementation, research, source, tests, operational evidence, archive locations and remaining limitations.
 
-A2: all eight availability variants and the earlier-only 48-policy selective gate reproduced exactly. The selected policy admits 67/81 recovered fixtures (39/63 correct = 61.90%) and moves the Manager research candidate to 271 selected / 252 graded / 192 correct = 76.19%; original predictions are preserved and production A2 is unchanged. A3: the 607 vs 613 insufficient-support discrepancy is fully explained by six late-lock fixtures; three predeclared conditional/ESS rules improve matched-subset probability loss but reduce Manager candidate accuracy to 74.5–74.6%, so A3 remains shadow/research only.
+**Runner incident — full, honest disclosure**
+During the final investigation we established that the production `tennis-live-runner` hourly cron job has been unhealthy even though HALT protected publication. Using actual Railway deployment/runtime logs, the service is an hourly batch job (`restartPolicyType=NEVER`) that runs `production_batch --days 3`. The incident deployment you identified (`354fb3ce...`) built, started, connected to PostgreSQL, acquired the production lock and passed schema preflight with HALT, then exited with code 2 / `LIVE_FAILURE` because API-Tennis `get_fixtures` returned HTTP 200 JSON with `success` missing and a one-item `result` list object on all three slates. We confirmed **38 consecutive failed hourly deployments / 114 failed slate requests** since the last successful prediction run 3588 finalized 2026-12-18T22:04:54Z (about 39 hours 16 minutes gap at observation). No OOM, traceback, timeout, database, lock, build or schema failure was found; the same code succeeded before the first failure. The application correctly failed closed and did not invent fixtures, prices, predictions or publications. The current latest runner deployment `d800deb6...` (13:01Z) shows `CRASHED` for the same exit-2 reason; the dashboard remains `SUCCESS`/`RUNNING` on `ff810f04`, and production PostgreSQL remains on HALT 1 / ENABLE 0 with 610 published decisions and zero forward rows. Three pending result fixtures (135243/135244/135245) remain provider-not-reobserved.
 
-Operational conversion now has fixture-level ledgers and complete mapping/request accounting: 1,260/1,260 snapshot rows mapped, 86 aggregate request attempts, 632 raw observations, 20 fixtures with raw observations and 47 without (4 acquisition-attempt-not-proven, 43 never-selected-not-proof), zero pre-start parsing defects, one post-start unmatched fixture, seven published and settled BET decisions, zero retained delivery receipts (unavailable, not zero), qualified volume unchanged at 1 with zero original-time executable prices. Commercial evaluation infrastructure is verified on controlled synthetic fixtures, while genuine ROI remains null/unavailable and P08 remains 0/300.
+We prepared a **diagnostic-only** engineering correction in the review branch: it safely classifies wrapped list error objects (auth/quota/plan if present) without logging provider text or relaxing fail-closed validation, with targeted regression tests. It does not fix the upstream API-Tennis response by itself. We did **not** deploy or restart production. The exact remediation and rollback procedure is in the package, but requires written operator authorization and Brian/account-holder resolution of the API-Tennis account/plan/provider response (for example via the provider account dashboard/support, without unauthorized API traffic). Until then the hourly cron will continue failing closed, which is safe for publication under HALT but not acceptable as a healthy runner. This is disclosed as an open incident, not billed as resolved.
 
-Operational rehearsals were re-executed on disposable PostgreSQL: the complete private journey and automated acquisition path passed with idempotent publication, delivery (1 message, 0 duplicates) and settlement, and explicit refusal of one-sided, suspended, expired and HALT bypasses. These receipts are explicitly synthetic, not genuine external delivery. C48 preflight/validator and C72 hosted acceptance procedures remain prepared and fail-closed; no live cycle or hosted mutation was authorized or performed. AO 2027 local readiness is verified (first eligible 4 January, qualifying 10–16 January, 13 rehearsal scenarios), while the 2027 rulebook, official entries/draws/order of play, get_draw entitlement, provider rights and hosted delivery remain external.
+**Evidence package and next decisions**
+The attached final offline ZIP contains the updated executive and detailed technical reports, original eight-requirement reconciliation, before/after 30-requirement matrix, integrated arm inventory, fixture-level research/conversion evidence, A2/A3 research, commercial boundary, operational receipts, runner incident logs/root-cause and remediation/rollback procedure, January plan, exact source/patches, all six final CI artifacts and wheel, reproduction script, dependency register and this message. It was independently extracted and verified (manifest, offline links, structured files, PDFs, wheel, secret scan including nested archives, classification, reproduction and post-reproduction integrity). Our final bounded search across 281,035 files and 83 ZIP archives also confirms the original complete handover ZIP, combined repair patch and `02_Implementation_and_Research` bytes remain absent; the December 15 research increment and all 430 files remain preserved and verified, and implementation equivalents are clearly distinguished from possession of those original bytes.
 
-We also located and hash-verified the missing December 15 research increment and START_HERE.html on this workspace (430/430 manifest files verified). The separate complete handover ZIP, combined operational repair patch and `02_Implementation_and_Research` directory remain absent from searched scopes; stronger verified implementation equivalents are preserved and clearly distinguished from possession of those bytes.
-
-All available engineering, research reproduction, fixture-level exports, operational receipts, exact-candidate CI evidence (full PostgreSQL, SCRAM, Chromium, offline research, installed wheel) and source patches are consolidated in the attached ZIP, which was independently extracted and verified. The only remaining blockers are external authorizations or missing source evidence listed in the remaining-dependency register; no production action is requested without the specific approvals.
-"""
+The remaining items are not hidden engineering gaps: they are written authorizations or genuinely missing source/account facts listed in section 12 of the package. Immediate practical steps: (1) Brian/account holder to check the API-Tennis account/plan/provider state and decide whether to authorize the diagnostic runner deployment under the prepared procedure; (2) Joel/operator to authorize a bounded runner remediation window or confirm keep-HALT/no-deploy; (3) Brian to provide/confirm C48 authority and independent receipt custodian, C72 hosted window/independent backup custody with Joel, P08 competitor evidence or disposition, AO 2027 official inputs/provider rights, and any original-time price/receipt records or missing December 15 companion bytes if still intended. We have not exaggerated readiness, prospective accuracy or profitability; the historical evidence is strong and reproducible, the operational controls fail closed, and the remaining path is explicit. Thank you for your patience over the Christmas period — we are retaining ownership and will not send or deploy anything without the specific approvals."""
     write_text(root, f"{exec_dir}/Client_Message_to_Brian.md", client_message)
     write_text(root, f"{exec_dir}/Client_Message_to_Brian.html", html_page(
         "Client Message to Brian — 2026-12-20",
@@ -551,6 +630,8 @@ All available engineering, research reproduction, fixture-level exports, operati
             {"owner": "Brian / product owner", "id": "DEC15-COMPLETE-HANDOVER", "requirement": "Missing Brazzy365_Joel_Complete_Handover_15_Dec_2026.zip, Combined_Operational_Repair_5e571335.patch (expected SHA-256 40686876...), 02_Implementation_and_Research directory, if still intended.", "blocked_work": "Reconciliation of original complete handover bytes/patch.", "resolution": "Supply original bytes; verify hashes; equivalents already recorded."},
             {"owner": "Brian / product owner", "id": "AO-2027-EXTERNAL", "requirement": "2027 edition-specific AO rulebook or documented carry-forward decision; official entry lists/draws/order of play; get_draw entitlement/budget decision; provider rights confirmation.", "blocked_work": "Genuine January 2027 draw/fixture ingestion and forecast readiness.", "resolution": "Supply/confirm before 2027-01-04 and Jan10 gates; one budgeted get_draw probe only if authorized."},
             {"owner": "Brian / product owner", "id": "MISSING-HISTORICAL-INPUTS", "requirement": "Original P06 A2 request bytes, original-time executable two-sided prices/settlement, corrected-A1 identical-cutoff snapshot, original Elo ratings, original-time bookmaker probabilities, per-fixture request/response keys and individual delivery receipts.", "blocked_work": "Original-time A2 recovery, corrected-A1/Elo/bookmaker/Model Picks comparisons, genuine commercial ROI, complete C24/P01-P05 closure.", "resolution": "Supply authorized original records/custody; unavailable remains null/unknown."},
+            {"owner": "Brian / account holder", "id": "RUNNER-API-TENNIS-ACCOUNT", "requirement": "Investigate and resolve the API-Tennis account/plan/contract/provider response issue evidenced by HTTP 200 envelopes with success missing and one-item result lists; use account/provider dashboard or support without unauthorized API traffic, or authorize a bounded diagnostic probe with written ceiling.", "blocked_work": "Hourly tennis-live-runner batch recovery; exact provider-side cause and category classification.", "resolution": "Brian/account holder confirms account/entitlement/quota/contract state and records outcome; then decide whether to deploy the diagnostic-only candidate under separate written authority."},
+            {"owner": "Joel / operator + Brian", "id": "RUNNER-REMEDIATION-DEPLOY", "requirement": "Written authorization naming tennis-live-runner, exact candidate commit/tree, production environment, HALT preserved, no dashboard change/migration, rollback target ff810f04d725fe7c98ddf246c6e847ad29778d84, operator and window.", "blocked_work": "Diagnostic-only runner remediation and rollback proof; current hourly cron continues failing closed.", "resolution": "Follow Runner_Remediation_and_Rollback_Procedure.pdf only after account resolution and written authority; verify next cron cycles and rollback on any stop condition."},
             {"owner": "Joel / operator", "id": "C72-AUTHORITY", "requirement": "Written hosted maintenance window naming exact candidate artifact, migrations 0030-0032, services tennis-live-runner and tennis-dashboard, rollback target ff810f04.", "blocked_work": "Hosted deployment/restart/migration/rollback acceptance.", "resolution": "Populate C72 manifest, run fail-closed preflight, execute exact 7-step procedure under authority."},
             {"owner": "Joel / operator", "id": "INDEPENDENT-BACKUP-CUSTODY", "requirement": "Independent off-host backup produced by non-deploying party, separate key custodian, second-party isolated PostgreSQL 18 restore (69 tables/48 sequences/HALT parity) and signed receipt.", "blocked_work": "C72 independent backup/restore gate.", "resolution": "Arrange separate custodians and execute isolated restore evidence."},
             {"owner": "Joel / operator", "id": "CREDENTIAL-ROTATION", "requirement": "Two named operators, maintenance window, off-host snapshot, break-glass path, paused dependents, re-provisioned research role.", "blocked_work": "Production credential rotation (prepared, not executed).", "resolution": "Execute separate authorized procedure; never include credentials in handover."},
@@ -603,7 +684,8 @@ All available engineering, research reproduction, fixture-level exports, operati
 <tr><td>Customer delivery / retries / duplicates</td><td>Private channel only under authority; claim->DELIVERY_UNCERTAIN->DELIVERED idempotent; duplicates suppressed; ambiguous delivery fails closed; no public publication under HALT.</td><td>Isolated journey and ambiguous-delivery tests (synthetic).</td></tr>
 <tr><td>Settlement / reporting / monitoring</td><td>Append-only result observations and settlement corrections; exactly-once settlement; reconcile reporting; monitor HALT/health/failed cycles; incident response and rollback procedures.</td><td>Settlement, outbox, monitoring, C72 procedure tests; independent delivery receipt external.</td></tr>
 <tr><td>Supplier limits / budget</td><td>Existing entitlement only; expected <=6 requests for C48; no new spend without written budget; monthly reserve enforced.</td><td>C48 preflight/budget tests; authorization external.</td></tr>
-<tr><td>Prospective performance monitoring</td><td>Frozen protocol boundary 2027-01-04, 28-day window + 7-day settlement grace, no refit/floor change, external attestation required before activation; currently PREPARED_NOT_ACTIVATED.</td><td>Manager prospective protocol 09376b91...; no observations.</td></tr></table>
+<tr><td>Prospective performance monitoring</td><td>Frozen protocol boundary 2027-01-04, 28-day window + 7-day settlement grace, no refit/floor change, external attestation required before activation; currently PREPARED_NOT_ACTIVATED.</td><td>Manager prospective protocol 09376b91...; no observations.</td></tr>
+<tr><td>Restart / rollback / incident response</td><td>No deployment/migration/restart without written window; HALT preserved through rollback; exact service revision verified; hourly runner failure fails closed and never publishes; remediation/rollback prepared not executed.</td><td>C72 validator; runner incident root-cause/remediation procedure; independent backup custody external.</td></tr></table>
 <h2>3. External gates before genuine January operation</h2>
 <ul><li>Official 2027 edition-specific AO rulebook or documented carry-forward confirmation.</li>
 <li>Official 2027 entry lists, main/qualifying draws and order of play.</li>
@@ -611,10 +693,12 @@ All available engineering, research reproduction, fixture-level exports, operati
 <li>Written provider rights for January data.</li>
 <li>Hosted runner/dashboard window, migrations 0030–0032, rollback and HALT acceptance (C72).</li>
 <li>Independent off-host backup custody with separate key and second-party restore.</li>
-<li>Private delivery channel authority and independent forward receipt/custodian (C48).</li></ul>
+<li>Private delivery channel authority and independent forward receipt/custodian (C48).</li>
+<li>API-Tennis account/provider resolution for the current runner incident; separate written authority for the diagnostic runner deployment if selected.</li>
+<li>Written owner approval and independent external timestamp/attestation for any prospective protocol activation before 2027-01-04.</li></ul>
 <p>Data provenance and detailed checks: <a href="dec28_ao_operational_readiness_20261228.json">AO readiness JSON</a>.
 <a href="AO_2027_JANUARY_READINESS_ACCEPTANCE_20261125.md">AO acceptance report</a>.
-<a href="JANUARY_2027_REHEARSAL_20261127.md">January rehearsal</a>.</p>
+<a href="JANUARY_2027_REHEARSAL_20261127.md">January rehearsal</a>. <a href="January_2027_Operating_Plan.md">Operating plan Markdown</a>. <a href="../07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.pdf">Runner incident report</a>.</p>
 """
     write_text(root, f"{d}/January_2027_Operating_Plan.html",
                html_page("Australian Open January 2027 Operating Plan", jan_body))
@@ -623,26 +707,30 @@ All available engineering, research reproduction, fixture-level exports, operati
                chrome, args.pdf_profile_dir)
 
     # Release readiness checklist.
-    checklist = """# Release readiness checklist — 20 December 2026
+    checklist = """# Release readiness checklist — 20 December 2026 (Final)
 
 | Gate | State | Evidence |
 |---|---|---|
-| Exact candidate branch/commit/tree recorded | PASS | SOURCE_COMMIT.txt, CI artifacts |
-| Exact-candidate offline/focused/full PG/SCRAM/Chromium/wheel CI | PASS if CI run green; see 10_Test_Results_and_CI | JUnit XML/logs/wheel |
+| Exact candidate branch/commit/tree recorded | PASS | SOURCE_COMMIT.txt, exact CI artifacts |
+| Exact-candidate offline/focused/full PG/SCRAM/Chromium/wheel CI | PASS (see final run artifacts) | 10_Test_Results_and_CI |
 | Frozen Manager manifest/protocol/refit/leakage audit | PASS (research; not promoted) | 03_Manager_Frozen_Research |
-| Integrated comparison denominators/fixture exports | PASS | 02_Integrated_Predictive_Performance |
+| Integrated comparison denominators/fixture exports/arm inventory | PASS | 02_Integrated_Predictive_Performance |
 | A2/A3 reproduced with fixture-level outputs | PASS (retrospective; not promoted) | 04_A2_A3_Research |
 | Operational conversion accounting | PASS available; missing keys/receipts labelled | 05_Fixture_and_Bookmaker_Conversion |
 | Commercial infrastructure | PASS synthetic; genuine ROI unavailable/null | 06_Commercial_Evaluation |
-| Isolated synthetic operational rehearsals | PASS (synthetic only) | 07_Operational_Acceptance |
-| Production HALT verification | PASS | 07_Operational_Acceptance/production_halt_readonly_20261220.json |
+| Isolated synthetic operational rehearsals / failure matrix | PASS (synthetic only; 12 scenarios) | 07_Operational_Acceptance |
+| Production HALT and 610-decision preservation | PASS | production_halt_readonly_20261220.json |
+| Dashboard health | PASS — SUCCESS/RUNNING on ff810f04 | runner incident evidence; status observation |
+| Runner hourly cron health | FAILED — 38 failed deployments / 114 slates, exit 2 fail-closed due API-Tennis malformed envelope; remediation prepared not executed | Runner_Incident_Root_Cause_Report.pdf; Runner_Remediation_and_Rollback_Procedure.pdf |
+| Requirements reassessment | PASS — verified 11, research 4, implemented-pending 1, external-auth 6, missing-source 8, failed 0 | Requirements_Closure_Before_After_20261220.html |
+| Original eight requirements A–H reconciled | PASS (classifications and limitations explicit) | Original_Eight_Requirements_Reconciliation.html |
 | C48 private forward fixture/receipt | BLOCKED — written authorization/independent receipt | C48 preflight + dependency register |
 | C72 hosted deployment/restart/rollback | BLOCKED — written hosted window and independent backup custody | C72 preflight + dependency register |
-| AO 2027 official rulebook/draws/order of play/rights | BLOCKED — external inputs | 08_Australian_Open_Readiness |
+| AO 2027 official rulebook/draws/order of play/rights | BLOCKED — external inputs; local plan complete only | 08_Australian_Open_Readiness |
 | P08 competitor 300-fixture evidence | BLOCKED — 0/300 | 06_Commercial_Evaluation + dependency register |
-| Credential rotation / C7 / C24 / missing original inputs | BLOCKED — authority/missing source evidence | 12_Remaining_External_Dependencies |
+| Credential rotation / C7 / C24 / missing original inputs | BLOCKED/PENDING — authority/missing source evidence | 12_Remaining_External_Dependencies |
 
-No production deployment/deployment HALT release is authorized by this package.
+No production deployment, restart, migration, HALT release, publication, supplier spend or policy promotion is authorized by this package. Runner incident remediation requires written authority and provider account resolution.
 """
     write_text(root, f"{exec_dir}/Release_Readiness_Checklist.md", checklist)
     write_text(root, f"{exec_dir}/Release_Readiness_Checklist.html", html_page(
@@ -650,35 +738,40 @@ No production deployment/deployment HALT release is authorized by this package.
         "<header><h1>Release Readiness Checklist</h1></header><pre>" + html.escape(checklist) + "</pre>"))
 
     # Reproduction instructions.
-    repro_readme = """# Reproduction instructions — extracted package
+    repro_readme = """# Reproduction instructions — extracted final package
 
-1. Use Python 3.11+ (no network required for P06 synthesis).
+1. Use Python 3.11+ (no network required).
 2. From the extracted package root run:
    ```
    python 11_Reproduction_Instructions/reproduce_offline.py --out-dir ../reproduction_output
    ```
-   The script uses only the packaged source repository, P06 inputs in
-   `01_Brian_Requirements_and_Closure/original_materials/SEND_TO_JOEL_Brazzy365_Research_Increment_15_Dec_2026/00_Inputs/P06`,
-   and packaged evidence JSONs. It reproduces the Manager candidate, Dec18
-   complete comparison aggregates, AO/C48/C72 local readiness, P06 conversion
-   ledger counts and recomputes aggregate metrics from the included fixture CSVs.
-3. The loopback snapshot-dependent A2/A3/operational scripts and rehearsals
-   require the retained local snapshot/PostgreSQL and are documented in the
-   source scripts under `09_Source_Code_and_Patches/source_repository/ops/validation/`.
-   Those raw private snapshot bytes/databases are not included in the handover
-   archive; their retained outputs and fixture-level ledgers are included and the
-   reconstruction boundary is explicit.
-4. Install and test the candidate wheel:
+   The script uses only the packaged source repository and packaged evidence
+   (P06 inputs, fixture-level CSVs, JSONs, AO/C48/C72 evidence and incident
+   receipts). It reproduces the Manager candidate, Dec18 complete comparison
+   aggregates, P06 conversion ledger counts, AO/C48/C72 local readiness, fixture
+   aggregate metrics, the integrated arm inventory, the runner incident report
+   and matrix/reconciliation consistency checks.
+3. Loopback snapshot-dependent A2/A3/operational scripts and PostgreSQL
+   rehearsals require the retained local snapshot/cluster and are documented in
+   `09_Source_Code_and_Patches/source_repository/ops/validation/`. Raw private
+   snapshot databases are not included; retained outputs and fixture-level
+   ledgers are included with explicit reconstruction boundaries.
+4. Install and inspect the candidate wheel:
    ```
    python -m pip install 09_Source_Code_and_Patches/sports_edge_tennis-0.1.0-py3-none-any.whl
    python -m pip check
    ```
-   Exact runtime pins are in `10_Test_Results_and_CI/` / wheel artifact.
-5. Verify the archive independently:
+   Exact runtime pins and wheel-installed JUnit/log are in `10_Test_Results_and_CI/`.
+5. Verify the archive independently (manifest, links, structured files, PDFs,
+   wheel, required files, secret scan including nested ZIPs, classification):
    ```
    python 09_Source_Code_and_Patches/source_repository/ops/validation/dec20_package_verifier.py \
      --extracted-dir . --report-json ../package_acceptance_report.json --check
    ```
+6. The runner incident evidence is genuine read-only Railway/PostgreSQL log
+   evidence; the remediation procedure is prepared but not executed. No supplier
+   traffic, production deployment/restart/migration/publication/spend is part of
+   reproduction.
 """
     write_text(root, f"{rd}/README.md", repro_readme)
     write_text(root, f"{rd}/README.html", html_page(
@@ -739,7 +832,7 @@ def main(argv=None) -> int:
     p = py("dec22_manager_research_candidate.py", ["--p06-dir", str(p06),
             "--out-json", str(out / "manager.json"), "--out-markdown", str(out / "manager.md"), "--check"])
     check("manager_candidate_reproduction", p.returncode == 0, p.stderr[-400:])
-    mgr = json.loads((out / "manager.json").read_text())
+    mgr = json.loads((out / "manager.json").read_text(encoding='utf-8'))
     cand = mgr["comparators"]["research_manager_evidence_weighted_v1"]["all"]
     check("manager_candidate_values",
           cand["selected"] == 275 and cand["graded_completed"] == 257
@@ -751,7 +844,7 @@ def main(argv=None) -> int:
             "--prior-comparator-json", str(prior), "--crosswalk-json", str(cross),
             "--out-json", str(out / "comparison.json"), "--out-markdown", str(out / "comparison.md"), "--check"])
     check("comparison_reproduction", p.returncode == 0, p.stderr[-400:])
-    comp = json.loads((out / "comparison.json").read_text())
+    comp = json.loads((out / "comparison.json").read_text(encoding='utf-8'))
     check("comparison_population", comp["population"]["eligible"] == 675 and comp["population"]["completed_eligible"] == 624)
     check("comparison_arms",
           comp["comparators"]["actual_manager_v1"]["selection_metrics"]["correct"] == 82
@@ -762,14 +855,14 @@ def main(argv=None) -> int:
             "--out-json", str(out / "p06_ledger.json"), "--out-markdown", str(out / "p06_ledger.md"), "--check"])
     check("p06_ledger_reproduction", p.returncode == 0, p.stderr[-400:])
     if (out / "p06_ledger.json").exists():
-        led = json.loads((out / "p06_ledger.json").read_text())
+        led = json.loads((out / "p06_ledger.json").read_text(encoding='utf-8'))
         check("p06_ledger_counts", led["fixture_rows"] == 681 and led["eligible_rows"] == 675 and not led["checks"])
     # 4. AO / C48 / C72 local audits
     p = py("dec28_ao_readiness_audit.py", ["--out-json", str(out / "ao.json"),
             "--out-markdown", str(out / "ao.md"), "--check"])
     check("ao_readiness_reproduction", p.returncode == 0, p.stderr[-400:])
     if (out / "ao.json").exists():
-        ao = json.loads((out / "ao.json").read_text())
+        ao = json.loads((out / "ao.json").read_text(encoding='utf-8'))
         check("ao_local_scope", ao["first_eligible_date"] == "2027-01-04"
               and ao["capabilities"]["local_rehearsal"]["all_passed"] is True)
     p = py("dec28_c48_private_cycle_readiness.py", ["--candidate-commit", "0"*40,
@@ -820,10 +913,48 @@ def main(argv=None) -> int:
           {"eligible": len(a3rows), "used": len(used)})
     # 6. Compare reproduced evidence hashes with committed evidence.
     check("reproduced_manager_matches_committed",
-          json.loads((out / "manager.json").read_text()) ==
-          json.loads((root / "03_Manager_Frozen_Research" / "dec22_manager_research_candidate_20261222.json").read_text()))
+          json.loads((out / "manager.json").read_text(encoding='utf-8')) ==
+          json.loads((root / "03_Manager_Frozen_Research" / "dec22_manager_research_candidate_20261222.json").read_text(encoding='utf-8')))
+    # 7. Reproduce integrated arm inventory into external output directory.
+    arm_dir = out / "arm_inventory"; arm_dir.mkdir(parents=True, exist_ok=True)
+    p = py("dec20_integrated_arm_inventory.py", ["--package-root", str(root), "--out-dir", str(arm_dir)])
+    check("arm_inventory_reproduction", p.returncode == 0, p.stderr[-400:])
+    if (arm_dir / "Integrated_Performance_Arm_Inventory.json").exists():
+        arm = json.loads((arm_dir / "Integrated_Performance_Arm_Inventory.json").read_text(encoding='utf-8'))
+        packaged_arm = json.loads((root / "02_Integrated_Predictive_Performance/Integrated_Performance_Arm_Inventory.json").read_text(encoding='utf-8'))
+        check("arm_inventory_counts_and_match",
+              arm.get("arm_count") == 17 and arm == packaged_arm,
+              {"arm_count": arm.get("arm_count"), "unavailable": arm.get("unavailable_or_distinct_population_arm_ids")})
+    # 8. Reproduce runner incident report into external output directory.
+    inc_dir = out / "incident"; inc_dir.mkdir(parents=True, exist_ok=True)
+    p = py("dec20_runner_incident_report.py", [
+        "--evidence-json", str(root / "07_Operational_Acceptance/runner_incident_evidence_20261220.json"),
+        "--root-cause-md", str(root / "07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.md"),
+        "--remediation-md", str(root / "07_Operational_Acceptance/Runner_Remediation_and_Rollback_Procedure.md"),
+        "--candidate-commit", "0"*40, "--candidate-tree", "0"*40,
+        "--out-dir", str(inc_dir)])
+    check("runner_incident_report_reproduction", p.returncode == 0 and (inc_dir / "Runner_Incident_Root_Cause_Report.html").exists(), p.stderr[-400:])
+    # 9. Verify final matrices, original eight reconciliation and incident facts.
+    matrix = json.loads((root / "01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.json").read_text(encoding='utf-8'))
+    ba = json.loads((root / "01_Brian_Requirements_and_Closure/Requirements_Closure_Before_After_20261220.json").read_text(encoding='utf-8'))
+    eight = json.loads((root / "01_Brian_Requirements_and_Closure/Original_Eight_Requirements_Reconciliation.json").read_text(encoding='utf-8'))
+    incident = json.loads((root / "07_Operational_Acceptance/runner_incident_evidence_20261220.json").read_text(encoding='utf-8'))
+    failed = incident["failed_attempts_since_last_success"]
+    check("requirements_matrix_counts",
+          len(matrix.get("rows", [])) == 30
+          and ba["current_counts"].get("VERIFIED COMPLETE") == 11
+          and ba["current_counts"].get("IMPLEMENTED — ACCEPTANCE PENDING") == 1
+          and ba["closed_during_final_remediation"] == ["P09", "AO-2027-OPERATING-PLAN", "JAN-4-PROSPECTIVE-PROTOCOL"],
+          {"rows": len(matrix.get("rows", [])), "current": ba.get("current_counts")})
+    check("original_eight_reconciliation", len(eight.get("rows", [])) == 8 and [r["id"] for r in eight["rows"]] == list("ABCDEFGH")
+          and all(r.get("classification") and r.get("archive_locations") for r in eight["rows"]))
+    check("runner_incident_facts", failed["observed_failed_hourly_deployments"] == 38
+          and failed["failed_slate_requests"] == 114
+          and incident["runtime_exit_reason"]["exit_code"] == 2
+          and incident["provider_failure_shape"]["success"] == "MISSING"
+          and incident["database_and_halt_observation"]["publication_control_counts"] == {"HALT": 1})
     receipt["passed"] = not receipt["problems"]
-    (out / "reproduction_receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+    (out / "reproduction_receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({"passed": receipt["passed"], "problems": receipt["problems"],
                       "checks": {k: v["passed"] for k, v in receipt["checks"].items()}}, indent=2))
     return 0 if receipt["passed"] else 2
@@ -835,31 +966,43 @@ if __name__ == "__main__":
 
     # START_HERE navigation.
     start_here = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>BRAZZY365 — Brian Complete Technical Handover — 20 December 2026</title>
+<title>BRAZZY365 — Brian Final Technical Handover — 20 December 2026</title>
 <style>{CSS}</style></head><body><main>
 <header><div class="small" style="color:#d9f3ff;font-weight:700;letter-spacing:.08em;text-transform:uppercase">BRAZZY365 / SPORTS EDGE TENNIS</div>
-<h1>Brian Complete Technical Handover — 20 December 2026</h1>
-<p>Self-contained offline handover. All evidence is inside this archive; GitHub links are provenance only and are not required. Candidate <code>{args.candidate_commit}</code> / tree <code>{args.candidate_tree}</code>. Production <code>ff810f04...</code> remains under HALT.</p></header>
-<div class="ok"><strong>Start here:</strong> read the <a href="00_Executive_Summary/Executive_Progress_Report.pdf">Executive Progress PDF</a> and <a href="00_Executive_Summary/Detailed_Technical_Evidence_Report.pdf">Detailed Technical Evidence PDF</a>, then inspect the <a href="01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.html">requirements traceability matrix</a> and the relevant evidence section below.</div>
+<h1>Brian Final Technical Handover — 20 December 2026</h1>
+<p>Self-contained offline final handover. All evidence is inside this archive; GitHub links are provenance only and are not required. Candidate <code>{args.candidate_commit}</code> / tree <code>{args.candidate_tree}</code>. Production <code>ff810f04...</code> remains under HALT; prior baseline package and PR #459 are preserved.</p></header>
+<div class="ok"><strong>Start here:</strong> read the <a href="00_Executive_Summary/Executive_Progress_Report.pdf">Executive Progress PDF</a> and <a href="00_Executive_Summary/Detailed_Technical_Evidence_Report.pdf">Detailed Technical Evidence PDF</a>. Then use the <a href="01_Brian_Requirements_and_Closure/Original_Eight_Requirements_Reconciliation.html">Original Eight Requirements Reconciliation (A–H)</a> for Brian's original requests and the <a href="01_Brian_Requirements_and_Closure/Requirements_Closure_Before_After_20261220.html">Before/After 30-Requirement Closure Matrix</a> for the full register.</div>
+<div class="warn"><strong>Runner incident disclosure:</strong> the production hourly runner was found unhealthy and failing closed (exit 2) after API-Tennis returned HTTP 200 envelopes with <code>success</code> missing; 38 hourly deployments / 114 slate requests failed since run 3588 finalized 2026-12-18T22:04Z. HALT/publication and dashboard remained safe; no production action was taken. Read the <a href="07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.pdf">Runner Incident Root Cause Report</a> and <a href="07_Operational_Acceptance/Runner_Remediation_and_Rollback_Procedure.pdf">Remediation and Rollback Procedure</a> (prepared, not executed).</div>
+<h2>Brian's original eight requirement areas (direct answers)</h2>
+<table><tr><th>ID</th><th>Original requirement area</th><th>Open first</th><th>Final classification</th></tr>
+<tr><td>A</td><td>Integrated predictive performance / Manager candidate validation</td><td><a href="01_Brian_Requirements_and_Closure/Original_Eight_Requirements_Reconciliation.html">A–H reconciliation</a> · <a href="02_Integrated_Predictive_Performance/Integrated_Performance_Arm_Inventory.pdf">Arm inventory PDF</a></td><td>RESEARCH COMPLETE — NOT PROMOTED</td></tr>
+<tr><td>B</td><td>Manager attribution and optimisation</td><td><a href="03_Manager_Frozen_Research/DEC28_MANAGER_SCIENTIFIC_ACCEPTANCE_20261228.md">Scientific acceptance</a> · <a href="03_Manager_Frozen_Research/dec28_manager_frozen_manifest_20261228.json">Frozen manifest</a></td><td>RESEARCH COMPLETE — NOT PROMOTED</td></tr>
+<tr><td>C</td><td>A2 recovery and A3 contribution</td><td><a href="04_A2_A3_Research/dec28_a2_selective_policy_20261228.json">A2 selective policy</a> · <a href="04_A2_A3_Research/dec28_a3_conditional_and_denominator_20261228.json">A3 audit</a></td><td>RESEARCH COMPLETE — NOT PROMOTED</td></tr>
+<tr><td>D</td><td>Fixture and bookmaker conversion accounting</td><td><a href="05_Fixture_and_Bookmaker_Conversion/dec28_operational_evidence_audit_20261228.json">Operational audit</a> · <a href="05_Fixture_and_Bookmaker_Conversion/operational_fixture_ledger.csv">Fixture ledger CSV</a></td><td>VERIFIED COMPLETE</td></tr>
+<tr><td>E</td><td>Commercial performance and competitor comparison</td><td><a href="06_Commercial_Evaluation/dec28_commercial_evaluation_20261228.json">Commercial JSON</a> · <a href="01_Brian_Requirements_and_Closure/dec20_final_materials_search_20261220.json">Final search</a></td><td>BLOCKED BY MISSING SOURCE EVIDENCE</td></tr>
+<tr><td>F</td><td>Private forward testing and original forecast capture</td><td><a href="07_Operational_Acceptance/dec20_c48_private_cycle_readiness.json">C48 preflight</a> · <a href="07_Operational_Acceptance/private_operational_journey.json">Synthetic private journey</a></td><td>BLOCKED BY EXTERNAL AUTHORIZATION</td></tr>
+<tr><td>G</td><td>Integrated release and Australian Open readiness</td><td><a href="07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.pdf">Runner incident</a> · <a href="08_Australian_Open_Readiness/January_2027_Operating_Plan.pdf">January plan</a> · <a href="10_Test_Results_and_CI/dec20-full-postgresql-junit.xml">Final CI JUnit</a></td><td>BLOCKED BY EXTERNAL AUTHORIZATION</td></tr>
+<tr><td>H</td><td>Commitments, roadmap and consolidated client handover</td><td><a href="01_Brian_Requirements_and_Closure/Requirements_Closure_Before_After_20261220.html">Before/after matrix</a> · <a href="00_Executive_Summary/Client_Message_to_Brian.html">Client message</a></td><td>VERIFIED COMPLETE</td></tr>
+</table>
 <h2>Directory guide</h2>
 <table><tr><th>Section</th><th>Open first</th><th>Contents and classification</th></tr>
-<tr><td><a href="00_Executive_Summary/">00 Executive Summary</a></td><td><a href="00_Executive_Summary/Executive_Progress_Report.pdf">Executive PDF</a> · <a href="00_Executive_Summary/Detailed_Technical_Evidence_Report.pdf">Technical PDF</a> · <a href="00_Executive_Summary/Client_Message_to_Brian.html">Client message</a></td><td>Executive status, client message (not sent), release checklist, key evidence links.</td></tr>
-<tr><td><a href="01_Brian_Requirements_and_Closure/">01 Brian Requirements & Closure</a></td><td><a href="01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.html">Requirements matrix</a> · <a href="01_Brian_Requirements_and_Closure/dec20_materials_search_20261220.json">Materials search</a></td><td>Every P01–P10/C-series/Brian requirement with sources, files, commits, evidence, dependencies and closure classification; original December 15 research increment materials.</td></tr>
-<tr><td><a href="02_Integrated_Predictive_Performance/">02 Integrated Predictive Performance</a></td><td><a href="02_Integrated_Predictive_Performance/DEC18_COMPLETE_PREDICTIVE_PERFORMANCE_20261218.md">Comparison report</a> · <a href="02_Integrated_Predictive_Performance/p06_integrated_comparison_fixtures.csv">Fixture CSV</a></td><td>P06 681/675/624 fixed-eligibility comparison, calibration/uncertainty, prior comparator boundary, fixture-level predictions/grades (historical research).</td></tr>
+<tr><td><a href="00_Executive_Summary/">00 Executive Summary</a></td><td><a href="00_Executive_Summary/Executive_Progress_Report.pdf">Executive PDF</a> · <a href="00_Executive_Summary/Detailed_Technical_Evidence_Report.pdf">Technical PDF</a> · <a href="00_Executive_Summary/Client_Message_to_Brian.html">Client message</a></td><td>Final executive status, nontechnical progress, client message (not sent), release checklist.</td></tr>
+<tr><td><a href="01_Brian_Requirements_and_Closure/">01 Brian Requirements & Closure</a></td><td><a href="01_Brian_Requirements_and_Closure/Original_Eight_Requirements_Reconciliation.html">Original 8 A–H</a> · <a href="01_Brian_Requirements_and_Closure/Requirements_Closure_Before_After_20261220.html">Before/after matrix</a> · <a href="01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.html">30 matrix</a></td><td>Original eight reconciliation, updated 30-requirement matrix, before/after closure, final bounded search, original December 15 research increment materials.</td></tr>
+<tr><td><a href="02_Integrated_Predictive_Performance/">02 Integrated Predictive Performance</a></td><td><a href="02_Integrated_Predictive_Performance/Integrated_Performance_Arm_Inventory.pdf">Arm inventory PDF</a> · <a href="02_Integrated_Predictive_Performance/DEC18_COMPLETE_PREDICTIVE_PERFORMANCE_20261218.md">Comparison report</a> · <a href="02_Integrated_Predictive_Performance/p06_integrated_comparison_fixtures.csv">Fixture CSV</a></td><td>P06 681/675/624 historical comparison, exact denominators/calibration, explicit unavailable arms, fixture-level evidence.</td></tr>
 <tr><td><a href="03_Manager_Frozen_Research/">03 Manager Frozen Research</a></td><td><a href="03_Manager_Frozen_Research/DEC28_MANAGER_SCIENTIFIC_ACCEPTANCE_20261228.md">Scientific acceptance</a> · <a href="03_Manager_Frozen_Research/dec28_manager_frozen_manifest_20261228.json">Frozen manifest</a></td><td>Frozen configuration/manifest/protocol, leakage/multiplicity audit, equal-coverage attribution; not promoted.</td></tr>
-<tr><td><a href="04_A2_A3_Research/">04 A2 & A3 Research</a></td><td><a href="04_A2_A3_Research/dec28_a2_selective_policy_20261228.json">A2 selective JSON</a> · <a href="04_A2_A3_Research/a2_retrospective_variants_fixtures.csv">A2 fixture CSV</a> · <a href="04_A2_A3_Research/a3_conditional_shadow_fixtures.csv">A3 fixture CSV</a></td><td>All 8 A2 variants, 48-policy selective gate, 607/613 denominator reconciliation and 3 conditional A3 rules; retrospective/shadow only.</td></tr>
+<tr><td><a href="04_A2_A3_Research/">04 A2 & A3 Research</a></td><td><a href="04_A2_A3_Research/dec28_a2_selective_policy_20261228.json">A2 selective JSON</a> · <a href="04_A2_A3_Research/a2_retrospective_variants_fixtures.csv">A2 fixture CSV</a> · <a href="04_A2_A3_Research/a3_conditional_shadow_fixtures.csv">A3 fixture CSV</a></td><td>All 8 A2 variants, 48-policy selective gate, 607/613 reconciliation and 3 conditional A3 rules; retrospective/shadow only.</td></tr>
 <tr><td><a href="05_Fixture_and_Bookmaker_Conversion/">05 Fixture & Bookmaker Conversion</a></td><td><a href="05_Fixture_and_Bookmaker_Conversion/dec28_operational_evidence_audit_20261228.json">Operational audit</a> · <a href="05_Fixture_and_Bookmaker_Conversion/operational_fixture_ledger.csv">Operational ledger CSV</a></td><td>Fixture-level P06 and 67-fixture operational ledgers, mapping/request/response accounting, missing-evidence classes, zero executable prices.</td></tr>
-<tr><td><a href="06_Commercial_Evaluation/">06 Commercial Evaluation</a></td><td><a href="06_Commercial_Evaluation/dec28_commercial_evaluation_20261228.json">Commercial JSON</a></td><td>ROI/units/drawdown/streaks/odds/periods/execution/competitor evaluation infrastructure; synthetic demonstration only; genuine ROI null; P08 0/300.</td></tr>
-<tr><td><a href="07_Operational_Acceptance/">07 Operational Acceptance</a></td><td><a href="07_Operational_Acceptance/private_operational_journey.json">Private journey receipt</a> · <a href="07_Operational_Acceptance/automated_acquisition_rehearsal.json">Acquisition receipt</a> · <a href="07_Operational_Acceptance/failure_scenario_matrix.json">Failure matrix</a></td><td>Fresh synthetic isolated receipts, production HALT read-only verification, C48/C72 readiness and procedures, failure scenarios.</td></tr>
-<tr><td><a href="08_Australian_Open_Readiness/">08 Australian Open Readiness</a></td><td><a href="08_Australian_Open_Readiness/January_2027_Operating_Plan.pdf">January Operating Plan PDF</a> · <a href="08_Australian_Open_Readiness/dec28_ao_operational_readiness_20261228.json">AO JSON</a></td><td>Local AO 2027 contract, rehearsal/draw-diff/lifecycle/settlement checks, external dependencies and unactivated prospective boundary.</td></tr>
+<tr><td><a href="06_Commercial_Evaluation/">06 Commercial Evaluation</a></td><td><a href="06_Commercial_Evaluation/dec28_commercial_evaluation_20261228.json">Commercial JSON</a></td><td>ROI/units/drawdown/streaks/odds/periods/execution/competitor infrastructure; synthetic only; genuine ROI null; P08 0/300.</td></tr>
+<tr><td><a href="07_Operational_Acceptance/">07 Operational Acceptance</a></td><td><a href="07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.pdf">Runner incident report</a> · <a href="07_Operational_Acceptance/Runner_Remediation_and_Rollback_Procedure.pdf">Remediation procedure</a> · <a href="07_Operational_Acceptance/failure_scenario_matrix.json">Failure matrix</a></td><td>Genuine runner incident logs/root cause, prepared remediation/rollback, fresh synthetic isolated receipts, production HALT observation, C48/C72 preflights.</td></tr>
+<tr><td><a href="08_Australian_Open_Readiness/">08 Australian Open Readiness</a></td><td><a href="08_Australian_Open_Readiness/January_2027_Operating_Plan.pdf">January Operating Plan PDF</a> · <a href="08_Australian_Open_Readiness/January_2027_Operating_Plan.md">Plan Markdown</a> · <a href="08_Australian_Open_Readiness/dec28_ao_operational_readiness_20261228.json">AO JSON</a></td><td>Local AO 2027 contract, rehearsal/draw-diff/lifecycle/settlement checks, operating plan, external gates and unactivated prospective boundary.</td></tr>
 <tr><td><a href="09_Source_Code_and_Patches/">09 Source Code & Patches</a></td><td><a href="09_Source_Code_and_Patches/SOURCE_COMMIT.txt">Exact commit/tree</a> · <a href="09_Source_Code_and_Patches/sports_edge_tennis-0.1.0-py3-none-any.whl">Candidate wheel</a></td><td>Full source modules, scripts, regression tests, migrations/specs, combined patches and exact-candidate wheel.</td></tr>
-<tr><td><a href="10_Test_Results_and_CI/">10 Test Results & CI</a></td><td><a href="10_Test_Results_and_CI/dec20-full-postgresql-junit.xml">Full PostgreSQL JUnit</a> · <a href="10_Test_Results_and_CI/dec20-isolated-scram-junit.xml">SCRAM JUnit</a> · <a href="10_Test_Results_and_CI/dec20-offline-junit.xml">Offline JUnit</a></td><td>Actual JUnit XML, logs, wheel-installed checks, raw CI artifact provenance.</td></tr>
-<tr><td><a href="11_Reproduction_Instructions/">11 Reproduction Instructions</a></td><td><a href="11_Reproduction_Instructions/README.html">README</a> · <a href="11_Reproduction_Instructions/reproduce_offline.py">reproduce_offline.py</a></td><td>Standalone offline reproduction commands/script and environment notes.</td></tr>
-<tr><td><a href="12_Remaining_External_Dependencies/">12 Remaining External Dependencies</a></td><td><a href="12_Remaining_External_Dependencies/Remaining_External_Dependencies.html">Dependency register</a></td><td>Precise external authorities, missing official inputs and independent-party requirements; no fabricated closure.</td></tr>
+<tr><td><a href="10_Test_Results_and_CI/">10 Test Results & CI</a></td><td><a href="10_Test_Results_and_CI/dec20-full-postgresql-junit.xml">Full PostgreSQL JUnit</a> · <a href="10_Test_Results_and_CI/dec20-offline-junit.xml">Offline JUnit</a> · <a href="10_Test_Results_and_CI/dec20-focused-junit.xml">Lifecycle JUnit</a></td><td>Actual final JUnit XML, logs, wheel-installed checks, raw CI artifact provenance.</td></tr>
+<tr><td><a href="11_Reproduction_Instructions/">11 Reproduction Instructions</a></td><td><a href="11_Reproduction_Instructions/README.html">README</a> · <a href="11_Reproduction_Instructions/reproduce_offline.py">reproduce_offline.py</a></td><td>Standalone offline reproduction script, evidence checks, external output directory, environment notes.</td></tr>
+<tr><td><a href="12_Remaining_External_Dependencies/">12 Remaining External Dependencies</a></td><td><a href="12_Remaining_External_Dependencies/Remaining_External_Dependencies.html">Dependency register</a></td><td>Precise external authorities, runner account/deployment decisions, missing official inputs and independent-party requirements; no fabricated closure.</td></tr>
 </table>
 <h2>Integrity and evidence classification</h2>
-<p>Verify every file with <a href="SHA256_MANIFEST.txt">SHA256_MANIFEST.txt</a>. <a href="EVIDENCE_CLASSIFICATION_INDEX.json">EVIDENCE_CLASSIFICATION_INDEX.json</a> classifies every file as historical research, retrospective reconstruction, synthetic isolated rehearsal, genuine read-only production observation, source/test, CI evidence or external dependency. No synthetic rehearsal is represented as genuine production evidence. No credentials, connection strings or production key files are included.</p>
-<footer class="small">Generated 2026-12-20. Companion PDFs: <a href="00_Executive_Summary/Executive_Progress_Report.pdf">Executive</a>, <a href="00_Executive_Summary/Detailed_Technical_Evidence_Report.pdf">Technical</a>, <a href="01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.pdf">Matrix</a>, <a href="08_Australian_Open_Readiness/January_2027_Operating_Plan.pdf">January Plan</a>.</footer>
+<p>Verify every file with <a href="SHA256_MANIFEST.txt">SHA256_MANIFEST.txt</a>. <a href="EVIDENCE_CLASSIFICATION_INDEX.json">EVIDENCE_CLASSIFICATION_INDEX.json</a> classifies every file as historical research, retrospective reconstruction, synthetic rehearsal, genuine read-only production/runtime log evidence, source/test, CI evidence or external dependency. No synthetic rehearsal is represented as genuine production evidence; runner incident logs are genuine read-only Railway logs and remediation is clearly marked not executed. No credentials, connection strings or production key files are included.</p>
+<footer class="small">Generated 2026-12-20 (Final). Companion PDFs: <a href="00_Executive_Summary/Executive_Progress_Report.pdf">Executive</a>, <a href="00_Executive_Summary/Detailed_Technical_Evidence_Report.pdf">Technical</a>, <a href="01_Brian_Requirements_and_Closure/Original_Eight_Requirements_Reconciliation.pdf">Original 8</a>, <a href="01_Brian_Requirements_and_Closure/Requirements_Traceability_Matrix.pdf">30 Matrix</a>, <a href="02_Integrated_Predictive_Performance/Integrated_Performance_Arm_Inventory.pdf">Arm Inventory</a>, <a href="07_Operational_Acceptance/Runner_Incident_Root_Cause_Report.pdf">Runner Incident</a>, <a href="07_Operational_Acceptance/Runner_Remediation_and_Rollback_Procedure.pdf">Remediation</a>, <a href="08_Australian_Open_Readiness/January_2027_Operating_Plan.pdf">January Plan</a>.</footer>
 </main></body></html>"""
     write_text(root, "START_HERE.html", start_here)
 
@@ -895,8 +1038,10 @@ if __name__ == "__main__":
         elif top == "06_Commercial_Evaluation":
             cls = "COMMERCIAL_INFRASTRUCTURE_OR_UNAVAILABLE_GENUINE_METRICS"
         elif top == "07_Operational_Acceptance":
-            if "production_halt" in rel:
+            if "production_halt" in rel or "runner_incident_evidence" in rel or "runner_attempt_log_summary" in rel or "/runner_incident_logs/" in rel or "Runner_Incident_Root_Cause_Report" in rel:
                 cls = "GENUINE_PRODUCTION_READ_ONLY_OBSERVATION"
+            elif "Runner_Remediation_and_Rollback_Procedure" in rel:
+                cls = "OPERATIONAL_ACCEPTANCE_PROCEDURE_OR_PREFLIGHT"
             elif any(t in rel for t in ("private_operational_journey", "automated_acquisition_rehearsal", "synthetic", "isolated_rehearsal")):
                 cls = "CONTROLLED_SYNTHETIC_ISOLATED_REHEARSAL"
             else:
@@ -976,7 +1121,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--increment-folder", type=Path, required=True)
     parser.add_argument("--candidate-commit", required=True)
     parser.add_argument("--candidate-tree", required=True)
-    parser.add_argument("--branch", default="review/dec20-complete-handover")
+    parser.add_argument("--branch", default="review/dec20-final-remediation-20261220")
     parser.add_argument("--chrome", default=r"C:\Program Files\Google\Chrome\Application\chrome.exe")
     parser.add_argument("--pdf-profile-dir", type=Path, default=Path(r"C:\Users\Miiigs\AppData\Local\Temp\opencode\pdf_profile_dec20"))
     args = parser.parse_args(argv)

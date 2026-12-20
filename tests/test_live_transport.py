@@ -220,6 +220,33 @@ def test_api_tennis_failed_payload_quota_and_unknown_categories(fake_get):
         assert "ACCOUNT_SECRET" not in str(exc_info.value)
 
 
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        ([{"error": "Invalid APIkey LIST_SECRET"}], "AUTH_OR_KEY"),
+        ([{"message": "Daily quota exceeded LIST_SECRET"}], "QUOTA_OR_RATE"),
+        ([{"code": "SUBSCRIPTION_EXPIRED LIST_SECRET"}], "ACCOUNT_OR_PLAN"),
+        ([{"error": "Unidentified server response LIST_SECRET"}], "UNCLASSIFIED"),
+    ],
+)
+def test_api_tennis_list_wrapped_failure_categories_are_bounded_and_secret_safe(
+    fake_get, result, expected
+):
+    # December 20 production runner incident shape: HTTP 200, no success key,
+    # and a one-item result list object. Diagnosis must remain fail-closed.
+    payload = {"result": result}
+    fake_get.response = FakeResponse(json_data=payload)
+    with pytest.raises(TransportError) as exc_info:
+        fetch_api_tennis_fixtures("SECRET_KEY", SLATE, clock=lambda: CLOCK)
+    assert exc_info.value.kind == "PROVIDER_ERROR"
+    assert f"diagnostic={expected}" in str(exc_info.value)
+    assert "envelope=OBJECT success=MISSING result=LIST" in str(exc_info.value)
+    assert "result_length=1 object_items=1 invalid_items=0" in str(exc_info.value)
+    assert "LIST_SECRET" not in str(exc_info.value)
+    assert "SECRET_KEY" not in str(exc_info.value)
+    assert len(fake_get.calls) == 1
+
+
 def test_failed_provider_envelope_categorization_never_promotes_to_failover():
     from sports_edge_tennis.live.provider_failures import classify_provider_failure
     assert classify_provider_failure("PROVIDER_ERROR").failover_eligible is False

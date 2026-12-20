@@ -1,0 +1,4439 @@
+{
+  "classification": "GENUINE_READ_ONLY_RAILWAY_DEPLOYMENT_AND_RUNTIME_LOG_EVIDENCE",
+  "conclusion": {
+    "dashboard_healthy": true,
+    "halt_preserved": true,
+    "incident_confirmed": true,
+    "production_mutated": false,
+    "recommended_remediation_status": "PREPARED_NOT_EXECUTED_REQUIRES_AUTHORIZATION",
+    "runner_healthy": false,
+    "supplier_traffic_issued": false
+  },
+  "current_latest_deployment_at_observation": {
+    "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+    "created_at": "2026-12-20T13:01:48.325Z",
+    "deployment_id": "d800deb6-b827-43bb-a4ce-407b97dab1cf",
+    "deployment_stopped": true,
+    "instance_status": "CRASHED",
+    "status": "CRASHED"
+  },
+  "database_and_halt_observation": {
+    "forward_table_rows": {
+      "forward_delivery_events": 0,
+      "forward_experiment_freezes": 0,
+      "forward_fixture_expectations": 0,
+      "forward_originals": 0,
+      "forward_settlement_events": 0
+    },
+    "latest_completed_run": {
+      "ended_at": "2026-12-18T22:04:54.923669+00:00",
+      "finalized_at": "2026-12-18T22:04:54.923663+00:00",
+      "prediction_run_id": 3588,
+      "started_at": "2026-12-18T22:02:12.396603+00:00"
+    },
+    "latest_ingest_runs": [
+      {
+        "error_summary": "",
+        "finished_at": "2026-12-18T22:04:59.624436+00:00",
+        "ingest_run_id": 144408,
+        "rows_inserted": 1,
+        "rows_rejected": 0,
+        "rows_seen": 1,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_completed_result_refresh",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T22:04:59.357031+00:00",
+        "status": "COMPLETED"
+      },
+      {
+        "error_summary": "",
+        "finished_at": "2026-12-18T22:04:59.586546+00:00",
+        "ingest_run_id": 144407,
+        "rows_inserted": 1,
+        "rows_rejected": 0,
+        "rows_seen": 1,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T22:04:59.357031+00:00",
+        "status": "COMPLETED"
+      },
+      {
+        "error_summary": [
+          {
+            "event_key": "12186235",
+            "reason": "unsupported_event_type",
+            "row_number": 1
+          },
+          {
+            "event_key": "12186236",
+            "reason": "unsupported_event_type",
+            "row_number": 2
+          },
+          {
+            "event_key": "12187197",
+            "reason": "out_of_scope_event_type",
+            "row_number": 3
+          },
+          {
+            "event_key": "12187218",
+            "reason": "out_of_scope_event_type",
+            "row_number": 4
+          },
+          {
+            "event_key": "12187221",
+            "reason": "out_of_scope_event_type",
+            "row_number": 5
+          },
+          {
+            "event_key": "12187235",
+            "reason": "out_of_scope_event_type",
+            "row_number": 6
+          },
+          {
+            "event_key": "12187236",
+            "reason": "out_of_scope_event_type",
+            "row_number": 7
+          },
+          {
+            "event_key": "12187243",
+            "reason": "out_of_scope_event_type",
+            "row_number": 8
+          },
+          {
+            "event_key": "12187244",
+            "reason": "out_of_scope_event_type",
+            "row_number": 9
+          },
+          {
+            "event_key": "12187247",
+            "reason": "out_of_scope_event_type",
+            "row_number": 10
+          },
+          {
+            "event_key": "12187248",
+            "reason": "out_of_scope_event_type",
+            "row_number": 11
+          },
+          {
+            "event_key": "12187249",
+            "reason": "out_of_scope_event_type",
+            "row_number": 12
+          },
+          {
+            "event_key": "12187252",
+            "reason": "out_of_scope_event_type",
+            "row_number": 15
+          },
+          {
+            "event_key": "12187255",
+            "reason": "out_of_scope_event_type",
+            "row_number": 16
+          },
+          {
+            "event_key": "12187257",
+            "reason": "out_of_scope_event_type",
+            "row_number": 18
+          },
+          {
+            "event_key": "12187258",
+            "reason": "out_of_scope_event_type",
+            "row_number": 19
+          },
+          {
+            "event_key": "12187259",
+            "reason": "out_of_scope_event_type",
+            "row_number": 20
+          },
+          {
+            "event_key": "12187260",
+            "reason": "out_of_scope_event_type",
+            "row_number": 21
+          },
+          {
+            "event_key": "12187261",
+            "reason": "out_of_scope_event_type",
+            "row_number": 22
+          },
+          {
+            "event_key": "12187262",
+            "reason": "out_of_scope_event_type",
+            "row_number": 23
+          },
+          {
+            "event_key": "12187263",
+            "reason": "out_of_scope_event_type",
+            "row_number": 24
+          },
+          {
+            "event_key": "12187264",
+            "reason": "out_of_scope_event_type",
+            "row_number": 25
+          },
+          {
+            "event_key": "12187265",
+            "reason": "out_of_scope_event_type",
+            "row_number": 26
+          },
+          {
+            "event_key": "12187266",
+            "reason": "out_of_scope_event_type",
+            "row_number": 27
+          },
+          {
+            "event_key": "12187267",
+            "reason": "out_of_scope_event_type",
+            "row_number": 28
+          }
+        ],
+        "finished_at": "2026-12-18T22:02:12.357556+00:00",
+        "ingest_run_id": 144406,
+        "rows_inserted": 3,
+        "rows_rejected": 25,
+        "rows_seen": 28,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T22:02:10.378603+00:00",
+        "status": "PARTIAL"
+      },
+      {
+        "error_summary": [
+          {
+            "event_key": "12186139",
+            "reason": "unsupported_event_type",
+            "row_number": 1
+          },
+          {
+            "event_key": "12186140",
+            "reason": "unsupported_event_type",
+            "row_number": 2
+          },
+          {
+            "event_key": "12186583",
+            "reason": "out_of_scope_event_type",
+            "row_number": 3
+          },
+          {
+            "event_key": "12186584",
+            "reason": "out_of_scope_event_type",
+            "row_number": 4
+          },
+          {
+            "event_key": "12186585",
+            "reason": "out_of_scope_event_type",
+            "row_number": 5
+          },
+          {
+            "event_key": "12186586",
+            "reason": "out_of_scope_event_type",
+            "row_number": 6
+          },
+          {
+            "event_key": "12186588",
+            "reason": "out_of_scope_event_type",
+            "row_number": 7
+          },
+          {
+            "event_key": "12186710",
+            "reason": "out_of_scope_event_type",
+            "row_number": 8
+          },
+          {
+            "event_key": "12186876",
+            "reason": "out_of_scope_event_type",
+            "row_number": 9
+          },
+          {
+            "event_key": "12187013",
+            "reason": "out_of_scope_event_type",
+            "row_number": 13
+          },
+          {
+            "event_key": "12187019",
+            "reason": "out_of_scope_event_type",
+            "row_number": 15
+          },
+          {
+            "event_key": "12187020",
+            "reason": "out_of_scope_event_type",
+            "row_number": 16
+          },
+          {
+            "event_key": "12187042",
+            "reason": "out_of_scope_event_type",
+            "row_number": 17
+          },
+          {
+            "event_key": "12187051",
+            "reason": "out_of_scope_event_type",
+            "row_number": 19
+          },
+          {
+            "event_key": "12187076",
+            "reason": "out_of_scope_event_type",
+            "row_number": 20
+          },
+          {
+            "event_key": "12187078",
+            "reason": "out_of_scope_event_type",
+            "row_number": 21
+          },
+          {
+            "event_key": "12187084",
+            "reason": "out_of_scope_event_type",
+            "row_number": 22
+          },
+          {
+            "event_key": "12187086",
+            "reason": "out_of_scope_event_type",
+            "row_number": 23
+          },
+          {
+            "event_key": "12187088",
+            "reason": "out_of_scope_event_type",
+            "row_number": 24
+          },
+          {
+            "event_key": "12187089",
+            "reason": "out_of_scope_event_type",
+            "row_number": 25
+          },
+          {
+            "event_key": "12187090",
+            "reason": "out_of_scope_event_type",
+            "row_number": 26
+          },
+          {
+            "event_key": "12187091",
+            "reason": "out_of_scope_event_type",
+            "row_number": 27
+          },
+          {
+            "event_key": "12187106",
+            "reason": "out_of_scope_event_type",
+            "row_number": 29
+          },
+          {
+            "event_key": "12187107",
+            "reason": "out_of_scope_event_type",
+            "row_number": 30
+          },
+          {
+            "event_key": "12187108",
+            "reason": "out_of_scope_event_type",
+            "row_number": 31
+          },
+          {
+            "event_key": "12187109",
+            "reason": "out_of_scope_event_type",
+            "row_number": 32
+          },
+          {
+            "event_key": "12187110",
+            "reason": "out_of_scope_event_type",
+            "row_number": 33
+          },
+          {
+            "event_key": "12187111",
+            "reason": "out_of_scope_event_type",
+            "row_number": 34
+          },
+          {
+            "event_key": "12187112",
+            "reason": "out_of_scope_event_type",
+            "row_number": 35
+          },
+          {
+            "event_key": "12187113",
+            "reason": "out_of_scope_event_type",
+            "row_number": 36
+          },
+          {
+            "event_key": "12187114",
+            "reason": "out_of_scope_event_type",
+            "row_number": 37
+          },
+          {
+            "event_key": "12187115",
+            "reason": "out_of_scope_event_type",
+            "row_number": 38
+          },
+          {
+            "event_key": "12187116",
+            "reason": "out_of_scope_event_type",
+            "row_number": 39
+          },
+          {
+            "event_key": "12187118",
+            "reason": "out_of_scope_event_type",
+            "row_number": 41
+          },
+          {
+            "event_key": "12187119",
+            "reason": "out_of_scope_event_type",
+            "row_number": 42
+          },
+          {
+            "event_key": "12187120",
+            "reason": "out_of_scope_event_type",
+            "row_number": 43
+          },
+          {
+            "event_key": "12187121",
+            "reason": "out_of_scope_event_type",
+            "row_number": 44
+          },
+          {
+            "event_key": "12187127",
+            "reason": "out_of_scope_event_type",
+            "row_number": 50
+          },
+          {
+            "event_key": "12187128",
+            "reason": "out_of_scope_event_type",
+            "row_number": 51
+          },
+          {
+            "event_key": "12187129",
+            "reason": "out_of_scope_event_type",
+            "row_number": 52
+          },
+          {
+            "event_key": "12187130",
+            "reason": "out_of_scope_event_type",
+            "row_number": 53
+          },
+          {
+            "event_key": "12187131",
+            "reason": "out_of_scope_event_type",
+            "row_number": 54
+          },
+          {
+            "event_key": "12187132",
+            "reason": "out_of_scope_event_type",
+            "row_number": 55
+          },
+          {
+            "event_key": "12187133",
+            "reason": "out_of_scope_event_type",
+            "row_number": 56
+          },
+          {
+            "event_key": "12187134",
+            "reason": "out_of_scope_event_type",
+            "row_number": 57
+          },
+          {
+            "event_key": "12187135",
+            "reason": "out_of_scope_event_type",
+            "row_number": 58
+          },
+          {
+            "event_key": "12187136",
+            "reason": "out_of_scope_event_type",
+            "row_number": 59
+          },
+          {
+            "event_key": "12187137",
+            "reason": "out_of_scope_event_type",
+            "row_number": 60
+          },
+          {
+            "event_key": "12187138",
+            "reason": "out_of_scope_event_type",
+            "row_number": 61
+          },
+          {
+            "event_key": "12187139",
+            "reason": "out_of_scope_event_type",
+            "row_number": 62
+          },
+          {
+            "event_key": "12187140",
+            "reason": "out_of_scope_event_type",
+            "row_number": 63
+          },
+          {
+            "event_key": "12187141",
+            "reason": "out_of_scope_event_type",
+            "row_number": 64
+          },
+          {
+            "event_key": "12187142",
+            "reason": "out_of_scope_event_type",
+            "row_number": 65
+          },
+          {
+            "event_key": "12187143",
+            "reason": "out_of_scope_event_type",
+            "row_number": 66
+          },
+          {
+            "event_key": "12187144",
+            "reason": "out_of_scope_event_type",
+            "row_number": 67
+          },
+          {
+            "event_key": "12187145",
+            "reason": "out_of_scope_event_type",
+            "row_number": 68
+          },
+          {
+            "event_key": "12187146",
+            "reason": "out_of_scope_event_type",
+            "row_number": 69
+          },
+          {
+            "event_key": "12187147",
+            "reason": "out_of_scope_event_type",
+            "row_number": 70
+          },
+          {
+            "event_key": "12187148",
+            "reason": "out_of_scope_event_type",
+            "row_number": 71
+          },
+          {
+            "event_key": "12187149",
+            "reason": "out_of_scope_event_type",
+            "row_number": 72
+          },
+          {
+            "event_key": "12187150",
+            "reason": "out_of_scope_event_type",
+            "row_number": 73
+          },
+          {
+            "event_key": "12187151",
+            "reason": "out_of_scope_event_type",
+            "row_number": 74
+          },
+          {
+            "event_key": "12187152",
+            "reason": "out_of_scope_event_type",
+            "row_number": 75
+          },
+          {
+            "event_key": "12187153",
+            "reason": "out_of_scope_event_type",
+            "row_number": 76
+          },
+          {
+            "event_key": "12187154",
+            "reason": "out_of_scope_event_type",
+            "row_number": 77
+          },
+          {
+            "event_key": "12187155",
+            "reason": "out_of_scope_event_type",
+            "row_number": 78
+          },
+          {
+            "event_key": "12187156",
+            "reason": "out_of_scope_event_type",
+            "row_number": 79
+          },
+          {
+            "event_key": "12187157",
+            "reason": "out_of_scope_event_type",
+            "row_number": 80
+          },
+          {
+            "event_key": "12187158",
+            "reason": "out_of_scope_event_type",
+            "row_number": 81
+          },
+          {
+            "event_key": "12187159",
+            "reason": "out_of_scope_event_type",
+            "row_number": 82
+          },
+          {
+            "event_key": "12187160",
+            "reason": "out_of_scope_event_type",
+            "row_number": 83
+          },
+          {
+            "event_key": "12187161",
+            "reason": "out_of_scope_event_type",
+            "row_number": 84
+          },
+          {
+            "event_key": "12187162",
+            "reason": "out_of_scope_event_type",
+            "row_number": 85
+          },
+          {
+            "event_key": "12187163",
+            "reason": "out_of_scope_event_type",
+            "row_number": 86
+          },
+          {
+            "event_key": "12187164",
+            "reason": "out_of_scope_event_type",
+            "row_number": 87
+          },
+          {
+            "event_key": "12187165",
+            "reason": "out_of_scope_event_type",
+            "row_number": 88
+          },
+          {
+            "event_key": "12187166",
+            "reason": "out_of_scope_event_type",
+            "row_number": 89
+          },
+          {
+            "event_key": "12187167",
+            "reason": "out_of_scope_event_type",
+            "row_number": 90
+          },
+          {
+            "event_key": "12187168",
+            "reason": "out_of_scope_event_type",
+            "row_number": 91
+          },
+          {
+            "event_key": "12187169",
+            "reason": "out_of_scope_event_type",
+            "row_number": 92
+          },
+          {
+            "event_key": "12187170",
+            "reason": "out_of_scope_event_type",
+            "row_number": 93
+          },
+          {
+            "event_key": "12187171",
+            "reason": "out_of_scope_event_type",
+            "row_number": 94
+          },
+          {
+            "event_key": "12187172",
+            "reason": "out_of_scope_event_type",
+            "row_number": 95
+          },
+          {
+            "event_key": "12187173",
+            "reason": "out_of_scope_event_type",
+            "row_number": 96
+          },
+          {
+            "event_key": "12187174",
+            "reason": "out_of_scope_event_type",
+            "row_number": 97
+          },
+          {
+            "event_key": "12187175",
+            "reason": "out_of_scope_event_type",
+            "row_number": 98
+          },
+          {
+            "event_key": "12187176",
+            "reason": "out_of_scope_event_type",
+            "row_number": 99
+          },
+          {
+            "event_key": "12187177",
+            "reason": "out_of_scope_event_type",
+            "row_number": 100
+          },
+          {
+            "event_key": "12187178",
+            "reason": "out_of_scope_event_type",
+            "row_number": 101
+          },
+          {
+            "event_key": "12187179",
+            "reason": "out_of_scope_event_type",
+            "row_number": 102
+          },
+          {
+            "event_key": "12187180",
+            "reason": "out_of_scope_event_type",
+            "row_number": 103
+          },
+          {
+            "event_key": "12187181",
+            "reason": "out_of_scope_event_type",
+            "row_number": 104
+          },
+          {
+            "event_key": "12187185",
+            "reason": "out_of_scope_event_type",
+            "row_number": 108
+          },
+          {
+            "event_key": "12187186",
+            "reason": "out_of_scope_event_type",
+            "row_number": 109
+          },
+          {
+            "event_key": "12187187",
+            "reason": "out_of_scope_event_type",
+            "row_number": 110
+          },
+          {
+            "event_key": "12187188",
+            "reason": "out_of_scope_event_type",
+            "row_number": 111
+          },
+          {
+            "event_key": "12187189",
+            "reason": "out_of_scope_event_type",
+            "row_number": 112
+          },
+          {
+            "event_key": "12187190",
+            "reason": "out_of_scope_event_type",
+            "row_number": 113
+          },
+          {
+            "event_key": "12187192",
+            "reason": "out_of_scope_event_type",
+            "row_number": 115
+          },
+          {
+            "event_key": "12187193",
+            "reason": "out_of_scope_event_type",
+            "row_number": 116
+          },
+          {
+            "event_key": "12187194",
+            "reason": "out_of_scope_event_type",
+            "row_number": 117
+          },
+          {
+            "event_key": "12187195",
+            "reason": "out_of_scope_event_type",
+            "row_number": 118
+          },
+          {
+            "event_key": "12187196",
+            "reason": "out_of_scope_event_type",
+            "row_number": 119
+          },
+          {
+            "event_key": "12187198",
+            "reason": "out_of_scope_event_type",
+            "row_number": 120
+          },
+          {
+            "event_key": "12187199",
+            "reason": "out_of_scope_event_type",
+            "row_number": 121
+          },
+          {
+            "event_key": "12187200",
+            "reason": "out_of_scope_event_type",
+            "row_number": 122
+          },
+          {
+            "event_key": "12187201",
+            "reason": "out_of_scope_event_type",
+            "row_number": 123
+          },
+          {
+            "event_key": "12187202",
+            "reason": "out_of_scope_event_type",
+            "row_number": 124
+          },
+          {
+            "event_key": "12187203",
+            "reason": "out_of_scope_event_type",
+            "row_number": 125
+          },
+          {
+            "event_key": "12187204",
+            "reason": "out_of_scope_event_type",
+            "row_number": 126
+          },
+          {
+            "event_key": "12187205",
+            "reason": "out_of_scope_event_type",
+            "row_number": 127
+          },
+          {
+            "event_key": "12187206",
+            "reason": "out_of_scope_event_type",
+            "row_number": 128
+          },
+          {
+            "event_key": "12187207",
+            "reason": "out_of_scope_event_type",
+            "row_number": 129
+          },
+          {
+            "event_key": "12187208",
+            "reason": "out_of_scope_event_type",
+            "row_number": 130
+          },
+          {
+            "event_key": "12187209",
+            "reason": "out_of_scope_event_type",
+            "row_number": 131
+          },
+          {
+            "event_key": "12187210",
+            "reason": "out_of_scope_event_type",
+            "row_number": 132
+          },
+          {
+            "event_key": "12187211",
+            "reason": "out_of_scope_event_type",
+            "row_number": 133
+          },
+          {
+            "event_key": "12187212",
+            "reason": "out_of_scope_event_type",
+            "row_number": 134
+          },
+          {
+            "event_key": "12187213",
+            "reason": "out_of_scope_event_type",
+            "row_number": 135
+          },
+          {
+            "event_key": "12187214",
+            "reason": "out_of_scope_event_type",
+            "row_number": 136
+          },
+          {
+            "event_key": "12187215",
+            "reason": "out_of_scope_event_type",
+            "row_number": 137
+          },
+          {
+            "event_key": "12187216",
+            "reason": "out_of_scope_event_type",
+            "row_number": 138
+          },
+          {
+            "event_key": "12187217",
+            "reason": "out_of_scope_event_type",
+            "row_number": 139
+          },
+          {
+            "event_key": "12187219",
+            "reason": "out_of_scope_event_type",
+            "row_number": 140
+          },
+          {
+            "event_key": "12187222",
+            "reason": "out_of_scope_event_type",
+            "row_number": 141
+          },
+          {
+            "event_key": "12187224",
+            "reason": "out_of_scope_event_type",
+            "row_number": 142
+          },
+          {
+            "event_key": "12187225",
+            "reason": "out_of_scope_event_type",
+            "row_number": 143
+          },
+          {
+            "event_key": "12187226",
+            "reason": "out_of_scope_event_type",
+            "row_number": 144
+          },
+          {
+            "event_key": "12187227",
+            "reason": "out_of_scope_event_type",
+            "row_number": 145
+          },
+          {
+            "event_key": "12187228",
+            "reason": "out_of_scope_event_type",
+            "row_number": 146
+          },
+          {
+            "event_key": "12187229",
+            "reason": "out_of_scope_event_type",
+            "row_number": 147
+          },
+          {
+            "event_key": "12187230",
+            "reason": "out_of_scope_event_type",
+            "row_number": 148
+          },
+          {
+            "event_key": "12187231",
+            "reason": "out_of_scope_event_type",
+            "row_number": 149
+          },
+          {
+            "event_key": "12187232",
+            "reason": "out_of_scope_event_type",
+            "row_number": 150
+          },
+          {
+            "event_key": "12187233",
+            "reason": "out_of_scope_event_type",
+            "row_number": 151
+          },
+          {
+            "event_key": "12187234",
+            "reason": "out_of_scope_event_type",
+            "row_number": 152
+          },
+          {
+            "event_key": "12187237",
+            "reason": "out_of_scope_event_type",
+            "row_number": 153
+          },
+          {
+            "event_key": "12187238",
+            "reason": "out_of_scope_event_type",
+            "row_number": 154
+          },
+          {
+            "event_key": "12187239",
+            "reason": "out_of_scope_event_type",
+            "row_number": 155
+          },
+          {
+            "event_key": "12187240",
+            "reason": "out_of_scope_event_type",
+            "row_number": 156
+          },
+          {
+            "event_key": "12187241",
+            "reason": "out_of_scope_event_type",
+            "row_number": 157
+          },
+          {
+            "event_key": "12187242",
+            "reason": "out_of_scope_event_type",
+            "row_number": 158
+          },
+          {
+            "event_key": "12187245",
+            "reason": "out_of_scope_event_type",
+            "row_number": 159
+          },
+          {
+            "event_key": "12187246",
+            "reason": "out_of_scope_event_type",
+            "row_number": 160
+          },
+          {
+            "event_key": "12187253",
+            "reason": "out_of_scope_event_type",
+            "row_number": 161
+          },
+          {
+            "event_key": "12187254",
+            "reason": "out_of_scope_event_type",
+            "row_number": 162
+          },
+          {
+            "event_key": "12187268",
+            "reason": "out_of_scope_event_type",
+            "row_number": 163
+          },
+          {
+            "event_key": "12187269",
+            "reason": "out_of_scope_event_type",
+            "row_number": 164
+          },
+          {
+            "event_key": "12187220",
+            "reason": "out_of_scope_event_type",
+            "row_number": 165
+          },
+          {
+            "event_key": "12187223",
+            "reason": "out_of_scope_event_type",
+            "row_number": 166
+          }
+        ],
+        "finished_at": "2026-12-18T22:02:10.231718+00:00",
+        "ingest_run_id": 144405,
+        "rows_inserted": 16,
+        "rows_rejected": 150,
+        "rows_seen": 166,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T22:02:04.414666+00:00",
+        "status": "PARTIAL"
+      },
+      {
+        "error_summary": "",
+        "finished_at": "2026-12-18T21:04:59.905923+00:00",
+        "ingest_run_id": 144404,
+        "rows_inserted": 1,
+        "rows_rejected": 0,
+        "rows_seen": 1,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_completed_result_refresh",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T21:04:59.637538+00:00",
+        "status": "COMPLETED"
+      },
+      {
+        "error_summary": "",
+        "finished_at": "2026-12-18T21:04:59.896543+00:00",
+        "ingest_run_id": 144403,
+        "rows_inserted": 1,
+        "rows_rejected": 0,
+        "rows_seen": 1,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T21:04:59.637538+00:00",
+        "status": "COMPLETED"
+      },
+      {
+        "error_summary": "",
+        "finished_at": "2026-12-18T21:04:59.847425+00:00",
+        "ingest_run_id": 144402,
+        "rows_inserted": 1,
+        "rows_rejected": 0,
+        "rows_seen": 1,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_completed_result_refresh",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T21:04:59.637538+00:00",
+        "status": "COMPLETED"
+      },
+      {
+        "error_summary": "",
+        "finished_at": "2026-12-18T21:04:59.831111+00:00",
+        "ingest_run_id": 144401,
+        "rows_inserted": 1,
+        "rows_rejected": 0,
+        "rows_seen": 1,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T21:04:59.637538+00:00",
+        "status": "COMPLETED"
+      },
+      {
+        "error_summary": [
+          {
+            "event_key": "12186235",
+            "reason": "unsupported_event_type",
+            "row_number": 1
+          },
+          {
+            "event_key": "12186236",
+            "reason": "unsupported_event_type",
+            "row_number": 2
+          },
+          {
+            "event_key": "12187197",
+            "reason": "out_of_scope_event_type",
+            "row_number": 3
+          },
+          {
+            "event_key": "12187218",
+            "reason": "out_of_scope_event_type",
+            "row_number": 4
+          },
+          {
+            "event_key": "12187221",
+            "reason": "out_of_scope_event_type",
+            "row_number": 5
+          },
+          {
+            "event_key": "12187235",
+            "reason": "out_of_scope_event_type",
+            "row_number": 6
+          },
+          {
+            "event_key": "12187236",
+            "reason": "out_of_scope_event_type",
+            "row_number": 7
+          },
+          {
+            "event_key": "12187243",
+            "reason": "out_of_scope_event_type",
+            "row_number": 8
+          },
+          {
+            "event_key": "12187244",
+            "reason": "out_of_scope_event_type",
+            "row_number": 9
+          },
+          {
+            "event_key": "12187247",
+            "reason": "out_of_scope_event_type",
+            "row_number": 10
+          },
+          {
+            "event_key": "12187248",
+            "reason": "out_of_scope_event_type",
+            "row_number": 11
+          },
+          {
+            "event_key": "12187249",
+            "reason": "out_of_scope_event_type",
+            "row_number": 12
+          },
+          {
+            "event_key": "12187252",
+            "reason": "out_of_scope_event_type",
+            "row_number": 15
+          },
+          {
+            "event_key": "12187255",
+            "reason": "out_of_scope_event_type",
+            "row_number": 16
+          },
+          {
+            "event_key": "12187257",
+            "reason": "out_of_scope_event_type",
+            "row_number": 18
+          },
+          {
+            "event_key": "12187258",
+            "reason": "out_of_scope_event_type",
+            "row_number": 19
+          },
+          {
+            "event_key": "12187259",
+            "reason": "out_of_scope_event_type",
+            "row_number": 20
+          },
+          {
+            "event_key": "12187260",
+            "reason": "out_of_scope_event_type",
+            "row_number": 21
+          },
+          {
+            "event_key": "12187261",
+            "reason": "out_of_scope_event_type",
+            "row_number": 22
+          },
+          {
+            "event_key": "12187262",
+            "reason": "out_of_scope_event_type",
+            "row_number": 23
+          },
+          {
+            "event_key": "12187263",
+            "reason": "out_of_scope_event_type",
+            "row_number": 24
+          },
+          {
+            "event_key": "12187264",
+            "reason": "out_of_scope_event_type",
+            "row_number": 25
+          },
+          {
+            "event_key": "12187265",
+            "reason": "out_of_scope_event_type",
+            "row_number": 26
+          },
+          {
+            "event_key": "12187266",
+            "reason": "out_of_scope_event_type",
+            "row_number": 27
+          },
+          {
+            "event_key": "12187267",
+            "reason": "out_of_scope_event_type",
+            "row_number": 28
+          }
+        ],
+        "finished_at": "2026-12-18T21:02:22.130480+00:00",
+        "ingest_run_id": 144400,
+        "rows_inserted": 3,
+        "rows_rejected": 25,
+        "rows_seen": 28,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T21:02:20.013873+00:00",
+        "status": "PARTIAL"
+      },
+      {
+        "error_summary": [
+          {
+            "event_key": "12186139",
+            "reason": "unsupported_event_type",
+            "row_number": 1
+          },
+          {
+            "event_key": "12186140",
+            "reason": "unsupported_event_type",
+            "row_number": 2
+          },
+          {
+            "event_key": "12186583",
+            "reason": "out_of_scope_event_type",
+            "row_number": 3
+          },
+          {
+            "event_key": "12186584",
+            "reason": "out_of_scope_event_type",
+            "row_number": 4
+          },
+          {
+            "event_key": "12186585",
+            "reason": "out_of_scope_event_type",
+            "row_number": 5
+          },
+          {
+            "event_key": "12186586",
+            "reason": "out_of_scope_event_type",
+            "row_number": 6
+          },
+          {
+            "event_key": "12186588",
+            "reason": "out_of_scope_event_type",
+            "row_number": 7
+          },
+          {
+            "event_key": "12186710",
+            "reason": "out_of_scope_event_type",
+            "row_number": 8
+          },
+          {
+            "event_key": "12186876",
+            "reason": "out_of_scope_event_type",
+            "row_number": 9
+          },
+          {
+            "event_key": "12187013",
+            "reason": "out_of_scope_event_type",
+            "row_number": 13
+          },
+          {
+            "event_key": "12187019",
+            "reason": "out_of_scope_event_type",
+            "row_number": 15
+          },
+          {
+            "event_key": "12187020",
+            "reason": "out_of_scope_event_type",
+            "row_number": 16
+          },
+          {
+            "event_key": "12187042",
+            "reason": "out_of_scope_event_type",
+            "row_number": 17
+          },
+          {
+            "event_key": "12187051",
+            "reason": "out_of_scope_event_type",
+            "row_number": 19
+          },
+          {
+            "event_key": "12187076",
+            "reason": "out_of_scope_event_type",
+            "row_number": 20
+          },
+          {
+            "event_key": "12187078",
+            "reason": "out_of_scope_event_type",
+            "row_number": 21
+          },
+          {
+            "event_key": "12187084",
+            "reason": "out_of_scope_event_type",
+            "row_number": 22
+          },
+          {
+            "event_key": "12187086",
+            "reason": "out_of_scope_event_type",
+            "row_number": 23
+          },
+          {
+            "event_key": "12187088",
+            "reason": "out_of_scope_event_type",
+            "row_number": 24
+          },
+          {
+            "event_key": "12187089",
+            "reason": "out_of_scope_event_type",
+            "row_number": 25
+          },
+          {
+            "event_key": "12187090",
+            "reason": "out_of_scope_event_type",
+            "row_number": 26
+          },
+          {
+            "event_key": "12187091",
+            "reason": "out_of_scope_event_type",
+            "row_number": 27
+          },
+          {
+            "event_key": "12187106",
+            "reason": "out_of_scope_event_type",
+            "row_number": 29
+          },
+          {
+            "event_key": "12187107",
+            "reason": "out_of_scope_event_type",
+            "row_number": 30
+          },
+          {
+            "event_key": "12187108",
+            "reason": "out_of_scope_event_type",
+            "row_number": 31
+          },
+          {
+            "event_key": "12187109",
+            "reason": "out_of_scope_event_type",
+            "row_number": 32
+          },
+          {
+            "event_key": "12187110",
+            "reason": "out_of_scope_event_type",
+            "row_number": 33
+          },
+          {
+            "event_key": "12187111",
+            "reason": "out_of_scope_event_type",
+            "row_number": 34
+          },
+          {
+            "event_key": "12187112",
+            "reason": "out_of_scope_event_type",
+            "row_number": 35
+          },
+          {
+            "event_key": "12187113",
+            "reason": "out_of_scope_event_type",
+            "row_number": 36
+          },
+          {
+            "event_key": "12187114",
+            "reason": "out_of_scope_event_type",
+            "row_number": 37
+          },
+          {
+            "event_key": "12187115",
+            "reason": "out_of_scope_event_type",
+            "row_number": 38
+          },
+          {
+            "event_key": "12187116",
+            "reason": "out_of_scope_event_type",
+            "row_number": 39
+          },
+          {
+            "event_key": "12187118",
+            "reason": "out_of_scope_event_type",
+            "row_number": 41
+          },
+          {
+            "event_key": "12187119",
+            "reason": "out_of_scope_event_type",
+            "row_number": 42
+          },
+          {
+            "event_key": "12187120",
+            "reason": "out_of_scope_event_type",
+            "row_number": 43
+          },
+          {
+            "event_key": "12187121",
+            "reason": "out_of_scope_event_type",
+            "row_number": 44
+          },
+          {
+            "event_key": "12187126",
+            "raw_event_status": "Set 2",
+            "reason": "unsupported_event_status",
+            "row_number": 49
+          },
+          {
+            "event_key": "12187127",
+            "reason": "out_of_scope_event_type",
+            "row_number": 50
+          },
+          {
+            "event_key": "12187128",
+            "reason": "out_of_scope_event_type",
+            "row_number": 51
+          },
+          {
+            "event_key": "12187129",
+            "reason": "out_of_scope_event_type",
+            "row_number": 52
+          },
+          {
+            "event_key": "12187130",
+            "reason": "out_of_scope_event_type",
+            "row_number": 53
+          },
+          {
+            "event_key": "12187131",
+            "reason": "out_of_scope_event_type",
+            "row_number": 54
+          },
+          {
+            "event_key": "12187132",
+            "reason": "out_of_scope_event_type",
+            "row_number": 55
+          },
+          {
+            "event_key": "12187133",
+            "reason": "out_of_scope_event_type",
+            "row_number": 56
+          },
+          {
+            "event_key": "12187134",
+            "reason": "out_of_scope_event_type",
+            "row_number": 57
+          },
+          {
+            "event_key": "12187135",
+            "reason": "out_of_scope_event_type",
+            "row_number": 58
+          },
+          {
+            "event_key": "12187136",
+            "reason": "out_of_scope_event_type",
+            "row_number": 59
+          },
+          {
+            "event_key": "12187137",
+            "reason": "out_of_scope_event_type",
+            "row_number": 60
+          },
+          {
+            "event_key": "12187138",
+            "reason": "out_of_scope_event_type",
+            "row_number": 61
+          },
+          {
+            "event_key": "12187139",
+            "reason": "out_of_scope_event_type",
+            "row_number": 62
+          },
+          {
+            "event_key": "12187140",
+            "reason": "out_of_scope_event_type",
+            "row_number": 63
+          },
+          {
+            "event_key": "12187141",
+            "reason": "out_of_scope_event_type",
+            "row_number": 64
+          },
+          {
+            "event_key": "12187142",
+            "reason": "out_of_scope_event_type",
+            "row_number": 65
+          },
+          {
+            "event_key": "12187143",
+            "reason": "out_of_scope_event_type",
+            "row_number": 66
+          },
+          {
+            "event_key": "12187144",
+            "reason": "out_of_scope_event_type",
+            "row_number": 67
+          },
+          {
+            "event_key": "12187145",
+            "reason": "out_of_scope_event_type",
+            "row_number": 68
+          },
+          {
+            "event_key": "12187146",
+            "reason": "out_of_scope_event_type",
+            "row_number": 69
+          },
+          {
+            "event_key": "12187147",
+            "reason": "out_of_scope_event_type",
+            "row_number": 70
+          },
+          {
+            "event_key": "12187148",
+            "reason": "out_of_scope_event_type",
+            "row_number": 71
+          },
+          {
+            "event_key": "12187149",
+            "reason": "out_of_scope_event_type",
+            "row_number": 72
+          },
+          {
+            "event_key": "12187150",
+            "reason": "out_of_scope_event_type",
+            "row_number": 73
+          },
+          {
+            "event_key": "12187151",
+            "reason": "out_of_scope_event_type",
+            "row_number": 74
+          },
+          {
+            "event_key": "12187152",
+            "reason": "out_of_scope_event_type",
+            "row_number": 75
+          },
+          {
+            "event_key": "12187153",
+            "reason": "out_of_scope_event_type",
+            "row_number": 76
+          },
+          {
+            "event_key": "12187154",
+            "reason": "out_of_scope_event_type",
+            "row_number": 77
+          },
+          {
+            "event_key": "12187155",
+            "reason": "out_of_scope_event_type",
+            "row_number": 78
+          },
+          {
+            "event_key": "12187156",
+            "reason": "out_of_scope_event_type",
+            "row_number": 79
+          },
+          {
+            "event_key": "12187157",
+            "reason": "out_of_scope_event_type",
+            "row_number": 80
+          },
+          {
+            "event_key": "12187158",
+            "reason": "out_of_scope_event_type",
+            "row_number": 81
+          },
+          {
+            "event_key": "12187159",
+            "reason": "out_of_scope_event_type",
+            "row_number": 82
+          },
+          {
+            "event_key": "12187160",
+            "reason": "out_of_scope_event_type",
+            "row_number": 83
+          },
+          {
+            "event_key": "12187161",
+            "reason": "out_of_scope_event_type",
+            "row_number": 84
+          },
+          {
+            "event_key": "12187162",
+            "reason": "out_of_scope_event_type",
+            "row_number": 85
+          },
+          {
+            "event_key": "12187163",
+            "reason": "out_of_scope_event_type",
+            "row_number": 86
+          },
+          {
+            "event_key": "12187164",
+            "reason": "out_of_scope_event_type",
+            "row_number": 87
+          },
+          {
+            "event_key": "12187165",
+            "reason": "out_of_scope_event_type",
+            "row_number": 88
+          },
+          {
+            "event_key": "12187166",
+            "reason": "out_of_scope_event_type",
+            "row_number": 89
+          },
+          {
+            "event_key": "12187167",
+            "reason": "out_of_scope_event_type",
+            "row_number": 90
+          },
+          {
+            "event_key": "12187168",
+            "reason": "out_of_scope_event_type",
+            "row_number": 91
+          },
+          {
+            "event_key": "12187169",
+            "reason": "out_of_scope_event_type",
+            "row_number": 92
+          },
+          {
+            "event_key": "12187170",
+            "reason": "out_of_scope_event_type",
+            "row_number": 93
+          },
+          {
+            "event_key": "12187171",
+            "reason": "out_of_scope_event_type",
+            "row_number": 94
+          },
+          {
+            "event_key": "12187172",
+            "reason": "out_of_scope_event_type",
+            "row_number": 95
+          },
+          {
+            "event_key": "12187173",
+            "reason": "out_of_scope_event_type",
+            "row_number": 96
+          },
+          {
+            "event_key": "12187174",
+            "reason": "out_of_scope_event_type",
+            "row_number": 97
+          },
+          {
+            "event_key": "12187175",
+            "reason": "out_of_scope_event_type",
+            "row_number": 98
+          },
+          {
+            "event_key": "12187176",
+            "reason": "out_of_scope_event_type",
+            "row_number": 99
+          },
+          {
+            "event_key": "12187177",
+            "reason": "out_of_scope_event_type",
+            "row_number": 100
+          },
+          {
+            "event_key": "12187178",
+            "reason": "out_of_scope_event_type",
+            "row_number": 101
+          },
+          {
+            "event_key": "12187179",
+            "reason": "out_of_scope_event_type",
+            "row_number": 102
+          },
+          {
+            "event_key": "12187180",
+            "reason": "out_of_scope_event_type",
+            "row_number": 103
+          },
+          {
+            "event_key": "12187181",
+            "reason": "out_of_scope_event_type",
+            "row_number": 104
+          },
+          {
+            "event_key": "12187185",
+            "reason": "out_of_scope_event_type",
+            "row_number": 108
+          },
+          {
+            "event_key": "12187186",
+            "reason": "out_of_scope_event_type",
+            "row_number": 109
+          },
+          {
+            "event_key": "12187187",
+            "reason": "out_of_scope_event_type",
+            "row_number": 110
+          },
+          {
+            "event_key": "12187188",
+            "reason": "out_of_scope_event_type",
+            "row_number": 111
+          },
+          {
+            "event_key": "12187189",
+            "reason": "out_of_scope_event_type",
+            "row_number": 112
+          },
+          {
+            "event_key": "12187190",
+            "reason": "out_of_scope_event_type",
+            "row_number": 113
+          },
+          {
+            "event_key": "12187192",
+            "reason": "out_of_scope_event_type",
+            "row_number": 115
+          },
+          {
+            "event_key": "12187193",
+            "reason": "out_of_scope_event_type",
+            "row_number": 116
+          },
+          {
+            "event_key": "12187194",
+            "reason": "out_of_scope_event_type",
+            "row_number": 117
+          },
+          {
+            "event_key": "12187195",
+            "reason": "out_of_scope_event_type",
+            "row_number": 118
+          },
+          {
+            "event_key": "12187196",
+            "reason": "out_of_scope_event_type",
+            "row_number": 119
+          },
+          {
+            "event_key": "12187198",
+            "reason": "out_of_scope_event_type",
+            "row_number": 120
+          },
+          {
+            "event_key": "12187199",
+            "reason": "out_of_scope_event_type",
+            "row_number": 121
+          },
+          {
+            "event_key": "12187200",
+            "reason": "out_of_scope_event_type",
+            "row_number": 122
+          },
+          {
+            "event_key": "12187201",
+            "reason": "out_of_scope_event_type",
+            "row_number": 123
+          },
+          {
+            "event_key": "12187202",
+            "reason": "out_of_scope_event_type",
+            "row_number": 124
+          },
+          {
+            "event_key": "12187203",
+            "reason": "out_of_scope_event_type",
+            "row_number": 125
+          },
+          {
+            "event_key": "12187204",
+            "reason": "out_of_scope_event_type",
+            "row_number": 126
+          },
+          {
+            "event_key": "12187205",
+            "reason": "out_of_scope_event_type",
+            "row_number": 127
+          },
+          {
+            "event_key": "12187206",
+            "reason": "out_of_scope_event_type",
+            "row_number": 128
+          },
+          {
+            "event_key": "12187207",
+            "reason": "out_of_scope_event_type",
+            "row_number": 129
+          },
+          {
+            "event_key": "12187208",
+            "reason": "out_of_scope_event_type",
+            "row_number": 130
+          },
+          {
+            "event_key": "12187209",
+            "reason": "out_of_scope_event_type",
+            "row_number": 131
+          },
+          {
+            "event_key": "12187210",
+            "reason": "out_of_scope_event_type",
+            "row_number": 132
+          },
+          {
+            "event_key": "12187211",
+            "reason": "out_of_scope_event_type",
+            "row_number": 133
+          },
+          {
+            "event_key": "12187212",
+            "reason": "out_of_scope_event_type",
+            "row_number": 134
+          },
+          {
+            "event_key": "12187213",
+            "reason": "out_of_scope_event_type",
+            "row_number": 135
+          },
+          {
+            "event_key": "12187214",
+            "reason": "out_of_scope_event_type",
+            "row_number": 136
+          },
+          {
+            "event_key": "12187215",
+            "reason": "out_of_scope_event_type",
+            "row_number": 137
+          },
+          {
+            "event_key": "12187216",
+            "reason": "out_of_scope_event_type",
+            "row_number": 138
+          },
+          {
+            "event_key": "12187217",
+            "reason": "out_of_scope_event_type",
+            "row_number": 139
+          },
+          {
+            "event_key": "12187219",
+            "reason": "out_of_scope_event_type",
+            "row_number": 140
+          },
+          {
+            "event_key": "12187222",
+            "reason": "out_of_scope_event_type",
+            "row_number": 141
+          },
+          {
+            "event_key": "12187224",
+            "reason": "out_of_scope_event_type",
+            "row_number": 142
+          },
+          {
+            "event_key": "12187225",
+            "reason": "out_of_scope_event_type",
+            "row_number": 143
+          },
+          {
+            "event_key": "12187226",
+            "reason": "out_of_scope_event_type",
+            "row_number": 144
+          },
+          {
+            "event_key": "12187227",
+            "reason": "out_of_scope_event_type",
+            "row_number": 145
+          },
+          {
+            "event_key": "12187228",
+            "reason": "out_of_scope_event_type",
+            "row_number": 146
+          },
+          {
+            "event_key": "12187229",
+            "reason": "out_of_scope_event_type",
+            "row_number": 147
+          },
+          {
+            "event_key": "12187230",
+            "reason": "out_of_scope_event_type",
+            "row_number": 148
+          },
+          {
+            "event_key": "12187231",
+            "reason": "out_of_scope_event_type",
+            "row_number": 149
+          },
+          {
+            "event_key": "12187232",
+            "reason": "out_of_scope_event_type",
+            "row_number": 150
+          },
+          {
+            "event_key": "12187233",
+            "reason": "out_of_scope_event_type",
+            "row_number": 151
+          },
+          {
+            "event_key": "12187234",
+            "reason": "out_of_scope_event_type",
+            "row_number": 152
+          },
+          {
+            "event_key": "12187237",
+            "reason": "out_of_scope_event_type",
+            "row_number": 153
+          },
+          {
+            "event_key": "12187238",
+            "reason": "out_of_scope_event_type",
+            "row_number": 154
+          },
+          {
+            "event_key": "12187239",
+            "reason": "out_of_scope_event_type",
+            "row_number": 155
+          },
+          {
+            "event_key": "12187240",
+            "reason": "out_of_scope_event_type",
+            "row_number": 156
+          },
+          {
+            "event_key": "12187241",
+            "reason": "out_of_scope_event_type",
+            "row_number": 157
+          },
+          {
+            "event_key": "12187242",
+            "reason": "out_of_scope_event_type",
+            "row_number": 158
+          },
+          {
+            "event_key": "12187245",
+            "reason": "out_of_scope_event_type",
+            "row_number": 159
+          },
+          {
+            "event_key": "12187246",
+            "reason": "out_of_scope_event_type",
+            "row_number": 160
+          },
+          {
+            "event_key": "12187253",
+            "reason": "out_of_scope_event_type",
+            "row_number": 161
+          },
+          {
+            "event_key": "12187254",
+            "reason": "out_of_scope_event_type",
+            "row_number": 162
+          },
+          {
+            "event_key": "12187268",
+            "reason": "out_of_scope_event_type",
+            "row_number": 163
+          },
+          {
+            "event_key": "12187269",
+            "reason": "out_of_scope_event_type",
+            "row_number": 164
+          },
+          {
+            "event_key": "12187220",
+            "reason": "out_of_scope_event_type",
+            "row_number": 165
+          },
+          {
+            "event_key": "12187223",
+            "reason": "out_of_scope_event_type",
+            "row_number": 166
+          }
+        ],
+        "finished_at": "2026-12-18T21:02:19.844224+00:00",
+        "ingest_run_id": 144399,
+        "rows_inserted": 15,
+        "rows_rejected": 151,
+        "rows_seen": 166,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T21:02:14.190370+00:00",
+        "status": "PARTIAL"
+      },
+      {
+        "error_summary": "",
+        "finished_at": "2026-12-18T20:02:51.067487+00:00",
+        "ingest_run_id": 144398,
+        "rows_inserted": 1,
+        "rows_rejected": 0,
+        "rows_seen": 1,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_completed_result_refresh",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T20:02:50.878386+00:00",
+        "status": "COMPLETED"
+      },
+      {
+        "error_summary": "",
+        "finished_at": "2026-12-18T20:02:51.052095+00:00",
+        "ingest_run_id": 144397,
+        "rows_inserted": 1,
+        "rows_rejected": 0,
+        "rows_seen": 1,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T20:02:50.878386+00:00",
+        "status": "COMPLETED"
+      },
+      {
+        "error_summary": [
+          {
+            "event_key": "12186235",
+            "reason": "unsupported_event_type",
+            "row_number": 1
+          },
+          {
+            "event_key": "12186236",
+            "reason": "unsupported_event_type",
+            "row_number": 2
+          },
+          {
+            "event_key": "12187197",
+            "reason": "out_of_scope_event_type",
+            "row_number": 3
+          },
+          {
+            "event_key": "12187218",
+            "reason": "out_of_scope_event_type",
+            "row_number": 4
+          },
+          {
+            "event_key": "12187221",
+            "reason": "out_of_scope_event_type",
+            "row_number": 5
+          },
+          {
+            "event_key": "12187235",
+            "reason": "out_of_scope_event_type",
+            "row_number": 6
+          },
+          {
+            "event_key": "12187236",
+            "reason": "out_of_scope_event_type",
+            "row_number": 7
+          },
+          {
+            "event_key": "12187243",
+            "reason": "out_of_scope_event_type",
+            "row_number": 8
+          },
+          {
+            "event_key": "12187244",
+            "reason": "out_of_scope_event_type",
+            "row_number": 9
+          },
+          {
+            "event_key": "12187247",
+            "reason": "out_of_scope_event_type",
+            "row_number": 10
+          },
+          {
+            "event_key": "12187248",
+            "reason": "out_of_scope_event_type",
+            "row_number": 11
+          },
+          {
+            "event_key": "12187249",
+            "reason": "out_of_scope_event_type",
+            "row_number": 12
+          },
+          {
+            "event_key": "12187252",
+            "reason": "out_of_scope_event_type",
+            "row_number": 15
+          }
+        ],
+        "finished_at": "2026-12-18T20:00:22.058199+00:00",
+        "ingest_run_id": 144396,
+        "rows_inserted": 2,
+        "rows_rejected": 13,
+        "rows_seen": 15,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T20:00:20.930825+00:00",
+        "status": "PARTIAL"
+      },
+      {
+        "error_summary": [
+          {
+            "event_key": "12186139",
+            "reason": "unsupported_event_type",
+            "row_number": 1
+          },
+          {
+            "event_key": "12186140",
+            "reason": "unsupported_event_type",
+            "row_number": 2
+          },
+          {
+            "event_key": "12186583",
+            "reason": "out_of_scope_event_type",
+            "row_number": 3
+          },
+          {
+            "event_key": "12186584",
+            "reason": "out_of_scope_event_type",
+            "row_number": 4
+          },
+          {
+            "event_key": "12186585",
+            "reason": "out_of_scope_event_type",
+            "row_number": 5
+          },
+          {
+            "event_key": "12186586",
+            "reason": "out_of_scope_event_type",
+            "row_number": 6
+          },
+          {
+            "event_key": "12186588",
+            "reason": "out_of_scope_event_type",
+            "row_number": 7
+          },
+          {
+            "event_key": "12186710",
+            "reason": "out_of_scope_event_type",
+            "row_number": 8
+          },
+          {
+            "event_key": "12186876",
+            "reason": "out_of_scope_event_type",
+            "row_number": 9
+          },
+          {
+            "event_key": "12187013",
+            "reason": "out_of_scope_event_type",
+            "row_number": 13
+          },
+          {
+            "event_key": "12187019",
+            "reason": "out_of_scope_event_type",
+            "row_number": 15
+          },
+          {
+            "event_key": "12187020",
+            "reason": "out_of_scope_event_type",
+            "row_number": 16
+          },
+          {
+            "event_key": "12187042",
+            "reason": "out_of_scope_event_type",
+            "row_number": 17
+          },
+          {
+            "event_key": "12187047",
+            "raw_event_status": "Set 2",
+            "reason": "unsupported_event_status",
+            "row_number": 18
+          },
+          {
+            "event_key": "12187051",
+            "reason": "out_of_scope_event_type",
+            "row_number": 19
+          },
+          {
+            "event_key": "12187076",
+            "reason": "out_of_scope_event_type",
+            "row_number": 20
+          },
+          {
+            "event_key": "12187078",
+            "reason": "out_of_scope_event_type",
+            "row_number": 21
+          },
+          {
+            "event_key": "12187084",
+            "reason": "out_of_scope_event_type",
+            "row_number": 22
+          },
+          {
+            "event_key": "12187086",
+            "reason": "out_of_scope_event_type",
+            "row_number": 23
+          },
+          {
+            "event_key": "12187088",
+            "reason": "out_of_scope_event_type",
+            "row_number": 24
+          },
+          {
+            "event_key": "12187089",
+            "reason": "out_of_scope_event_type",
+            "row_number": 25
+          },
+          {
+            "event_key": "12187090",
+            "reason": "out_of_scope_event_type",
+            "row_number": 26
+          },
+          {
+            "event_key": "12187091",
+            "reason": "out_of_scope_event_type",
+            "row_number": 27
+          },
+          {
+            "event_key": "12187106",
+            "reason": "out_of_scope_event_type",
+            "row_number": 29
+          },
+          {
+            "event_key": "12187107",
+            "reason": "out_of_scope_event_type",
+            "row_number": 30
+          },
+          {
+            "event_key": "12187108",
+            "reason": "out_of_scope_event_type",
+            "row_number": 31
+          },
+          {
+            "event_key": "12187109",
+            "reason": "out_of_scope_event_type",
+            "row_number": 32
+          },
+          {
+            "event_key": "12187110",
+            "reason": "out_of_scope_event_type",
+            "row_number": 33
+          },
+          {
+            "event_key": "12187111",
+            "reason": "out_of_scope_event_type",
+            "row_number": 34
+          },
+          {
+            "event_key": "12187112",
+            "reason": "out_of_scope_event_type",
+            "row_number": 35
+          },
+          {
+            "event_key": "12187113",
+            "reason": "out_of_scope_event_type",
+            "row_number": 36
+          },
+          {
+            "event_key": "12187114",
+            "reason": "out_of_scope_event_type",
+            "row_number": 37
+          },
+          {
+            "event_key": "12187115",
+            "reason": "out_of_scope_event_type",
+            "row_number": 38
+          },
+          {
+            "event_key": "12187116",
+            "reason": "out_of_scope_event_type",
+            "row_number": 39
+          },
+          {
+            "event_key": "12187118",
+            "reason": "out_of_scope_event_type",
+            "row_number": 41
+          },
+          {
+            "event_key": "12187119",
+            "reason": "out_of_scope_event_type",
+            "row_number": 42
+          },
+          {
+            "event_key": "12187120",
+            "reason": "out_of_scope_event_type",
+            "row_number": 43
+          },
+          {
+            "event_key": "12187121",
+            "reason": "out_of_scope_event_type",
+            "row_number": 44
+          },
+          {
+            "event_key": "12187126",
+            "raw_event_status": "Set 1",
+            "reason": "unsupported_event_status",
+            "row_number": 49
+          },
+          {
+            "event_key": "12187127",
+            "reason": "out_of_scope_event_type",
+            "row_number": 50
+          },
+          {
+            "event_key": "12187128",
+            "reason": "out_of_scope_event_type",
+            "row_number": 51
+          },
+          {
+            "event_key": "12187129",
+            "reason": "out_of_scope_event_type",
+            "row_number": 52
+          },
+          {
+            "event_key": "12187130",
+            "reason": "out_of_scope_event_type",
+            "row_number": 53
+          },
+          {
+            "event_key": "12187131",
+            "reason": "out_of_scope_event_type",
+            "row_number": 54
+          },
+          {
+            "event_key": "12187132",
+            "reason": "out_of_scope_event_type",
+            "row_number": 55
+          },
+          {
+            "event_key": "12187133",
+            "reason": "out_of_scope_event_type",
+            "row_number": 56
+          },
+          {
+            "event_key": "12187134",
+            "reason": "out_of_scope_event_type",
+            "row_number": 57
+          },
+          {
+            "event_key": "12187135",
+            "reason": "out_of_scope_event_type",
+            "row_number": 58
+          },
+          {
+            "event_key": "12187136",
+            "reason": "out_of_scope_event_type",
+            "row_number": 59
+          },
+          {
+            "event_key": "12187137",
+            "reason": "out_of_scope_event_type",
+            "row_number": 60
+          },
+          {
+            "event_key": "12187138",
+            "reason": "out_of_scope_event_type",
+            "row_number": 61
+          },
+          {
+            "event_key": "12187139",
+            "reason": "out_of_scope_event_type",
+            "row_number": 62
+          },
+          {
+            "event_key": "12187140",
+            "reason": "out_of_scope_event_type",
+            "row_number": 63
+          },
+          {
+            "event_key": "12187141",
+            "reason": "out_of_scope_event_type",
+            "row_number": 64
+          },
+          {
+            "event_key": "12187142",
+            "reason": "out_of_scope_event_type",
+            "row_number": 65
+          },
+          {
+            "event_key": "12187143",
+            "reason": "out_of_scope_event_type",
+            "row_number": 66
+          },
+          {
+            "event_key": "12187144",
+            "reason": "out_of_scope_event_type",
+            "row_number": 67
+          },
+          {
+            "event_key": "12187145",
+            "reason": "out_of_scope_event_type",
+            "row_number": 68
+          },
+          {
+            "event_key": "12187146",
+            "reason": "out_of_scope_event_type",
+            "row_number": 69
+          },
+          {
+            "event_key": "12187147",
+            "reason": "out_of_scope_event_type",
+            "row_number": 70
+          },
+          {
+            "event_key": "12187148",
+            "reason": "out_of_scope_event_type",
+            "row_number": 71
+          },
+          {
+            "event_key": "12187149",
+            "reason": "out_of_scope_event_type",
+            "row_number": 72
+          },
+          {
+            "event_key": "12187150",
+            "reason": "out_of_scope_event_type",
+            "row_number": 73
+          },
+          {
+            "event_key": "12187151",
+            "reason": "out_of_scope_event_type",
+            "row_number": 74
+          },
+          {
+            "event_key": "12187152",
+            "reason": "out_of_scope_event_type",
+            "row_number": 75
+          },
+          {
+            "event_key": "12187153",
+            "reason": "out_of_scope_event_type",
+            "row_number": 76
+          },
+          {
+            "event_key": "12187154",
+            "reason": "out_of_scope_event_type",
+            "row_number": 77
+          },
+          {
+            "event_key": "12187155",
+            "reason": "out_of_scope_event_type",
+            "row_number": 78
+          },
+          {
+            "event_key": "12187156",
+            "reason": "out_of_scope_event_type",
+            "row_number": 79
+          },
+          {
+            "event_key": "12187157",
+            "reason": "out_of_scope_event_type",
+            "row_number": 80
+          },
+          {
+            "event_key": "12187158",
+            "reason": "out_of_scope_event_type",
+            "row_number": 81
+          },
+          {
+            "event_key": "12187159",
+            "reason": "out_of_scope_event_type",
+            "row_number": 82
+          },
+          {
+            "event_key": "12187160",
+            "reason": "out_of_scope_event_type",
+            "row_number": 83
+          },
+          {
+            "event_key": "12187161",
+            "reason": "out_of_scope_event_type",
+            "row_number": 84
+          },
+          {
+            "event_key": "12187162",
+            "reason": "out_of_scope_event_type",
+            "row_number": 85
+          },
+          {
+            "event_key": "12187163",
+            "reason": "out_of_scope_event_type",
+            "row_number": 86
+          },
+          {
+            "event_key": "12187164",
+            "reason": "out_of_scope_event_type",
+            "row_number": 87
+          },
+          {
+            "event_key": "12187165",
+            "reason": "out_of_scope_event_type",
+            "row_number": 88
+          },
+          {
+            "event_key": "12187166",
+            "reason": "out_of_scope_event_type",
+            "row_number": 89
+          },
+          {
+            "event_key": "12187167",
+            "reason": "out_of_scope_event_type",
+            "row_number": 90
+          },
+          {
+            "event_key": "12187168",
+            "reason": "out_of_scope_event_type",
+            "row_number": 91
+          },
+          {
+            "event_key": "12187169",
+            "reason": "out_of_scope_event_type",
+            "row_number": 92
+          },
+          {
+            "event_key": "12187170",
+            "reason": "out_of_scope_event_type",
+            "row_number": 93
+          },
+          {
+            "event_key": "12187171",
+            "reason": "out_of_scope_event_type",
+            "row_number": 94
+          },
+          {
+            "event_key": "12187172",
+            "reason": "out_of_scope_event_type",
+            "row_number": 95
+          },
+          {
+            "event_key": "12187173",
+            "reason": "out_of_scope_event_type",
+            "row_number": 96
+          },
+          {
+            "event_key": "12187174",
+            "reason": "out_of_scope_event_type",
+            "row_number": 97
+          },
+          {
+            "event_key": "12187175",
+            "reason": "out_of_scope_event_type",
+            "row_number": 98
+          },
+          {
+            "event_key": "12187176",
+            "reason": "out_of_scope_event_type",
+            "row_number": 99
+          },
+          {
+            "event_key": "12187177",
+            "reason": "out_of_scope_event_type",
+            "row_number": 100
+          },
+          {
+            "event_key": "12187178",
+            "reason": "out_of_scope_event_type",
+            "row_number": 101
+          },
+          {
+            "event_key": "12187179",
+            "reason": "out_of_scope_event_type",
+            "row_number": 102
+          },
+          {
+            "event_key": "12187180",
+            "reason": "out_of_scope_event_type",
+            "row_number": 103
+          },
+          {
+            "event_key": "12187181",
+            "reason": "out_of_scope_event_type",
+            "row_number": 104
+          },
+          {
+            "event_key": "12187184",
+            "raw_event_status": "Set 2",
+            "reason": "unsupported_event_status",
+            "row_number": 107
+          },
+          {
+            "event_key": "12187185",
+            "reason": "out_of_scope_event_type",
+            "row_number": 108
+          },
+          {
+            "event_key": "12187186",
+            "reason": "out_of_scope_event_type",
+            "row_number": 109
+          },
+          {
+            "event_key": "12187187",
+            "reason": "out_of_scope_event_type",
+            "row_number": 110
+          },
+          {
+            "event_key": "12187188",
+            "reason": "out_of_scope_event_type",
+            "row_number": 111
+          },
+          {
+            "event_key": "12187189",
+            "reason": "out_of_scope_event_type",
+            "row_number": 112
+          },
+          {
+            "event_key": "12187190",
+            "reason": "out_of_scope_event_type",
+            "row_number": 113
+          },
+          {
+            "event_key": "12187192",
+            "reason": "out_of_scope_event_type",
+            "row_number": 115
+          },
+          {
+            "event_key": "12187193",
+            "reason": "out_of_scope_event_type",
+            "row_number": 116
+          },
+          {
+            "event_key": "12187194",
+            "reason": "out_of_scope_event_type",
+            "row_number": 117
+          },
+          {
+            "event_key": "12187195",
+            "reason": "out_of_scope_event_type",
+            "row_number": 118
+          },
+          {
+            "event_key": "12187196",
+            "reason": "out_of_scope_event_type",
+            "row_number": 119
+          },
+          {
+            "event_key": "12187198",
+            "reason": "out_of_scope_event_type",
+            "row_number": 120
+          },
+          {
+            "event_key": "12187199",
+            "reason": "out_of_scope_event_type",
+            "row_number": 121
+          },
+          {
+            "event_key": "12187200",
+            "reason": "out_of_scope_event_type",
+            "row_number": 122
+          },
+          {
+            "event_key": "12187201",
+            "reason": "out_of_scope_event_type",
+            "row_number": 123
+          },
+          {
+            "event_key": "12187202",
+            "reason": "out_of_scope_event_type",
+            "row_number": 124
+          },
+          {
+            "event_key": "12187203",
+            "reason": "out_of_scope_event_type",
+            "row_number": 125
+          },
+          {
+            "event_key": "12187204",
+            "reason": "out_of_scope_event_type",
+            "row_number": 126
+          },
+          {
+            "event_key": "12187205",
+            "reason": "out_of_scope_event_type",
+            "row_number": 127
+          },
+          {
+            "event_key": "12187206",
+            "reason": "out_of_scope_event_type",
+            "row_number": 128
+          },
+          {
+            "event_key": "12187207",
+            "reason": "out_of_scope_event_type",
+            "row_number": 129
+          },
+          {
+            "event_key": "12187208",
+            "reason": "out_of_scope_event_type",
+            "row_number": 130
+          },
+          {
+            "event_key": "12187209",
+            "reason": "out_of_scope_event_type",
+            "row_number": 131
+          },
+          {
+            "event_key": "12187210",
+            "reason": "out_of_scope_event_type",
+            "row_number": 132
+          },
+          {
+            "event_key": "12187211",
+            "reason": "out_of_scope_event_type",
+            "row_number": 133
+          },
+          {
+            "event_key": "12187212",
+            "reason": "out_of_scope_event_type",
+            "row_number": 134
+          },
+          {
+            "event_key": "12187213",
+            "reason": "out_of_scope_event_type",
+            "row_number": 135
+          },
+          {
+            "event_key": "12187214",
+            "reason": "out_of_scope_event_type",
+            "row_number": 136
+          },
+          {
+            "event_key": "12187215",
+            "reason": "out_of_scope_event_type",
+            "row_number": 137
+          },
+          {
+            "event_key": "12187216",
+            "reason": "out_of_scope_event_type",
+            "row_number": 138
+          },
+          {
+            "event_key": "12187217",
+            "reason": "out_of_scope_event_type",
+            "row_number": 139
+          },
+          {
+            "event_key": "12187219",
+            "reason": "out_of_scope_event_type",
+            "row_number": 140
+          },
+          {
+            "event_key": "12187222",
+            "reason": "out_of_scope_event_type",
+            "row_number": 141
+          },
+          {
+            "event_key": "12187224",
+            "reason": "out_of_scope_event_type",
+            "row_number": 142
+          },
+          {
+            "event_key": "12187225",
+            "reason": "out_of_scope_event_type",
+            "row_number": 143
+          },
+          {
+            "event_key": "12187226",
+            "reason": "out_of_scope_event_type",
+            "row_number": 144
+          },
+          {
+            "event_key": "12187227",
+            "reason": "out_of_scope_event_type",
+            "row_number": 145
+          },
+          {
+            "event_key": "12187228",
+            "reason": "out_of_scope_event_type",
+            "row_number": 146
+          },
+          {
+            "event_key": "12187229",
+            "reason": "out_of_scope_event_type",
+            "row_number": 147
+          },
+          {
+            "event_key": "12187230",
+            "reason": "out_of_scope_event_type",
+            "row_number": 148
+          },
+          {
+            "event_key": "12187231",
+            "reason": "out_of_scope_event_type",
+            "row_number": 149
+          },
+          {
+            "event_key": "12187232",
+            "reason": "out_of_scope_event_type",
+            "row_number": 150
+          },
+          {
+            "event_key": "12187233",
+            "reason": "out_of_scope_event_type",
+            "row_number": 151
+          },
+          {
+            "event_key": "12187234",
+            "reason": "out_of_scope_event_type",
+            "row_number": 152
+          },
+          {
+            "event_key": "12187237",
+            "reason": "out_of_scope_event_type",
+            "row_number": 153
+          },
+          {
+            "event_key": "12187238",
+            "reason": "out_of_scope_event_type",
+            "row_number": 154
+          },
+          {
+            "event_key": "12187239",
+            "reason": "out_of_scope_event_type",
+            "row_number": 155
+          },
+          {
+            "event_key": "12187240",
+            "reason": "out_of_scope_event_type",
+            "row_number": 156
+          },
+          {
+            "event_key": "12187241",
+            "reason": "out_of_scope_event_type",
+            "row_number": 157
+          },
+          {
+            "event_key": "12187242",
+            "reason": "out_of_scope_event_type",
+            "row_number": 158
+          },
+          {
+            "event_key": "12187245",
+            "reason": "out_of_scope_event_type",
+            "row_number": 159
+          },
+          {
+            "event_key": "12187246",
+            "reason": "out_of_scope_event_type",
+            "row_number": 160
+          },
+          {
+            "event_key": "12187253",
+            "reason": "out_of_scope_event_type",
+            "row_number": 161
+          },
+          {
+            "event_key": "12187254",
+            "reason": "out_of_scope_event_type",
+            "row_number": 162
+          },
+          {
+            "event_key": "12187220",
+            "reason": "out_of_scope_event_type",
+            "row_number": 163
+          },
+          {
+            "event_key": "12187223",
+            "reason": "out_of_scope_event_type",
+            "row_number": 164
+          }
+        ],
+        "finished_at": "2026-12-18T20:00:20.771509+00:00",
+        "ingest_run_id": 144395,
+        "rows_inserted": 13,
+        "rows_rejected": 151,
+        "rows_seen": 164,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_scheduled_fixtures",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T20:00:14.817846+00:00",
+        "status": "PARTIAL"
+      },
+      {
+        "error_summary": "",
+        "finished_at": "2026-12-18T19:04:20.704036+00:00",
+        "ingest_run_id": 144394,
+        "rows_inserted": 1,
+        "rows_rejected": 0,
+        "rows_seen": 1,
+        "rows_unmatched": 0,
+        "rows_updated": 0,
+        "source_dataset": "api_tennis_completed_result_refresh",
+        "source_system": "API_TENNIS",
+        "started_at": "2026-12-18T19:04:20.521083+00:00",
+        "status": "COMPLETED"
+      }
+    ],
+    "latest_matches": [
+      {
+        "created_at": "2026-12-18T21:02:22.110492+00:00",
+        "match_id": 135245
+      },
+      {
+        "created_at": "2026-12-18T18:03:42.543774+00:00",
+        "match_id": 135244
+      },
+      {
+        "created_at": "2026-12-18T18:03:42.456777+00:00",
+        "match_id": 135243
+      },
+      {
+        "created_at": "2026-12-18T00:01:38.943882+00:00",
+        "match_id": 135242
+      },
+      {
+        "created_at": "2026-12-17T23:01:50.504369+00:00",
+        "match_id": 135241
+      },
+      {
+        "created_at": "2026-12-17T23:01:50.455773+00:00",
+        "match_id": 135240
+      },
+      {
+        "created_at": "2026-12-17T23:01:50.378139+00:00",
+        "match_id": 135239
+      },
+      {
+        "created_at": "2026-12-17T21:05:07.427038+00:00",
+        "match_id": 135238
+      },
+      {
+        "created_at": "2026-12-17T21:05:07.361620+00:00",
+        "match_id": 135237
+      },
+      {
+        "created_at": "2026-12-17T21:05:07.277710+00:00",
+        "match_id": 135236
+      }
+    ],
+    "observed_at_utc": "2026-12-20T13:20:45.918770+00:00",
+    "prediction_run_daily": [
+      {
+        "day": "2026-12-01",
+        "finalized": 47,
+        "runs": 47
+      },
+      {
+        "day": "2026-12-02",
+        "finalized": 45,
+        "runs": 45
+      },
+      {
+        "day": "2026-12-03",
+        "finalized": 25,
+        "runs": 25
+      },
+      {
+        "day": "2026-12-04",
+        "finalized": 29,
+        "runs": 29
+      },
+      {
+        "day": "2026-12-05",
+        "finalized": 28,
+        "runs": 28
+      },
+      {
+        "day": "2026-12-06",
+        "finalized": 60,
+        "runs": 60
+      },
+      {
+        "day": "2026-12-07",
+        "finalized": 59,
+        "runs": 59
+      },
+      {
+        "day": "2026-12-08",
+        "finalized": 75,
+        "runs": 76
+      },
+      {
+        "day": "2026-12-09",
+        "finalized": 56,
+        "runs": 56
+      },
+      {
+        "day": "2026-12-10",
+        "finalized": 40,
+        "runs": 40
+      },
+      {
+        "day": "2026-12-11",
+        "finalized": 33,
+        "runs": 34
+      },
+      {
+        "day": "2026-12-12",
+        "finalized": 31,
+        "runs": 31
+      },
+      {
+        "day": "2026-12-14",
+        "finalized": 22,
+        "runs": 22
+      },
+      {
+        "day": "2026-12-15",
+        "finalized": 48,
+        "runs": 48
+      },
+      {
+        "day": "2026-12-16",
+        "finalized": 50,
+        "runs": 50
+      },
+      {
+        "day": "2026-12-17",
+        "finalized": 40,
+        "runs": 40
+      },
+      {
+        "day": "2026-12-18",
+        "finalized": 23,
+        "runs": 23
+      }
+    ],
+    "publication_control_counts": {
+      "HALT": 1
+    },
+    "publication_control_events": [
+      {
+        "action": "HALT",
+        "actor": "Migs Leysa",
+        "created_at": "2026-12-02T12:51:06.838234+00:00",
+        "reason": "Brian-approved reversible pricing containment pending pricing-only release",
+        "source": "OPERATOR"
+      }
+    ],
+    "published_decisions": {
+      "count": 610,
+      "max_published_at": "2026-12-01T16:02:09.540899+00:00"
+    },
+    "recent_prediction_runs": [
+      {
+        "as_of": "2026-12-18T22:02:12.359374+00:00",
+        "created_at": "2026-12-18T22:02:12.771475+00:00",
+        "ended_at": "2026-12-18T22:04:54.923669+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T22:04:54.923663+00:00",
+        "prediction_run_id": 3588,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T22:02:12.396603+00:00"
+      },
+      {
+        "as_of": "2026-12-18T21:02:22.132459+00:00",
+        "created_at": "2026-12-18T21:02:22.491175+00:00",
+        "ended_at": "2026-12-18T21:04:55.775570+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T21:04:55.775563+00:00",
+        "prediction_run_id": 3587,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T21:02:22.147797+00:00"
+      },
+      {
+        "as_of": "2026-12-18T20:00:22.064808+00:00",
+        "created_at": "2026-12-18T20:00:22.480244+00:00",
+        "ended_at": "2026-12-18T20:02:47.001395+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T20:02:47.001388+00:00",
+        "prediction_run_id": 3586,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T20:00:22.095904+00:00"
+      },
+      {
+        "as_of": "2026-12-18T19:01:53.077955+00:00",
+        "created_at": "2026-12-18T19:01:53.394720+00:00",
+        "ended_at": "2026-12-18T19:04:16.567960+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T19:04:16.567953+00:00",
+        "prediction_run_id": 3585,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T19:01:53.097691+00:00"
+      },
+      {
+        "as_of": "2026-12-18T18:03:42.569586+00:00",
+        "created_at": "2026-12-18T18:03:42.953733+00:00",
+        "ended_at": "2026-12-18T18:06:19.042556+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T18:06:19.042549+00:00",
+        "prediction_run_id": 3584,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T18:03:42.606798+00:00"
+      },
+      {
+        "as_of": "2026-12-18T17:02:38.008470+00:00",
+        "created_at": "2026-12-18T17:02:38.319013+00:00",
+        "ended_at": "2026-12-18T17:05:20.011925+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T17:05:20.011916+00:00",
+        "prediction_run_id": 3583,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T17:02:38.038933+00:00"
+      },
+      {
+        "as_of": "2026-12-18T16:01:16.937457+00:00",
+        "created_at": "2026-12-18T16:01:17.473547+00:00",
+        "ended_at": "2026-12-18T16:03:55.593602+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T16:03:55.593594+00:00",
+        "prediction_run_id": 3582,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T16:01:16.958956+00:00"
+      },
+      {
+        "as_of": "2026-12-18T15:02:46.855283+00:00",
+        "created_at": "2026-12-18T15:02:47.627294+00:00",
+        "ended_at": "2026-12-18T15:05:50.259525+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T15:05:50.259517+00:00",
+        "prediction_run_id": 3581,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T15:02:46.879287+00:00"
+      },
+      {
+        "as_of": "2026-12-18T14:01:01.094610+00:00",
+        "created_at": "2026-12-18T14:01:02.190356+00:00",
+        "ended_at": "2026-12-18T14:04:14.737837+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T14:04:14.737830+00:00",
+        "prediction_run_id": 3580,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T14:01:01.130680+00:00"
+      },
+      {
+        "as_of": "2026-12-18T13:01:28.361068+00:00",
+        "created_at": "2026-12-18T13:01:29.328427+00:00",
+        "ended_at": "2026-12-18T13:04:24.330738+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T13:04:24.330729+00:00",
+        "prediction_run_id": 3579,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T13:01:28.393031+00:00"
+      },
+      {
+        "as_of": "2026-12-18T12:01:37.078210+00:00",
+        "created_at": "2026-12-18T12:01:37.908277+00:00",
+        "ended_at": "2026-12-18T12:04:34.629438+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T12:04:34.629432+00:00",
+        "prediction_run_id": 3578,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T12:01:37.105681+00:00"
+      },
+      {
+        "as_of": "2026-12-18T11:01:00.872483+00:00",
+        "created_at": "2026-12-18T11:01:01.872152+00:00",
+        "ended_at": "2026-12-18T11:03:46.469816+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T11:03:46.469810+00:00",
+        "prediction_run_id": 3577,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T11:01:00.901750+00:00"
+      },
+      {
+        "as_of": "2026-12-18T10:05:12.845015+00:00",
+        "created_at": "2026-12-18T10:05:13.823108+00:00",
+        "ended_at": "2026-12-18T10:07:58.095846+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T10:07:58.095841+00:00",
+        "prediction_run_id": 3576,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T10:05:12.892302+00:00"
+      },
+      {
+        "as_of": "2026-12-18T09:03:03.751314+00:00",
+        "created_at": "2026-12-18T09:03:04.743103+00:00",
+        "ended_at": "2026-12-18T09:06:03.295147+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T09:06:03.295139+00:00",
+        "prediction_run_id": 3575,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T09:03:03.789163+00:00"
+      },
+      {
+        "as_of": "2026-12-18T08:00:53.440150+00:00",
+        "created_at": "2026-12-18T08:00:54.791678+00:00",
+        "ended_at": "2026-12-18T08:04:03.420322+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T08:04:03.420314+00:00",
+        "prediction_run_id": 3574,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T08:00:53.463169+00:00"
+      },
+      {
+        "as_of": "2026-12-18T07:02:38.841352+00:00",
+        "created_at": "2026-12-18T07:02:40.287559+00:00",
+        "ended_at": "2026-12-18T07:06:03.373050+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T07:06:03.373042+00:00",
+        "prediction_run_id": 3573,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T07:02:38.983029+00:00"
+      },
+      {
+        "as_of": "2026-12-18T06:00:52.263549+00:00",
+        "created_at": "2026-12-18T06:00:53.525782+00:00",
+        "ended_at": "2026-12-18T06:03:51.949158+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T06:03:51.949150+00:00",
+        "prediction_run_id": 3572,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T06:00:52.281608+00:00"
+      },
+      {
+        "as_of": "2026-12-18T05:01:51.900977+00:00",
+        "created_at": "2026-12-18T05:01:53.288087+00:00",
+        "ended_at": "2026-12-18T05:04:51.594392+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T05:04:51.594384+00:00",
+        "prediction_run_id": 3571,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T05:01:51.919685+00:00"
+      },
+      {
+        "as_of": "2026-12-18T04:01:46.431603+00:00",
+        "created_at": "2026-12-18T04:01:47.624093+00:00",
+        "ended_at": "2026-12-18T04:04:38.621036+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T04:04:38.621029+00:00",
+        "prediction_run_id": 3570,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T04:01:46.451149+00:00"
+      },
+      {
+        "as_of": "2026-12-18T03:01:28.823098+00:00",
+        "created_at": "2026-12-18T03:01:30.281181+00:00",
+        "ended_at": "2026-12-18T03:04:29.545164+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T03:04:29.545156+00:00",
+        "prediction_run_id": 3569,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T03:01:28.840255+00:00"
+      },
+      {
+        "as_of": "2026-12-18T02:04:47.026060+00:00",
+        "created_at": "2026-12-18T02:04:48.386753+00:00",
+        "ended_at": "2026-12-18T02:07:38.754535+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T02:07:38.754528+00:00",
+        "prediction_run_id": 3568,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T02:04:47.043096+00:00"
+      },
+      {
+        "as_of": "2026-12-18T01:03:46.614187+00:00",
+        "created_at": "2026-12-18T01:03:48.349832+00:00",
+        "ended_at": "2026-12-18T01:06:39.688558+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T01:06:39.688552+00:00",
+        "prediction_run_id": 3567,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T01:03:46.633914+00:00"
+      },
+      {
+        "as_of": "2026-12-18T00:01:39.106698+00:00",
+        "created_at": "2026-12-18T00:01:40.905725+00:00",
+        "ended_at": "2026-12-18T00:04:30.088305+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-18T00:04:30.088297+00:00",
+        "prediction_run_id": 3566,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-18T00:01:39.126534+00:00"
+      },
+      {
+        "as_of": "2026-12-17T23:01:50.516259+00:00",
+        "created_at": "2026-12-17T23:01:51.820731+00:00",
+        "ended_at": "2026-12-17T23:04:48.089515+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-17T23:04:48.089509+00:00",
+        "prediction_run_id": 3565,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-17T23:01:50.540350+00:00"
+      },
+      {
+        "as_of": "2026-12-17T22:05:03.136069+00:00",
+        "created_at": "2026-12-17T22:05:04.676402+00:00",
+        "ended_at": "2026-12-17T22:07:56.414071+00:00",
+        "experiment_id": null,
+        "prediction_finalized_at": "2026-12-17T22:07:56.414065+00:00",
+        "prediction_run_id": 3564,
+        "run_status": "COMPLETED",
+        "started_at": "2026-12-17T22:05:03.176525+00:00"
+      }
+    ],
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "transaction_read_only": "on"
+  },
+  "deployment_records_since_last_success": [
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T13:01:48.325Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "d800deb6-b827-43bb-a4ce-407b97dab1cf",
+      "image_digest": "sha256:7e3269ebe63beccf3f9651662555daa8fe3b7bf527a08016a6baa3faa9223562",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "CRASHED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T12:03:11.663Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "354fb3ce-bf07-4b50-8907-ab83c1f17d37",
+      "image_digest": "sha256:a2c90448edc7b3c1cdbf579b91e0c70f89ffb57c30892409f8e034f7dec0fcf9",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T11:00:23.723Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "8197ef92-2f04-4619-b36b-c0ec095a1150",
+      "image_digest": "sha256:a5ee09ed9de36956dd3068b8de011d24dbf681fcf20473d63329aab124dd5730",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T10:03:45.107Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "7146d447-92bd-4930-acb0-3a113d8ed5cb",
+      "image_digest": "sha256:38908dc53b1398541bf3e7e6abc3dc7a2a385ecefe7ac8374b21d872409f6e53",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T09:01:47.862Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "7e0f5395-441d-4df2-846a-b80730a4b1b3",
+      "image_digest": "sha256:5f19415ead31f5faf8df74a3043b339357ae5beeefbb21da283c5869567714e2",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T08:04:00.676Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "87a7d5b6-09ef-4549-9131-ffa880765009",
+      "image_digest": "sha256:96214ce383067c8f2621cbb101230a541d5d1df029536af33bd0542f846c381e",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T07:03:03.439Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "805eff15-e0fc-4a2c-9520-2e271553e2e8",
+      "image_digest": "sha256:77600ae6016b071587314885839f9279d8a5f9ce1f48ca01531f0c5df02b5599",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T06:03:07.250Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "31e6ff7a-ca60-4f66-abea-91aba4aacc77",
+      "image_digest": "sha256:52e8b81b8c8e577290fc3435f5431e71273a27fbe8ef0b5a47a38852ad3f7cdc",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T05:04:36.402Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "2bc95c6f-af20-4520-8b43-4735d06451a5",
+      "image_digest": "sha256:18080b62f7dd828d3f179039329d47e11ab6cc0dab8282633493eaf5554f6be8",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T04:01:52.850Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "5f7cdade-bb89-4e64-bdb0-0636d01eb011",
+      "image_digest": "sha256:f151d2a4fceeb9e2fe93ccf0a1c4b42e25d525b654fb9d8a46c3dcfa2d3d9900",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T03:04:15.976Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "340668eb-c6b2-4d48-b136-25f8540e4c5e",
+      "image_digest": "sha256:26564c51e11373b175d4bde12c866d304c9cf2ca0c1db7d12dbc83a94fa68f38",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T02:03:50.280Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "249934ad-a1cb-4056-a748-4f1f9e9b8a6c",
+      "image_digest": "sha256:38fb5eb237b36c81c83005e21a28f3fc42992d08466cee2647e47ad4ee613918",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T01:01:52.683Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "cee6db29-3135-44fa-b7db-c40082309064",
+      "image_digest": "sha256:39cdb9181219e0116f73e6f4022468c6617a838a24ab61ff9e2246fb3b4047e9",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-20T00:00:51.552Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "ffa1215c-4644-47ba-8e1b-3f684e7dce9f",
+      "image_digest": "sha256:61b6280cc5d1fac1bf17d255735c53126e314fa63118ae95eae647ab6a3dde09",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T23:00:19.679Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "8be74633-2fcb-4ad1-9605-174e79da9b1a",
+      "image_digest": "sha256:f304d85bebdf3a9b620fca4402c7dd811cfe1eafbd4b8b11555df35d7e95d4e8",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T22:01:45.379Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "a1c39dba-a18c-42ed-beb8-87c671c98bc7",
+      "image_digest": "sha256:500bdb1a06d6d9b1b5fe0795a704a224c2a4183f7c7e89a3325523fb4b197f51",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T21:00:10.245Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "48324730-c0b6-4b8a-b946-a8551dd3ebf3",
+      "image_digest": "sha256:baf4e9f09d22dbdf5213fcbab29c494facf78c61625ede8d92440aa68132182a",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T20:01:29.313Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "0d78610b-80f6-46fb-a036-7c484aaec0c1",
+      "image_digest": "sha256:36450da682e8c35a8ec33605d3184ca2954f4888cca805136e60eba5d97dcae4",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T19:01:05.148Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "cf127849-5308-4346-ba4f-88213c24d6e2",
+      "image_digest": "sha256:71883b0246c2fabd322939f38cbe4a0a6891d2125f10f954b804ef39350d5dfe",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T18:00:12.645Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "a6fe1ef6-efac-4830-839e-847094c32f6b",
+      "image_digest": "sha256:841703ecd8087f3ea8cd58a72af9810a824abdfc2d34a65440908707f1ba7e80",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T17:04:00.867Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "2cc4f234-7fdc-420f-84af-a62579246444",
+      "image_digest": "sha256:459269726144e75179b4dacfae732079b63238bd4005a3c87156a1d379e9c8b9",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T16:04:56.808Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "e741ab89-ccfb-4903-8623-8d4b9fe16cc6",
+      "image_digest": "sha256:79d31b84ded988bb9ea20a1f09e8b50f107556b322c3dd4b011f29676f4d2691",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T15:00:04.272Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "3cbdb2ff-5ac5-4b81-9847-ecb7394afc01",
+      "image_digest": "sha256:b4d6b60cfe0e8ec9b3809566284d2454b0c88502e3de91857648f218c8757958",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T14:00:59.160Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "101c05d0-ab8e-45b8-8acc-1c2f5a0b8479",
+      "image_digest": "sha256:9b440f0a54c4707bbf9012fde7851512d17053fd6d946ad3c2948d7c0b27948d",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T13:02:46.100Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "8f9bcf2c-f2d1-4f28-ac9c-f31a4f8337a0",
+      "image_digest": "sha256:0bd5b41c1b6157c99fc95894973086c69c1e3c521814915ec5f94d2a37278c51",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T12:03:39.801Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "23c94091-a508-4129-8439-297588c5b636",
+      "image_digest": "sha256:8ad84fb9e0f095faf4f9a501e0b66f09d5d5acad7511f927950d50fbdca06135",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T11:02:48.154Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "b3f8cb8d-9c66-4c67-8f26-03cd6f84cd7e",
+      "image_digest": "sha256:36d3084681ea8851c961663db30318b5feec9667ba7d592b450660b3d147ed07",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T10:03:46.156Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "48f21ab9-3306-46c4-a3dd-1ea0aa57a021",
+      "image_digest": "sha256:fa6472a77d07c803c3c0e0d23d5832debdb2c3cafd632df73e9d7ec184f9bee6",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T09:03:44.331Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "5dacf001-80e1-43be-8e57-2449a37c69b6",
+      "image_digest": "sha256:67a8cffc2405c23aabf19bb0610c0abab9e4e374d120302634d8905c882c79a2",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T08:03:38.917Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "a10b25d2-178b-4547-ab17-990f669b2ea2",
+      "image_digest": "sha256:d797a6c5f532d7a016aeaaa4375648ee223e7d96a48ded1f541f979c65162ea3",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T07:04:48.128Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "1bfd87fe-ef3b-4325-adf7-29c23316a2a0",
+      "image_digest": "sha256:951eacfe7421c292d1d1f534438aca4a4d4f92a7e72ac6117ba5c16aca9fa018",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T06:04:48.794Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "60a12a14-88b4-4b12-ae1b-f655a127af7f",
+      "image_digest": "sha256:722bf5a80b1f95d74554fab045debdb72365e21d3a1120b7ce5edd9b8510d024",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T05:04:11.915Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "2f5f40e5-d063-4f0b-9358-4b708088b070",
+      "image_digest": "sha256:6f9117de48e9e6b73ba6e252eb5fd7f6938af035a85bcdd425025db52dd1cad4",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T04:01:43.728Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "b2026a7d-2646-45a2-af61-a6ff931e1fcf",
+      "image_digest": "sha256:c2033205af76c7eddfc7c59e0483742bec61df611ca85aed4f29431d1937400c",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T03:03:09.790Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "4f24d5c4-b985-4ed2-8928-47fca20ab07c",
+      "image_digest": "sha256:942ac8f06cb6ff1a45f8e4ac332a873b806b05e297bd9488231c2279be26e812",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T02:00:23.954Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "9991cd0d-c7e0-498c-97b5-8b9b12af2369",
+      "image_digest": "sha256:1a88e4a931775edf27c2c2b4c67185cecf9e90aad4a1f2dc24cd7c9d1fa00188",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T01:01:06.660Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "698997e6-bda1-4b57-bd1a-a66c6cc036c2",
+      "image_digest": "sha256:6552f8ccf19904635af34d9ba32fcb4378ed6deb510c65a0da62eb98d5919a47",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    },
+    {
+      "branch": "release/dec11-integrated-candidate",
+      "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+      "created_at": "2026-12-19T00:02:02.506Z",
+      "cron_schedule": "0 * * * *",
+      "deployment_id": "35f4ab40-efab-45cd-b7a9-6a214023fffe",
+      "image_digest": "sha256:e61fb0f9badae2598da98f7b803574f0b6dc228224fe22461dad544eeb0e6976",
+      "reason": "redeploy",
+      "restart_policy_type": "NEVER",
+      "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3",
+      "status": "REMOVED"
+    }
+  ],
+  "failed_attempts": [
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T13:01:48.325Z",
+      "deployment_id": "d800deb6-b827-43bb-a4ce-407b97dab1cf",
+      "events": 292,
+      "first_ts": "2026-12-20T13:03:49.835048696Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=2339 threshold_minutes=90",
+      "last_ts": "2026-12-20T13:04:23.080587908Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "CRASHED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T12:03:11.663Z",
+      "deployment_id": "354fb3ce-bf07-4b50-8907-ab83c1f17d37",
+      "events": 292,
+      "first_ts": "2026-12-20T12:05:12.989704556Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=2280 threshold_minutes=90",
+      "last_ts": "2026-12-20T12:05:31.879656233Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T11:00:23.723Z",
+      "deployment_id": "8197ef92-2f04-4619-b36b-c0ec095a1150",
+      "events": 292,
+      "first_ts": "2026-12-20T11:02:25.736661338Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=2217 threshold_minutes=90",
+      "last_ts": "2026-12-20T11:02:42.293155410Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T10:03:45.107Z",
+      "deployment_id": "7146d447-92bd-4930-acb0-3a113d8ed5cb",
+      "events": 292,
+      "first_ts": "2026-12-20T10:05:46.467808296Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=2161 threshold_minutes=90",
+      "last_ts": "2026-12-20T10:06:04.360181847Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T09:01:47.862Z",
+      "deployment_id": "7e0f5395-441d-4df2-846a-b80730a4b1b3",
+      "events": 292,
+      "first_ts": "2026-12-20T09:03:50.063343072Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=2099 threshold_minutes=90",
+      "last_ts": "2026-12-20T09:04:07.373447354Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T08:04:00.676Z",
+      "deployment_id": "87a7d5b6-09ef-4549-9131-ffa880765009",
+      "events": 292,
+      "first_ts": "2026-12-20T08:06:01.930874726Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=2041 threshold_minutes=90",
+      "last_ts": "2026-12-20T08:06:20.752215832Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T07:03:03.439Z",
+      "deployment_id": "805eff15-e0fc-4a2c-9520-2e271553e2e8",
+      "events": 292,
+      "first_ts": "2026-12-20T07:05:04.854785786Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1980 threshold_minutes=90",
+      "last_ts": "2026-12-20T07:05:21.104389796Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T06:03:07.250Z",
+      "deployment_id": "31e6ff7a-ca60-4f66-abea-91aba4aacc77",
+      "events": 292,
+      "first_ts": "2026-12-20T06:05:09.719152292Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1920 threshold_minutes=90",
+      "last_ts": "2026-12-20T06:05:26.713648267Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T05:04:36.402Z",
+      "deployment_id": "2bc95c6f-af20-4520-8b43-4735d06451a5",
+      "events": 292,
+      "first_ts": "2026-12-20T05:06:38.460580628Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1861 threshold_minutes=90",
+      "last_ts": "2026-12-20T05:06:52.929390254Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T04:01:52.850Z",
+      "deployment_id": "5f7cdade-bb89-4e64-bdb0-0636d01eb011",
+      "events": 292,
+      "first_ts": "2026-12-20T04:03:53.950748432Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1799 threshold_minutes=90",
+      "last_ts": "2026-12-20T04:04:09.898094655Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T03:04:15.976Z",
+      "deployment_id": "340668eb-c6b2-4d48-b136-25f8540e4c5e",
+      "events": 292,
+      "first_ts": "2026-12-20T03:06:17.329238810Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1741 threshold_minutes=90",
+      "last_ts": "2026-12-20T03:06:35.152569590Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T02:03:50.280Z",
+      "deployment_id": "249934ad-a1cb-4056-a748-4f1f9e9b8a6c",
+      "events": 292,
+      "first_ts": "2026-12-20T02:05:51.758685624Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1681 threshold_minutes=90",
+      "last_ts": "2026-12-20T02:06:09.627811684Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T01:01:52.683Z",
+      "deployment_id": "cee6db29-3135-44fa-b7db-c40082309064",
+      "events": 292,
+      "first_ts": "2026-12-20T01:03:54.005337391Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1619 threshold_minutes=90",
+      "last_ts": "2026-12-20T01:04:21.978187643Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-20T00:00:51.552Z",
+      "deployment_id": "ffa1215c-4644-47ba-8e1b-3f684e7dce9f",
+      "events": 292,
+      "first_ts": "2026-12-20T00:02:59.825157190Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1558 threshold_minutes=90",
+      "last_ts": "2026-12-20T00:03:17.128830769Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T23:00:19.679Z",
+      "deployment_id": "8be74633-2fcb-4ad1-9605-174e79da9b1a",
+      "events": 292,
+      "first_ts": "2026-12-19T23:02:21.253738277Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1497 threshold_minutes=90",
+      "last_ts": "2026-12-19T23:02:38.220450037Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T22:01:45.379Z",
+      "deployment_id": "a1c39dba-a18c-42ed-beb8-87c671c98bc7",
+      "events": 292,
+      "first_ts": "2026-12-19T22:03:47.014865579Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1439 threshold_minutes=90",
+      "last_ts": "2026-12-19T22:04:03.794809804Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T21:00:10.245Z",
+      "deployment_id": "48324730-c0b6-4b8a-b946-a8551dd3ebf3",
+      "events": 290,
+      "first_ts": "2026-12-19T21:02:11.689834691Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1377 threshold_minutes=90",
+      "last_ts": "2026-12-19T21:02:29.664073621Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T20:01:29.313Z",
+      "deployment_id": "0d78610b-80f6-46fb-a036-7c484aaec0c1",
+      "events": 290,
+      "first_ts": "2026-12-19T20:03:30.760416069Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1318 threshold_minutes=90",
+      "last_ts": "2026-12-19T20:03:45.793817306Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T19:01:05.148Z",
+      "deployment_id": "cf127849-5308-4346-ba4f-88213c24d6e2",
+      "events": 290,
+      "first_ts": "2026-12-19T19:03:07.580459415Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1258 threshold_minutes=90",
+      "last_ts": "2026-12-19T19:03:25.307946106Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T18:00:12.645Z",
+      "deployment_id": "a6fe1ef6-efac-4830-839e-847094c32f6b",
+      "events": 290,
+      "first_ts": "2026-12-19T18:02:14.764907899Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1197 threshold_minutes=90",
+      "last_ts": "2026-12-19T18:02:44.321845542Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T17:04:00.867Z",
+      "deployment_id": "2cc4f234-7fdc-420f-84af-a62579246444",
+      "events": 290,
+      "first_ts": "2026-12-19T17:06:02.143045785Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1141 threshold_minutes=90",
+      "last_ts": "2026-12-19T17:06:21.058377634Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T16:04:56.808Z",
+      "deployment_id": "e741ab89-ccfb-4903-8623-8d4b9fe16cc6",
+      "events": 290,
+      "first_ts": "2026-12-19T16:06:58.176122915Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1082 threshold_minutes=90",
+      "last_ts": "2026-12-19T16:07:13.513000852Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T15:00:04.272Z",
+      "deployment_id": "3cbdb2ff-5ac5-4b81-9847-ecb7394afc01",
+      "events": 290,
+      "first_ts": "2026-12-19T15:02:06.430616259Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=1017 threshold_minutes=90",
+      "last_ts": "2026-12-19T15:02:29.900826329Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T14:00:59.160Z",
+      "deployment_id": "101c05d0-ab8e-45b8-8acc-1c2f5a0b8479",
+      "events": 290,
+      "first_ts": "2026-12-19T14:03:04.847113959Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=958 threshold_minutes=90",
+      "last_ts": "2026-12-19T14:03:20.183206983Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T13:02:46.100Z",
+      "deployment_id": "8f9bcf2c-f2d1-4f28-ac9c-f31a4f8337a0",
+      "events": 290,
+      "first_ts": "2026-12-19T13:04:47.881434271Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=900 threshold_minutes=90",
+      "last_ts": "2026-12-19T13:05:02.843972500Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T12:03:39.801Z",
+      "deployment_id": "23c94091-a508-4129-8439-297588c5b636",
+      "events": 288,
+      "first_ts": "2026-12-19T12:05:41.604399829Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=840 threshold_minutes=90",
+      "last_ts": "2026-12-19T12:05:58.253642360Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T11:02:48.154Z",
+      "deployment_id": "b3f8cb8d-9c66-4c67-8f26-03cd6f84cd7e",
+      "events": 286,
+      "first_ts": "2026-12-19T11:04:49.934424678Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=780 threshold_minutes=90",
+      "last_ts": "2026-12-19T11:05:04.978497863Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T10:03:46.156Z",
+      "deployment_id": "48f21ab9-3306-46c4-a3dd-1ea0aa57a021",
+      "events": 286,
+      "first_ts": "2026-12-19T10:05:48.029152428Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=721 threshold_minutes=90",
+      "last_ts": "2026-12-19T10:06:05.443202029Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T09:03:44.331Z",
+      "deployment_id": "5dacf001-80e1-43be-8e57-2449a37c69b6",
+      "events": 286,
+      "first_ts": "2026-12-19T09:05:45.676904390Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=661 threshold_minutes=90",
+      "last_ts": "2026-12-19T09:06:01.663699587Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T08:03:38.917Z",
+      "deployment_id": "a10b25d2-178b-4547-ab17-990f669b2ea2",
+      "events": 286,
+      "first_ts": "2026-12-19T08:05:40.208511402Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=600 threshold_minutes=90",
+      "last_ts": "2026-12-19T08:05:55.655008055Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T07:04:48.128Z",
+      "deployment_id": "1bfd87fe-ef3b-4325-adf7-29c23316a2a0",
+      "events": 286,
+      "first_ts": "2026-12-19T07:06:49.444673688Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=542 threshold_minutes=90",
+      "last_ts": "2026-12-19T07:07:06.262286401Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T06:04:48.794Z",
+      "deployment_id": "60a12a14-88b4-4b12-ae1b-f655a127af7f",
+      "events": 286,
+      "first_ts": "2026-12-19T06:06:50.326151760Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=482 threshold_minutes=90",
+      "last_ts": "2026-12-19T06:07:04.587533712Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T05:04:11.915Z",
+      "deployment_id": "2f5f40e5-d063-4f0b-9358-4b708088b070",
+      "events": 286,
+      "first_ts": "2026-12-19T05:06:13.802112125Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=421 threshold_minutes=90",
+      "last_ts": "2026-12-19T05:06:28.984034941Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T04:01:43.728Z",
+      "deployment_id": "b2026a7d-2646-45a2-af61-a6ff931e1fcf",
+      "events": 286,
+      "first_ts": "2026-12-19T04:03:44.629707641Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=359 threshold_minutes=90",
+      "last_ts": "2026-12-19T04:04:01.114124588Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-20 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T03:03:09.790Z",
+      "deployment_id": "4f24d5c4-b985-4ed2-8928-47fca20ab07c",
+      "events": 286,
+      "first_ts": "2026-12-19T03:05:11.712112980Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=300 threshold_minutes=90",
+      "last_ts": "2026-12-19T03:05:25.663863707Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T02:00:23.954Z",
+      "deployment_id": "9991cd0d-c7e0-498c-97b5-8b9b12af2369",
+      "events": 286,
+      "first_ts": "2026-12-19T02:02:25.154317176Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=237 threshold_minutes=90",
+      "last_ts": "2026-12-19T02:02:40.268071014Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T01:01:06.660Z",
+      "deployment_id": "698997e6-bda1-4b57-bd1a-a66c6cc036c2",
+      "events": 286,
+      "first_ts": "2026-12-19T01:03:07.919829043Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=178 threshold_minutes=90",
+      "last_ts": "2026-12-19T01:03:24.157373585Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    },
+    {
+      "all_same_envelope": true,
+      "created_at": "2026-12-19T00:02:02.506Z",
+      "deployment_id": "35f4ab40-efab-45cd-b7a9-6a214023fffe",
+      "events": 286,
+      "first_ts": "2026-12-19T00:04:07.533531989Z",
+      "gap": "LIVE_BATCH_GAP_ALERT previous_prediction_run_id=3588 previous_finalized_at=2026-12-18T22:04:54.923663+00:00 age_minutes=119 threshold_minutes=90",
+      "last_ts": "2026-12-19T00:04:27.664930031Z",
+      "outcome": "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "rc": 0,
+      "sample": "SLATE_UNAVAILABLE date=2026-12-19 result_code=LIVE_PILOT_API_TENNIS_FAILED error=api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-19 date_stop=2026-12-19 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+      "slate_failures": 3,
+      "starts": 1,
+      "status": "REMOVED"
+    }
+  ],
+  "failed_attempts_since_last_success": {
+    "all_failed_attempts_same_provider_envelope": true,
+    "all_failed_attempts_same_terminal_exit": true,
+    "failed_slate_requests": 114,
+    "first_failed_deployment_created_at": "2026-12-19T00:02:02.506Z",
+    "gap_minutes_at_observation": 2355.8,
+    "last_successful_prediction_run": {
+      "ended_at": "2026-12-18T22:04:54.923669+00:00",
+      "finalized_at": "2026-12-18T22:04:54.923663+00:00",
+      "prediction_run_id": 3588,
+      "started_at": "2026-12-18T22:02:12.396603+00:00"
+    },
+    "latest_failed_deployment_created_at": "2026-12-20T13:01:48.325Z",
+    "missed_ingestion_statement": "No fixture, odds, forecast, Manager consensus, publication or settlement progression after prediction run 3588 finalized 2026-12-18T22:04:54.923663Z; 38 hourly deployments failed and each attempted three daily get_fixtures slates (114 failed slate requests). Three pending result fixtures (135243, 135244, 135245) remain PROVIDER_FIXTURE_NOT_REOBSERVED.",
+    "observed_failed_hourly_deployments": 38,
+    "successful_prediction_runs_since_last_success": 0
+  },
+  "incident_deployment_created_at": "2026-12-20T12:03:11.663Z",
+  "incident_deployment_id": "354fb3ce-bf07-4b50-8907-ab83c1f17d37",
+  "incident_deployment_status_as_observed_20261220T1320Z": "REMOVED",
+  "observed_at_utc": "2026-12-20T13:20:45.918770+00:00",
+  "other_services": {
+    "Postgres-Sdqz": {
+      "active_deployments": [
+        {
+          "commit_hash": null,
+          "created_at": "2026-12-12T22:28:54.807Z",
+          "cron_schedule": null,
+          "deployment_id": "563f07d3-0ccb-4c0f-ab52-b163955a52b2",
+          "deployment_stopped": false,
+          "instances": [
+            {
+              "id": "78046011-adba-4dc9-8300-5529c3f2bf14",
+              "status": "RUNNING"
+            }
+          ]
+        }
+      ],
+      "cron_schedule": null,
+      "next_cron_run_at": null,
+      "num_replicas": null,
+      "service_id": "51139141-be90-4811-9726-54529f506c31",
+      "start_command": null
+    },
+    "tennis-dashboard": {
+      "active_deployments": [
+        {
+          "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+          "created_at": "2026-12-11T10:45:59.935Z",
+          "cron_schedule": null,
+          "deployment_id": "c92726c4-306a-4189-8d39-e9f2ca078929",
+          "deployment_stopped": false,
+          "instances": [
+            {
+              "id": "289e5b11-0f71-467f-9c60-1e364117901b",
+              "status": "RUNNING"
+            }
+          ]
+        }
+      ],
+      "cron_schedule": null,
+      "next_cron_run_at": null,
+      "num_replicas": null,
+      "service_id": "bb3a2bc9-a198-401c-9190-12cbf562f9ba",
+      "start_command": "python -m pip install --quiet . && exec python -m uvicorn sports_edge_tennis.dashboard.production_app:app --host 0.0.0.0 --port $PORT"
+    }
+  },
+  "provider_failure_shape": {
+    "dates": [
+      "2026-12-20",
+      "2026-12-21",
+      "2026-12-22"
+    ],
+    "diagnostic": "UNCLASSIFIED",
+    "envelope": "OBJECT",
+    "error_kind": "PROVIDER_ERROR",
+    "http_status": 200,
+    "invalid_items": 0,
+    "method": "get_fixtures",
+    "note": "API-Tennis returned HTTP 200 JSON that does not satisfy the documented success==1 envelope; secret-safe diagnostics intentionally do not persist provider payload text.",
+    "object_items": 1,
+    "request_timezone": "UTC",
+    "result": "LIST",
+    "result_code": "LIVE_PILOT_API_TENNIS_FAILED",
+    "result_length": 1,
+    "sample_message": "api-tennis provider reported failure diagnostic=UNCLASSIFIED envelope=OBJECT success=MISSING result=LIST method=get_fixtures date_start=2026-12-20 date_stop=2026-12-20 timezone=UTC http_status=200 result_key=PRESENT result_type=LIST result_length=1 object_items=1 invalid_items=0",
+    "success": "MISSING"
+  },
+  "root_cause": {
+    "not_caused_by": "No deployment occurred between the last successful run at ff810f04 and the first observed failed cycle; build, container start, database connection, lock lifecycle, schema preflight and dashboard were healthy. Cron schedule and restartPolicy=NEVER explain per-run REMOVED/CRASHED deployment records for an ephemeral batch job.",
+    "primary": "External API-Tennis get_fixtures contract/response failure: HTTP 200 JSON lacked the required success field and returned a one-item result list object; production transport correctly raised PROVIDER_ERROR and the batch failed closed with exit 2 after three unavailable slates.",
+    "provider_side_reason_limit": "The secret-safe log diagnostic records shape/category only. Exact provider-side cause (account/key, plan/quota, provider contract change or outage) cannot be confirmed from available logs without an authorized account/provider check; no supplier API traffic was issued during this investigation."
+  },
+  "runtime_exit_reason": {
+    "batch_status": "FAILED",
+    "exit_code": 2,
+    "no_evidence_of": [
+      "OOM",
+      "container termination before startup",
+      "database connectivity failure",
+      "lock acquisition failure",
+      "schema preflight failure",
+      "build failure",
+      "unhandled Python traceback",
+      "provider timeout"
+    ],
+    "sequence": [
+      "PRODUCTION_LOCK_ACQUIRED",
+      "SCHEMA_PREFLIGHT status=EXISTING mode=VERIFY_ONLY publication_control=HALT",
+      "LIVE_BATCH_DB_CONNECTED",
+      "SLATE_UNAVAILABLE x3 (2026-12-20, 2026-12-21, 2026-12-22)",
+      "LIVE_BATCH_FAILED_NO_SUCCESSFUL_SLATES",
+      "PENDING_RESULT_REFRESH_AFTER_LIVE_FAILURE live_batch_status=2",
+      "SETTLEMENT_DB_ONLY_AFTER_LIVE_FAILURE",
+      "LIVE_OPERATIONAL_HEALTH status=ERROR",
+      "PRODUCTION_TERMINAL_HEALTH reason=LIVE_FAILURE exit=2",
+      "PRODUCTION_CYCLE_OUTCOME status=FAILED exit=2",
+      "PRODUCTION_LOCK_RELEASED"
+    ],
+    "terminal_reason": "LIVE_FAILURE"
+  },
+  "sanitized_log_evidence": [
+    {
+      "bytes": 76794,
+      "events": 292,
+      "file": "dec20_runner_354fb3ce_runtime_20261220.jsonl",
+      "first_timestamp": "2026-12-20T12:05:12.989704556Z",
+      "last_timestamp": "2026-12-20T12:05:31.879656233Z",
+      "secret_scan_hits": 0,
+      "sha256": "ea05b61b0fb987cc9a0ddb36f4dedecc52da800e6ba2d82af05bb8b016f13253",
+      "source_railway_cli_output": "runner_crashed_354fb3ce_runtime.stdout.txt"
+    },
+    {
+      "bytes": 25444,
+      "events": 85,
+      "file": "dec20_runner_354fb3ce_build_20261220.jsonl",
+      "first_timestamp": "2026-12-20T12:03:16.971175070Z",
+      "last_timestamp": "2026-12-20T12:03:21.280075590Z",
+      "secret_scan_hits": 0,
+      "sha256": "b990d0ca326c6ddf65ea1b4981112f9793d47904bfcbbbac2bda4de970cb80d9",
+      "source_railway_cli_output": "runner_crashed_354fb3ce_build.stdout.txt"
+    },
+    {
+      "bytes": 76794,
+      "events": 292,
+      "file": "dec20_runner_d800deb6_runtime_20261220.jsonl",
+      "first_timestamp": "2026-12-20T13:03:49.835048696Z",
+      "last_timestamp": "2026-12-20T13:04:23.080587908Z",
+      "secret_scan_hits": 0,
+      "sha256": "2317765328e7c7297b7397c0fff52f1c4f5775059597894cc2ab9ae8585dfe94",
+      "source_railway_cli_output": "runner_latest_d800deb6_runtime.stdout.txt"
+    }
+  ],
+  "schema": "DEC20_RUNNER_INCIDENT_EVIDENCE_V1",
+  "service": "tennis-live-runner",
+  "service_configuration": {
+    "active_deployments": [
+      {
+        "commit_hash": "ff810f04d725fe7c98ddf246c6e847ad29778d84",
+        "created_at": "2026-12-20T13:01:48.325Z",
+        "cron_schedule": "0 * * * *",
+        "deployment_id": "d800deb6-b827-43bb-a4ce-407b97dab1cf",
+        "deployment_stopped": true,
+        "instances": [
+          {
+            "id": "7c317793-6ce3-4634-8e20-cd30004aea2c",
+            "status": "CRASHED"
+          }
+        ]
+      }
+    ],
+    "cron_schedule": "0 * * * *",
+    "next_cron_run_at": "2026-12-20T14:00:00Z",
+    "num_replicas": 1,
+    "service_id": "4bf96d81-43e4-4a25-b162-cf20d86ce63b",
+    "start_command": "python -m pip install --quiet . && exec python -m sports_edge_tennis.live.production_batch --days 3"
+  }
+}

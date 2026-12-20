@@ -79,6 +79,18 @@ def _classify_failure_payload(payload: dict[str, Any], *, keys: tuple[str, ...])
                 value = item.get(subkey)
                 if isinstance(value, str):
                     values.append(value[:512].lower())
+        elif isinstance(item, list):
+            # API-Tennis error/notice envelopes can wrap a single diagnostic
+            # object or string in the result list. Inspect a bounded prefix
+            # with the same allowlisted categories, never emitting raw text.
+            for entry in item[:10]:
+                if isinstance(entry, str):
+                    values.append(entry[:512].lower())
+                elif isinstance(entry, dict):
+                    for subkey in ("error", "message", "code"):
+                        value = entry.get(subkey)
+                        if isinstance(value, str):
+                            values.append(value[:512].lower())
 
     message = " ".join(values)
     if any(term in message for term in ("api key", "apikey", "api_key", "invalid key", "unauthorized", "authentication")):

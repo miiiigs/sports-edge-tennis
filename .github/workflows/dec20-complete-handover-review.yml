@@ -1,8 +1,8 @@
-name: Dec20 complete Brian handover and acceptance review
+name: Dec20 final remediation, acceptance and client delivery
 
 on:
   push:
-    branches: [review/dec20-complete-handover]
+    branches: [review/dec20-final-remediation-20261220]
     paths:
       - '.github/workflows/dec20-complete-handover-review.yml'
       - 'src/sports_edge_tennis/**'
@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   offline-research-regression:
-    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    if: github.ref == 'refs/heads/review/dec20-final-remediation-20261220'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -49,6 +49,12 @@ jobs:
             ops/validation/dec20_package_materials_search.py \
             ops/validation/dec20_package_verifier.py \
             ops/validation/dec20_build_requirement_matrix.py \
+            ops/validation/dec20_build_brian_handover.py \
+            ops/validation/dec20_final_materials_search.py \
+            ops/validation/dec20_integrated_arm_inventory.py \
+            ops/validation/dec20_original_eight_reconciliation.py \
+            ops/validation/dec20_final_reassessment.py \
+            ops/validation/dec20_runner_incident_report.py \
             ops/validation/dec28_manager_scientific_acceptance.py \
             ops/validation/dec28_a2_selective_policy.py \
             ops/validation/dec28_a3_conditional_audit.py \
@@ -59,6 +65,8 @@ jobs:
             ops/validation/dec28_c72_hosted_preflight.py \
             ops/validation/dec28_ao_readiness_audit.py \
             tests/test_dec20_deliverables.py \
+            tests/test_dec20_final_reassessment.py \
+            tests/test_runner_incident_provider_envelope.py \
             tests/test_dec28_manager_acceptance.py \
             tests/test_dec28_a2_selective_participation.py \
             tests/test_dec28_a3_conditional_policy.py \
@@ -93,6 +101,8 @@ jobs:
             tests/test_dec28_ao_readiness.py \
             tests/test_dec28_brian_package_reconciliation.py \
             tests/test_dec20_deliverables.py \
+            tests/test_dec20_final_reassessment.py \
+            tests/test_runner_incident_provider_envelope.py \
             tests/test_genuine_forecast_evidence.py \
             tests/test_original_forecast_export.py \
             tests/test_ao_2027_format_readiness.py \
@@ -137,7 +147,7 @@ jobs:
           if-no-files-found: error
 
   focused-lifecycle-rehearsal:
-    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    if: github.ref == 'refs/heads/review/dec20-final-remediation-20261220'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -198,7 +208,7 @@ jobs:
           if-no-files-found: error
 
   postgresql-full-acceptance:
-    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    if: github.ref == 'refs/heads/review/dec20-final-remediation-20261220'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -246,7 +256,7 @@ jobs:
           if-no-files-found: error
 
   isolated-scram:
-    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    if: github.ref == 'refs/heads/review/dec20-final-remediation-20261220'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -310,7 +320,7 @@ jobs:
           if-no-files-found: error
 
   dashboard-chromium:
-    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    if: github.ref == 'refs/heads/review/dec20-final-remediation-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -363,7 +373,7 @@ jobs:
           if-no-files-found: error
 
   candidate-wheel:
-    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    if: github.ref == 'refs/heads/review/dec20-final-remediation-20261220'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -434,6 +444,7 @@ jobs:
              tests/test_dec28_c48_preflight.py tests/test_dec28_commercial_evaluation.py \
              tests/test_dec28_c72_hosted_acceptance.py tests/test_dec28_ao_readiness.py \
              tests/test_dec28_brian_package_reconciliation.py tests/test_dec20_deliverables.py \
+             tests/test_live_transport.py tests/test_runner_incident_provider_envelope.py \
              "$RUNNER_TEMP/wheel-tests/tests/"
           cp ops/validation/dec17_integrated_selection_scorecard.py ops/validation/dec17_original_price_crosswalk.py \
              ops/validation/dec18_complete_predictive_comparison.py ops/validation/dec18_fixture_conversion_ledger.py \
@@ -475,7 +486,9 @@ jobs:
               tests/test_dec28_c72_hosted_acceptance.py \
               tests/test_dec28_ao_readiness.py \
               tests/test_dec28_brian_package_reconciliation.py \
-              tests/test_dec20_deliverables.py 2>&1 | tee "$GITHUB_WORKSPACE/wheel-review/dec20-wheel-installed.log"
+              tests/test_dec20_deliverables.py \
+              tests/test_live_transport.py \
+              tests/test_runner_incident_provider_envelope.py 2>&1 | tee "$GITHUB_WORKSPACE/wheel-review/dec20-wheel-installed.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
