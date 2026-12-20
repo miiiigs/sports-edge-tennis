@@ -1,0 +1,485 @@
+name: Dec20 complete Brian handover and acceptance review
+
+on:
+  push:
+    branches: [review/dec20-complete-handover]
+    paths:
+      - '.github/workflows/dec20-complete-handover-review.yml'
+      - 'src/sports_edge_tennis/**'
+      - 'ops/validation/dec20_*.py'
+      - 'ops/validation/dec28_*.py'
+      - 'ops/validation/dec22_*.py'
+      - 'ops/validation/dec18_*.py'
+      - 'ops/validation/dec17_*.py'
+      - 'tests/**'
+      - 'docs/operations/DEC20_*'
+      - 'docs/research/evidence/dec28_*'
+      - 'docs/operations/evidence/dec28_*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-research-regression:
+    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install project and verify exact checkout
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e '.[dev]'
+          python -m pip check
+          git rev-parse HEAD > exact-head-sha.txt
+          git rev-parse HEAD^{tree} > exact-head-tree.txt
+      - name: Compile new and prior research modules, scripts and tests
+        run: |
+          python -m py_compile \
+            ops/validation/dec20_reconstruct_operational_roster.py \
+            ops/validation/dec20_fixture_level_exports.py \
+            ops/validation/dec20_package_materials_search.py \
+            ops/validation/dec20_package_verifier.py \
+            ops/validation/dec20_build_requirement_matrix.py \
+            ops/validation/dec28_manager_scientific_acceptance.py \
+            ops/validation/dec28_a2_selective_policy.py \
+            ops/validation/dec28_a3_conditional_audit.py \
+            ops/validation/dec28_operational_evidence_audit.py \
+            ops/validation/dec28_brian_package_reconciliation.py \
+            ops/validation/dec28_c48_private_cycle_readiness.py \
+            ops/validation/dec28_commercial_evaluation.py \
+            ops/validation/dec28_c72_hosted_preflight.py \
+            ops/validation/dec28_ao_readiness_audit.py \
+            tests/test_dec20_deliverables.py \
+            tests/test_dec28_manager_acceptance.py \
+            tests/test_dec28_a2_selective_participation.py \
+            tests/test_dec28_a3_conditional_policy.py \
+            tests/test_dec28_operational_evidence.py \
+            tests/test_dec28_c48_preflight.py \
+            tests/test_dec28_commercial_evaluation.py \
+            tests/test_dec28_c72_hosted_acceptance.py \
+            tests/test_dec28_ao_readiness.py \
+            tests/test_dec28_brian_package_reconciliation.py
+      - name: Run offline synthetic research, policy and readiness regressions
+        run: |
+          set -o pipefail
+          env -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            python -m pytest -q \
+            --junitxml=dec20-offline-junit.xml \
+            tests/test_dec17_integrated_selection_scorecard.py \
+            tests/test_dec17_original_price_crosswalk.py \
+            tests/test_dec18_complete_predictive_comparison.py \
+            tests/test_dec18_fixture_conversion_ledger.py \
+            tests/test_dec22_manager_research_candidate.py \
+            tests/test_dec22_a2_availability.py \
+            tests/test_dec22_a3_soft_network.py \
+            tests/test_dec22_operational_conversion_audit.py \
+            tests/test_dec22_missing_evidence_reconciliation.py \
+            tests/test_dec28_manager_acceptance.py \
+            tests/test_dec28_a2_selective_participation.py \
+            tests/test_dec28_a3_conditional_policy.py \
+            tests/test_dec28_operational_evidence.py \
+            tests/test_dec28_c48_preflight.py \
+            tests/test_dec28_commercial_evaluation.py \
+            tests/test_dec28_c72_hosted_acceptance.py \
+            tests/test_dec28_ao_readiness.py \
+            tests/test_dec28_brian_package_reconciliation.py \
+            tests/test_dec20_deliverables.py \
+            tests/test_genuine_forecast_evidence.py \
+            tests/test_original_forecast_export.py \
+            tests/test_ao_2027_format_readiness.py \
+            tests/test_grand_slam_bo5_chronology.py \
+            tests/test_draw_revision_rehearsal.py \
+            tests/test_january_rehearsal.py \
+            tests/test_january_scope.py 2>&1 | tee dec20-offline.log
+      - name: Write exact-candidate shell receipt
+        if: always()
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, xml.etree.ElementTree as ET
+          from datetime import datetime, timezone
+          from pathlib import Path
+          xml = Path('dec20-offline-junit.xml')
+          counts = {}
+          if xml.exists():
+              root = ET.parse(xml).getroot()
+              for suite in root.iter('testsuite'):
+                  for key in ('tests','failures','errors','skipped'):
+                      counts[key] = counts.get(key, 0) + int(suite.attrib.get(key, 0))
+          receipt = {
+              'job': 'offline-research-regression',
+              'head_sha': Path('exact-head-sha.txt').read_text().strip(),
+              'head_tree': Path('exact-head-tree.txt').read_text().strip(),
+              'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
+              'junit_counts': counts,
+              'junit_sha256': hashlib.sha256(xml.read_bytes()).hexdigest() if xml.exists() else None,
+              'runner': os.environ.get('RUNNER_OS'),
+          }
+          Path('dec20-offline-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+          PY
+      - name: Upload offline Junit, log and receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dec20-offline-research
+          path: |
+            dec20-offline-junit.xml
+            dec20-offline.log
+            dec20-offline-receipt.json
+          if-no-files-found: error
+
+  focused-lifecycle-rehearsal:
+    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: dec20_lifecycle
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d dec20_lifecycle"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/dec20_lifecycle
+      TEST_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/dec20_lifecycle
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install exact project
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e '.[dev]'
+          python -m pip check
+      - name: Exercise acquisition, publication, delivery, settlement and AO lifecycle rehearsal
+        run: |
+          set -o pipefail
+          env -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            python -m pytest -q --junitxml=dec20-focused-junit.xml \
+            tests/test_approved_preissue_collection.py \
+            tests/test_approved_preissue_collection_postgres.py \
+            tests/test_genuine_verification_full_run.py \
+            tests/test_cached_price_negative_evidence.py \
+            tests/test_dec17_warm_fixture_omission.py \
+            tests/test_final_bet_publication.py \
+            tests/test_forward_evidence_outbox.py \
+            tests/test_forward_evidence_settlement.py \
+            tests/test_fixture_lifecycle.py \
+            tests/test_draw_revision_rehearsal.py \
+            tests/test_january_rehearsal.py \
+            tests/test_publication_halt_verification.py 2>&1 | tee dec20-focused.log
+      - name: Upload focused lifecycle Junit and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dec20-focused-lifecycle
+          path: |
+            dec20-focused-junit.xml
+            dec20-focused.log
+          if-no-files-found: error
+
+  postgresql-full-acceptance:
+    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: dec20_full_review
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d dec20_full_review"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/dec20_full_review
+      TEST_POSTGRES_DSN: postgresql://postgres:postgres@127.0.0.1:5432/dec20_full_review
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install and verify exact source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e '.[dev]'
+          python -m pip check
+      - name: Execute complete PostgreSQL project acceptance
+        run: |
+          set -o pipefail
+          env -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            python -m pytest -q --junitxml=dec20-full-postgresql-junit.xml 2>&1 | tee dec20-full-postgresql.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dec20-full-postgresql
+          path: |
+            dec20-full-postgresql-junit.xml
+            dec20-full-postgresql.log
+          if-no-files-found: error
+
+  isolated-scram:
+    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: dec20_scram
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: only-disposable-ci
+          POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+          POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d dec20_scram"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      TEST_POSTGRES_DSN: postgresql://postgres:only-disposable-ci@127.0.0.1:5432/dec20_scram
+      DATABASE_URL: postgresql://postgres:only-disposable-ci@127.0.0.1:5432/dec20_scram
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install exact candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pip install -e '.[dev]'
+      - name: Prove isolated TCP SCRAM authentication boundary
+        run: |
+          python - <<'PY'
+          import os, psycopg
+          with psycopg.connect(os.environ['TEST_POSTGRES_DSN']) as c:
+              assert c.execute("SELECT NOT EXISTS (SELECT 1 FROM pg_hba_file_rules WHERE type='host' AND auth_method='trust' AND address IN ('127.0.0.1','::1'))").fetchone()[0]
+              assert c.execute("SHOW password_encryption").fetchone()[0] == 'scram-sha-256'
+          print("Isolated SCRAM TCP path proved; no loopback trust")
+          PY
+      - name: Run credential rehearsal including old-credential rejection
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_credential_rotation_rehearsal.py --junitxml=dec20-isolated-scram-junit.xml 2>&1 | tee dec20-isolated-scram.log
+          python - <<'PY'
+          import xml.etree.ElementTree as E
+          suite = E.parse('dec20-isolated-scram-junit.xml').getroot().find('testsuite')
+          assert suite is not None and int(suite.attrib['tests']) == 4
+          assert all(int(suite.attrib[k]) == 0 for k in ('errors', 'failures', 'skipped')), suite.attrib
+          print('4/4 exact-source credential rehearsal; no skips')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dec20-isolated-scram
+          path: |
+            dec20-isolated-scram-junit.xml
+            dec20-isolated-scram.log
+          if-no-files-found: error
+
+  dashboard-chromium:
+    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: dec20_browser
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: dec20-disposable
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd="pg_isready -U postgres -d dec20_browser"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      DATABASE_URL: postgresql://postgres:dec20-disposable@localhost:5432/dec20_browser
+      TEST_POSTGRES_DSN: postgresql://postgres:dec20-disposable@localhost:5432/dec20_browser
+      RUN_INTEGRATED_BROWSER: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install isolated database and browser test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          python -m pip install -e .[dev] playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Exercise dashboard, writer, publication and browser routes
+        run: |
+          set -o pipefail
+          env -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            python -m pytest -q --junitxml=dec20-dashboard-chromium-junit.xml \
+            tests/test_integrated_real_writer_routes.py \
+            tests/test_dec04_pending_market_gate_prototype.py \
+            tests/test_dashboard_visibility_postgres.py \
+            tests/test_ambiguous_delivery_postgres.py 2>&1 | tee dec20-dashboard-chromium.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dec20-dashboard-chromium
+          path: |
+            dec20-dashboard-chromium-junit.xml
+            dec20-dashboard-chromium.log
+          if-no-files-found: error
+
+  candidate-wheel:
+    if: github.ref == 'refs/heads/review/dec20-complete-handover'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build and verify exact-candidate wheel
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p wheel-review
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          python -m pip wheel . --no-deps --wheel-dir wheel-review
+          (cd wheel-review && sha256sum *.whl > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          git rev-parse HEAD > wheel-review/SOURCE_SHA.txt
+          git rev-parse HEAD^{tree} > wheel-review/SOURCE_TREE.txt
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheels = list(Path("wheel-review").glob("sports_edge_tennis-*.whl"))
+          assert len(wheels) == 1, wheels
+          required = {
+              "sports_edge_tennis/dashboard/static/dashboard.css",
+              "sports_edge_tennis/dashboard/static/dashboard.js",
+              "sports_edge_tennis/dashboard/templates/base.html",
+              "sports_edge_tennis/dashboard/templates/history.html",
+              "sports_edge_tennis/dashboard/templates/performance.html",
+              "sports_edge_tennis/dashboard/templates/today.html",
+              "sports_edge_tennis/validation/manager_acceptance.py",
+              "sports_edge_tennis/validation/manager_prospective_protocol.py",
+              "sports_edge_tennis/validation/agent2_selective_participation.py",
+              "sports_edge_tennis/validation/agent3_conditional_policy.py",
+              "sports_edge_tennis/validation/operational_evidence.py",
+              "sports_edge_tennis/validation/commercial_evaluation.py",
+              "sports_edge_tennis/validation/hosted_release_acceptance.py",
+              "sports_edge_tennis/live/forward_acceptance_preflight.py",
+          }
+          with ZipFile(wheels[0]) as wheel:
+              assert wheel.testzip() is None
+              missing = required - set(wheel.namelist())
+              assert not missing, missing
+          print("wheel integrity, 6 dashboard assets and 8 dec28 modules: PASS")
+          PY
+      - name: Install artifact under shared constraints and verify runtime
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/dec20-wheel"
+          py="$RUNNER_TEMP/dec20-wheel/bin/python"
+          "$py" -m pip install -c ops/validation/runner_release_review_constraints.txt wheel-review/*.whl
+          "$py" -m pip check | tee wheel-review/pip-check.txt
+          "$py" -m pip freeze > wheel-review/RUNTIME_FREEZE.txt
+          grep -v '^#' ops/validation/runner_release_review_constraints.txt | sort > "$RUNNER_TEMP/expected-pins.txt"
+          grep -vi '^sports.edge.tennis' wheel-review/RUNTIME_FREEZE.txt | sort > "$RUNNER_TEMP/actual-pins.txt"
+          diff -u "$RUNNER_TEMP/expected-pins.txt" "$RUNNER_TEMP/actual-pins.txt"
+          "$py" -m pip install pytest
+          mkdir -p "$RUNNER_TEMP/wheel-tests/tests" "$RUNNER_TEMP/wheel-tests/ops/validation"
+          cp tests/test_dec17_integrated_selection_scorecard.py tests/test_dec17_original_price_crosswalk.py \
+             tests/test_dec18_complete_predictive_comparison.py tests/test_dec18_fixture_conversion_ledger.py \
+             tests/test_dec22_manager_research_candidate.py tests/test_dec22_a2_availability.py \
+             tests/test_dec22_a3_soft_network.py tests/test_dec22_operational_conversion_audit.py \
+             tests/test_dec22_missing_evidence_reconciliation.py \
+             tests/test_dec28_manager_acceptance.py tests/test_dec28_a2_selective_participation.py \
+             tests/test_dec28_a3_conditional_policy.py tests/test_dec28_operational_evidence.py \
+             tests/test_dec28_c48_preflight.py tests/test_dec28_commercial_evaluation.py \
+             tests/test_dec28_c72_hosted_acceptance.py tests/test_dec28_ao_readiness.py \
+             tests/test_dec28_brian_package_reconciliation.py tests/test_dec20_deliverables.py \
+             "$RUNNER_TEMP/wheel-tests/tests/"
+          cp ops/validation/dec17_integrated_selection_scorecard.py ops/validation/dec17_original_price_crosswalk.py \
+             ops/validation/dec18_complete_predictive_comparison.py ops/validation/dec18_fixture_conversion_ledger.py \
+             ops/validation/dec22_manager_research_candidate.py ops/validation/dec22_a2_research.py \
+             ops/validation/dec22_a3_research.py ops/validation/dec22_operational_conversion_audit.py \
+             ops/validation/dec22_missing_evidence_reconciliation.py \
+             ops/validation/dec28_manager_scientific_acceptance.py ops/validation/dec28_a2_selective_policy.py \
+             ops/validation/dec28_a3_conditional_audit.py ops/validation/dec28_operational_evidence_audit.py \
+             ops/validation/dec28_brian_package_reconciliation.py ops/validation/dec28_c48_private_cycle_readiness.py \
+             ops/validation/dec28_commercial_evaluation.py ops/validation/dec28_c72_hosted_preflight.py \
+             ops/validation/dec28_ao_readiness_audit.py \
+             ops/validation/dec20_reconstruct_operational_roster.py \
+             ops/validation/dec20_package_verifier.py \
+             "$RUNNER_TEMP/wheel-tests/ops/validation/"
+          cd "$RUNNER_TEMP/wheel-tests"
+          specs_target="$("$py" -c 'import pathlib, sysconfig; print(pathlib.Path(sysconfig.get_paths()["purelib"]).parent / "specs")')"
+          mkdir -p "$(dirname "$specs_target")"
+          cp -r "$GITHUB_WORKSPACE/specs" "$specs_target"
+          env -u PYTHONPATH -u DATABASE_URL -u TEST_POSTGRES_DSN -u TENNIS_DATABASE_URL -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            "$py" -I -c 'from sports_edge_tennis.live import production_batch, batch, oddspapi_odds, forward_acceptance_preflight; from sports_edge_tennis.validation import manager_acceptance, manager_prospective_protocol, agent2_selective_participation, agent3_conditional_policy, operational_evidence, commercial_evaluation, hosted_release_acceptance; assert callable(production_batch.main); print("installed artifact runtime imports OK")'
+          set -o pipefail
+          env -u PYTHONPATH -u DATABASE_URL -u TEST_POSTGRES_DSN -u TENNIS_DATABASE_URL -u ODDSPAPI_API_KEY -u SPORTRADAR_TENNIS_API_KEY -u API_TENNIS_API_KEY -u PINNAPI_KEY \
+            "$py" -I -m pytest -q --junitxml="$GITHUB_WORKSPACE/wheel-review/dec20-wheel-installed-junit.xml" \
+              tests/test_dec17_integrated_selection_scorecard.py \
+              tests/test_dec17_original_price_crosswalk.py \
+              tests/test_dec18_complete_predictive_comparison.py \
+              tests/test_dec18_fixture_conversion_ledger.py \
+              tests/test_dec22_manager_research_candidate.py \
+              tests/test_dec22_a2_availability.py \
+              tests/test_dec22_a3_soft_network.py \
+              tests/test_dec22_operational_conversion_audit.py \
+              tests/test_dec22_missing_evidence_reconciliation.py \
+              tests/test_dec28_manager_acceptance.py \
+              tests/test_dec28_a2_selective_participation.py \
+              tests/test_dec28_a3_conditional_policy.py \
+              tests/test_dec28_operational_evidence.py \
+              tests/test_dec28_c48_preflight.py \
+              tests/test_dec28_commercial_evaluation.py \
+              tests/test_dec28_c72_hosted_acceptance.py \
+              tests/test_dec28_ao_readiness.py \
+              tests/test_dec28_brian_package_reconciliation.py \
+              tests/test_dec20_deliverables.py 2>&1 | tee "$GITHUB_WORKSPACE/wheel-review/dec20-wheel-installed.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dec20-candidate-wheel
+          path: wheel-review/
+          if-no-files-found: error
+          retention-days: 30
