@@ -83,8 +83,17 @@ BENIGN_DSN_PLACEHOLDERS = (
     b"postgres:only-disposable-ci@127.0.0.1",
     b"postgres:dec28-disposable@localhost",
     b"postgres:dec28-disposable@127.0.0.1",
+    b"postgres:dec18-disposable@",
+    b"postgres:dec20-disposable@",
+    b"postgres:dec22-disposable@",
+    b"postgres:dec28-disposable@",
+    b"postgres:only-disposable-ci@",
     b"postgresql://postgres@127.0.0.1",
     b"postgres:test@127.0.0.1",
+    b"postgres:postgres@",
+    b"admin:***@",
+    b"tennis_dev:$pw@",
+    b"{}:{}@",
 )
 
 
@@ -155,7 +164,14 @@ def check_html_links(root: Path) -> dict[str, Any]:
     html_files = sorted(root.rglob("*.html"))
     total = 0
     broken = []
+    skipped_application_templates = 0
     for html in html_files:
+        rel_html = html.relative_to(root).as_posix()
+        # Source-repository HTML templates are application Jinja templates with
+        # runtime routes (e.g. /today, {{ ... }}), not offline handover pages.
+        if rel_html.startswith("09_Source_Code_and_Patches/source_repository/"):
+            skipped_application_templates += 1
+            continue
         text = html.read_text(encoding="utf-8", errors="replace")
         for href in re.findall(r"""(?:href|src)\s*=\s*["']([^"']+)["']""", text, flags=re.I):
             value = href.strip()
@@ -177,6 +193,7 @@ def check_html_links(root: Path) -> dict[str, Any]:
                 broken.append({"html": html.relative_to(root).as_posix(),
                                "href": value, "reason": "target missing"})
     return {"passed": not broken, "html_files": len(html_files),
+            "skipped_application_templates": skipped_application_templates,
             "links_checked": total, "broken": broken}
 
 
@@ -190,10 +207,10 @@ def parse_structured_files(root: Path) -> dict[str, Any]:
         rel = path.relative_to(root).as_posix()
         try:
             if suffix == ".json":
-                json.loads(path.read_text(encoding="utf-8"))
+                json.loads(path.read_text(encoding="utf-8-sig"))
                 counts["json"] += 1
             elif suffix == ".jsonl":
-                lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+                lines = [line for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
                 for line in lines:
                     json.loads(line)
                 counts["jsonl"] += 1
@@ -286,26 +303,53 @@ def check_required_files(root: Path, required: list[str] | None = None) -> dict[
 def scan_secrets(root: Path) -> dict[str, Any]:
     hits = []
     benign = 0
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        if path.suffix.lower() in {".whl", ".pdf", ".png", ".jpg", ".zip"}:
-            continue
-        try:
-            data = path.read_bytes()
-        except OSError:
-            continue
+    nested_archives_scanned = 0
+
+    def scan_bytes(rel: str, data: bytes) -> None:
+        nonlocal benign
         for name, pattern in SECRET_PATTERNS.items():
             for match in pattern.finditer(data):
                 snippet = match.group(0)
-                rel = path.relative_to(root).as_posix()
                 if name == "dsn_with_password" and any(
                         placeholder in snippet for placeholder in BENIGN_DSN_PLACEHOLDERS):
                     benign += 1
                     continue
                 hits.append({"path": rel, "pattern": name,
                              "match_prefix": snippet[:12].decode("utf-8", "replace") + "..."})
-    return {"passed": not hits, "hits": hits, "benign_disposable_ci_placeholders": benign}
+
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        suffix = path.suffix.lower()
+        rel = path.relative_to(root).as_posix()
+        if suffix == ".zip":
+            try:
+                with zipfile.ZipFile(path) as nested:
+                    nested_archives_scanned += 1
+                    for member in nested.infolist():
+                        if member.is_dir() or member.file_size > 20 * 1024 * 1024:
+                            continue
+                        if Path(member.filename).suffix.lower() in {
+                                ".whl", ".pdf", ".png", ".jpg", ".zip"}:
+                            continue
+                        try:
+                            scan_bytes(f"{rel}!{member.filename}", nested.read(member))
+                        except Exception:  # noqa: BLE001
+                            continue
+            except Exception:  # noqa: BLE001
+                hits.append({"path": rel, "pattern": "unreadable_nested_zip",
+                             "match_prefix": "zip archive could not be inspected..."})
+            continue
+        if suffix in {".whl", ".pdf", ".png", ".jpg"}:
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        scan_bytes(rel, data)
+    return {"passed": not hits, "hits": hits,
+            "nested_archives_scanned": nested_archives_scanned,
+            "benign_disposable_ci_placeholders": benign}
 
 
 def verify_classification_index(root: Path) -> dict[str, Any]:

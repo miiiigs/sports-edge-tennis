@@ -26,9 +26,21 @@ IGNORE_NAMES = {".git", ".venv", "venv", "__pycache__", ".pytest_cache",
                 "build", "dist", ".mypy_cache", ".ruff_cache"}
 
 
+def _lp(path: Path) -> str:
+    """Return a Windows extended-length path when needed for deep package trees."""
+    text = str(path.resolve())
+    if os.name == "nt" and not text.startswith("\\\\?\\"):
+        return "\\\\?\\" + text
+    return text
+
+
+def _mkdirs(path: Path) -> None:
+    Path(_lp(path)).mkdir(parents=True, exist_ok=True)
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
-    with path.open("rb") as handle:
+    with open(_lp(path), "rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
@@ -36,8 +48,8 @@ def sha256_file(path: Path) -> str:
 
 def copy_file(src: Path, root: Path, rel: str) -> None:
     dest = root / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dest)
+    _mkdirs(dest.parent)
+    shutil.copy2(_lp(src), _lp(dest))
 
 
 def copy_tree(src: Path, root: Path, rel: str) -> None:
@@ -48,14 +60,15 @@ def copy_tree(src: Path, root: Path, rel: str) -> None:
             continue
         if path.is_file() and path.suffix not in {".pyc", ".pyo"}:
             dest = root / rel / path.relative_to(src).as_posix()
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, dest)
+            _mkdirs(dest.parent)
+            shutil.copy2(_lp(path), _lp(dest))
 
 
 def write_text(root: Path, rel: str, text: str) -> None:
     dest = root / rel
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(text, encoding="utf-8", newline="\n")
+    _mkdirs(dest.parent)
+    with open(_lp(dest), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
 
 
 def write_json(root: Path, rel: str, payload: Any) -> None:
@@ -107,10 +120,33 @@ def render_pdf(html_path: Path, pdf_path: Path, chrome: str, profile_dir: Path) 
         raise RuntimeError(f"PDF render failed for {html_path}: {result.stderr[-500:]}")
 
 
+def _remove_tree(path: Path) -> None:
+    """Remove a deep Windows tree using extended paths and read-only fallbacks."""
+    import stat
+    import time
+    lp = _lp(path)
+    for attempt in range(5):
+        try:
+            if not os.path.exists(lp):
+                return
+            def _onexc(func, name, exc):
+                try:
+                    os.chmod(name, stat.S_IWRITE)
+                    func(name)
+                except Exception:
+                    pass
+            shutil.rmtree(lp, onexc=_onexc)
+            return
+        except OSError:
+            if attempt == 4:
+                raise
+            time.sleep(0.5)
+
+
 def build_package(args: argparse.Namespace) -> dict[str, Any]:
     root = args.staging_dir.resolve()
     if root.exists():
-        shutil.rmtree(root)
+        _remove_tree(root)
     root.mkdir(parents=True)
     repo = args.repo_root.resolve()
     ev = args.evidence_dir.resolve()
@@ -433,7 +469,7 @@ def build_package(args: argparse.Namespace) -> dict[str, Any]:
 <tr><td>Original Manager v1</td><td>{mgr_c['selected']} / 20.44%</td><td>{mgr_c['graded']} / {mgr_c['correct']}</td><td>{mgr_c['correct']/mgr_c['graded']:.2%}</td></tr>
 <tr><td>Fixed A1 threshold</td><td>{fixed['selected']} / 43.56%</td><td>{fixed['graded']} / {fixed['correct']}</td><td>{fixed['correct']/fixed['graded']:.2%}</td></tr>
 <tr><td>Raw A1/A2 fallback</td><td>{fallback['selected']} / 46.07%</td><td>{fallback['graded']} / {fallback['correct']}</td><td>{fallback['correct']/fallback['graded']:.2%}</td></tr>
-<tr><td><strong>Frozen research Manager candidate</strong></td><td><strong>{cand['selected']} / 40.74%</strong></td><td><strong>{cand['graded']} / {cand['correct']}</strong></td><td><strong>{cand['accuracy']:.2%}</strong></td></tr></table>
+<tr><td><strong>Frozen research Manager candidate</strong></td><td><strong>{cand['selected']} / 40.74%</strong></td><td><strong>{cand['graded']} / {cand['correct']}</strong></td><td><strong>{cand['correct']/cand['graded']:.2%}</strong></td></tr></table>
 <p class="small">Manifest SHA-256 <code>{manager['frozen_manifest']['manifest_sha256']}</code>. Prospective protocol <code>{manager['prospective_protocol']['protocol_sha256']}</code> status <code>{manager['prospective_protocol']['status']}</code>, boundary 2027-01-04. Historical/retrospective research only; not promoted and not commercial performance.</p>
 <h2>Agent 2 and Agent 3 reconciliation</h2>
 <p><strong>A2:</strong> all 8 availability configurations reproduced; earlier-only 48-policy selective gate ({html.escape(str(selected_policy))}) admits {a2_all['recovered_fixtures']} recovered fixtures with {a2_all['recovered_correct']}/{a2_all['recovered_completed']} correct ({a2_all['recovered_accuracy']:.2%}); Manager candidate becomes {a2_all['manager_candidate']['selected']} selected, {a2_all['manager_candidate']['correct']}/{a2_all['manager_candidate']['graded']} = {a2_all['manager_candidate']['accuracy']:.2%}. Original predictions preserved; production A2 unchanged.</p>
@@ -680,6 +716,7 @@ def main(argv=None) -> int:
     out = args.out_dir.resolve(); out.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env["PYTHONPATH"] = str(src / "src") + os.pathsep + str(ops)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     receipt = {"schema": "DEC20_ARCHIVE_REPRODUCTION_RECEIPT_V1",
                "python": sys.version.split()[0], "checks": {}, "problems": []}
     def check(name, ok, detail=None):
@@ -703,9 +740,10 @@ def main(argv=None) -> int:
             "--out-json", str(out / "manager.json"), "--out-markdown", str(out / "manager.md"), "--check"])
     check("manager_candidate_reproduction", p.returncode == 0, p.stderr[-400:])
     mgr = json.loads((out / "manager.json").read_text())
+    cand = mgr["comparators"]["research_manager_evidence_weighted_v1"]["all"]
     check("manager_candidate_values",
-          mgr["candidate_all"]["selected"] == 275 and mgr["candidate_all"]["graded_completed"] == 257
-          and mgr["candidate_all"]["correct"] == 193, mgr["candidate_all"])
+          cand["selected"] == 275 and cand["graded_completed"] == 257
+          and cand["correct"] == 193, cand)
     # 2. Complete comparison with frozen prior/crosswalk evidence
     prior = root / "02_Integrated_Predictive_Performance" / "dec18_prior_frozen_comparators_20261214.json"
     cross = root / "02_Integrated_Predictive_Performance" / "dec17_original_price_crosswalk_20261217.json"
@@ -827,10 +865,17 @@ if __name__ == "__main__":
 
     # Evidence classification index for every file.
     index_entries = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.name in ("SHA256_MANIFEST.txt",):
+    _root_lp = _lp(root)
+    _all_paths = []
+    for current, dirs, files in os.walk(_root_lp):
+        dirs.sort()
+        for filename in sorted(files):
+            full = os.path.join(current, filename)
+            rel = os.path.relpath(full, _root_lp).replace(os.sep, "/")
+            _all_paths.append((rel, full))
+    for rel, full_path in sorted(_all_paths):
+        if rel == "SHA256_MANIFEST.txt":
             continue
-        rel = path.relative_to(root).as_posix()
         top = rel.split("/", 1)[0]
         if rel == "EVIDENCE_CLASSIFICATION_INDEX.json" or rel == "START_HERE.html":
             cls = "NAVIGATION_OR_INDEX"
@@ -876,12 +921,22 @@ if __name__ == "__main__":
         "files": index_entries,
     })
 
-    # SHA-256 manifest of every file except itself.
+    # SHA-256 manifest of every file except itself (walks extended paths).
     manifest_lines = []
-    for path in sorted(root.rglob("*")):
-        if path.is_file() and path.name != "SHA256_MANIFEST.txt":
-            manifest_lines.append(f"{sha256_file(path)}  {path.relative_to(root).as_posix()}")
-    write_text(root, "SHA256_MANIFEST.txt", "\n".join(manifest_lines) + "\n")
+    _root_lp = _lp(root)
+    for current, dirs, files in os.walk(_root_lp):
+        dirs.sort()
+        for filename in sorted(files):
+            full = os.path.join(current, filename)
+            rel_path = os.path.relpath(full, _root_lp).replace(os.sep, "/")
+            if rel_path == "SHA256_MANIFEST.txt":
+                continue
+            h = hashlib.sha256()
+            with open(full, "rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    h.update(chunk)
+            manifest_lines.append(f"{h.hexdigest()}  {rel_path}")
+    write_text(root, "SHA256_MANIFEST.txt", "\n".join(sorted(manifest_lines)) + "\n")
 
     # Zip deterministically.
     args.zip_path.parent.mkdir(parents=True, exist_ok=True)
@@ -889,9 +944,12 @@ if __name__ == "__main__":
         args.zip_path.unlink()
     import zipfile
     with zipfile.ZipFile(args.zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for path in sorted(root.rglob("*")):
-            if path.is_file():
-                zf.write(path, path.relative_to(root).as_posix())
+        for current, dirs, files in os.walk(_root_lp):
+            dirs.sort()
+            for filename in sorted(files):
+                full = os.path.join(current, filename)
+                rel_path = os.path.relpath(full, _root_lp).replace(os.sep, "/")
+                zf.write(full, rel_path)
     summary = {
         "schema": SCHEMA,
         "created_at_utc": datetime.now(UTC).isoformat(),
@@ -901,7 +959,7 @@ if __name__ == "__main__":
         "zip_path": str(args.zip_path),
         "zip_bytes": args.zip_path.stat().st_size,
         "zip_sha256": sha256_file(args.zip_path),
-        "file_count": sum(1 for p in root.rglob("*") if p.is_file()),
+        "file_count": sum(len(files) for _, _, files in os.walk(_lp(root))),
     }
     print(json.dumps(summary, indent=2))
     return summary

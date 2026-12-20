@@ -93,6 +93,23 @@ def test_package_verifier_accepts_clean_synthetic_archive(tmp_path):
     assert report["sections"]["manifest"]["verified"] == len(manifest_lines)
 
 
+def test_package_verifier_skips_runtime_template_links_and_scans_nested_zip(tmp_path):
+    root = tmp_path / "archive"
+    template_dir = root / "09_Source_Code_and_Patches" / "source_repository" / "dashboard"
+    template_dir.mkdir(parents=True)
+    (template_dir / "base.html").write_text('<a href="/today">today</a>', encoding="utf-8")
+    links = verifier.check_html_links(root)
+    assert links["passed"] is True
+    assert links["skipped_application_templates"] == 1
+    nested = root / "original.zip"
+    with zipfile.ZipFile(nested, "w") as archive:
+        archive.writestr("evidence/leak.txt", "token gho_" + "a" * 30)
+    secrets = verifier.scan_secrets(root)
+    assert secrets["passed"] is False
+    assert secrets["nested_archives_scanned"] == 1
+    assert secrets["hits"][0]["path"] == "original.zip!evidence/leak.txt"
+
+
 def test_package_verifier_detects_broken_links_tamper_and_secret(tmp_path):
     root = tmp_path / "archive"
     root.mkdir()
